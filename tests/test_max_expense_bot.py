@@ -99,8 +99,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Белый список Max user_id" in html
     assert 'id="expenseBotCategoriesToggleBtn"' in html
     assert "Порядок" in html
-    assert "app.js?v=733" in html
-    assert "style.css?v=452" in html
+    assert "app.js?v=734" in html
+    assert "style.css?v=453" in html
 
     assert '"bots-expense"' in js
     assert 'if (section === "bots-expense") return isTenantOwner();' in js
@@ -113,6 +113,7 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "moveExpenseBotCategory" in js
     assert "toggleExpenseBotCategoriesExpand" in js
     assert "EXPENSE_BOT_CATEGORIES_VISIBLE" in js
+    assert "EXPENSE_BOT_CATEGORIES_VISIBLE = 1" in js
 
     bot_py = (ROOT / "review_processor" / "max_expense_bot.py").read_text(encoding="utf-8")
     assert 'from . import max_expense_bot as expense_bot_mod' in web

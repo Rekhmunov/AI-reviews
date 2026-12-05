@@ -22731,8 +22731,11 @@ body.ttn-col-resizing {
 
 
 /* ── Боты → Бот затрат ───────────────────────────────────────────────────── */
+.bots-expense-title {
+  margin: 0;
+}
 .bots-expense-header {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
@@ -22742,15 +22745,42 @@ body.ttn-col-resizing {
   align-items: center;
 }
 .bots-expense-lead {
-  margin: 0 0 16px;
-  max-width: 720px;
-  color: #475569;
-  font-size: 15px;
-  line-height: 1.45;
+  margin: 0 0 12px;
+  max-width: 560px;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.bots-expense-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bots-expense-panel {
+  padding: 16px;
 }
 .bots-expense-panel h4 {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 650;
+}
+.bots-expense-panel-toolbar {
+  margin-bottom: 8px;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bots-expense-add-row {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+#expenseBotCategoryName {
+  min-width: 200px;
+  max-width: 280px;
+}
+.bots-expense-info {
+  min-height: 18px;
+  margin: 0 0 8px;
 }
 .bots-expense-table {
   width: 100%;
@@ -22759,23 +22789,57 @@ body.ttn-col-resizing {
 .bots-expense-table th,
 .bots-expense-table td {
   text-align: left;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid #e2e8f0;
   vertical-align: middle;
 }
 .bots-expense-table th {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: #64748b;
   background: #f8fafc;
+}
+.bots-expense-col-order,
+.bots-expense-col-actions {
+  width: 72px;
 }
 .bots-expense-table td.muted,
 .bots-expense-table .muted {
   color: #94a3b8;
 }
+.bots-expense-modal {
+  width: 100%;
+}
+.bots-expense-modal--settings {
+  max-width: 520px;
+}
+.bots-expense-modal--export {
+  max-width: 400px;
+}
+.bots-expense-modal-head {
+  margin-bottom: 12px;
+  align-items: flex-start;
+  gap: 12px;
+}
+.bots-expense-modal-info {
+  margin-top: 12px;
+  min-height: 18px;
+}
+.bots-expense-modal-actions {
+  margin-top: 16px;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
 .bots-expense-settings-grid {
   display: grid;
   gap: 8px;
+}
+.bots-expense-settings-grid .wfg-label {
+  margin-top: 4px;
+}
+.bots-expense-settings-grid .wfg-label:first-child {
+  margin-top: 0;
 }
 .bots-expense-settings-grid input[type="text"],
 .bots-expense-settings-grid input[type="password"],
@@ -22789,10 +22853,13 @@ body.ttn-col-resizing {
   font-size: 15px;
 }
 .bots-expense-settings-grid textarea {
-  min-height: 88px;
+  min-height: 72px;
   resize: vertical;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   line-height: 1.4;
+}
+.bots-expense-webhook-status {
+  margin-top: 0;
 }
 .bots-expense-order-btns {
   display: inline-flex;
@@ -22812,9 +22879,9 @@ body.ttn-col-resizing {
   cursor: default;
 }
 .bots-expense-categories-toggle {
-  margin-top: 12px;
+  margin-top: 8px;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
 }
 .bots-expense-categories-toggle.hidden {
   display: none;
@@ -22843,11 +22910,13 @@ body.ttn-col-resizing {
     width: 100%;
     justify-content: flex-start;
   }
-  .bots-expense-panel .row {
+  .bots-expense-panel-toolbar,
+  .bots-expense-add-row {
     width: 100%;
   }
   #expenseBotCategoryName {
-    min-width: 0 !important;
+    min-width: 0;
+    max-width: none;
     width: 100%;
   }
 }

@@ -46712,7 +46712,7 @@ async function registerExpenseBotWebhook() {
 }
 window.registerExpenseBotWebhook = registerExpenseBotWebhook;
 
-const EXPENSE_BOT_CATEGORIES_VISIBLE = 5;
+const EXPENSE_BOT_CATEGORIES_VISIBLE = 1;
 let _expenseBotCategories = [];
 let _expenseBotCategoriesExpanded = false;
 let _expenseBotCategoriesReorderBusy = false;
