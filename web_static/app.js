@@ -46712,6 +46712,70 @@ async function registerExpenseBotWebhook() {
 }
 window.registerExpenseBotWebhook = registerExpenseBotWebhook;
 
+const EXPENSE_BOT_CATEGORIES_VISIBLE = 5;
+let _expenseBotCategories = [];
+let _expenseBotCategoriesExpanded = false;
+let _expenseBotCategoriesReorderBusy = false;
+
+function _renderExpenseBotCategories() {
+  const tbody = document.getElementById("expenseBotCategoriesTbody");
+  const toggleWrap = document.getElementById("expenseBotCategoriesToggleWrap");
+  const toggleBtn = document.getElementById("expenseBotCategoriesToggleBtn");
+  if (!tbody) return;
+  const items = Array.isArray(_expenseBotCategories) ? _expenseBotCategories : [];
+  if (!items.length) {
+    tbody.innerHTML = '<tr><td colspan="3" class="muted">Категорий пока нет — добавьте первую</td></tr>';
+    if (toggleWrap) toggleWrap.classList.add("hidden");
+    _expenseBotSetInfo("expenseBotCategoriesInfo", "");
+    return;
+  }
+  const showAll = _expenseBotCategoriesExpanded || items.length <= EXPENSE_BOT_CATEGORIES_VISIBLE;
+  const visible = showAll ? items : items.slice(0, EXPENSE_BOT_CATEGORIES_VISIBLE);
+  tbody.innerHTML = visible.map((item) => {
+    const idx = items.findIndex((x) => Number(x.id) === Number(item.id));
+    const isFirst = idx <= 0;
+    const isLast = idx >= items.length - 1;
+    return `
+      <tr data-category-id="${Number(item.id)}">
+        <td>
+          <div class="bots-expense-order-btns">
+            <button type="button" class="icon-btn secondary bots-expense-order-btn"
+              title="Выше" aria-label="Выше" ${isFirst || _expenseBotCategoriesReorderBusy ? "disabled" : ""}
+              onclick="moveExpenseBotCategory(${Number(item.id)}, -1)">▲</button>
+            <button type="button" class="icon-btn secondary bots-expense-order-btn"
+              title="Ниже" aria-label="Ниже" ${isLast || _expenseBotCategoriesReorderBusy ? "disabled" : ""}
+              onclick="moveExpenseBotCategory(${Number(item.id)}, 1)">▼</button>
+          </div>
+        </td>
+        <td>${esc(item.name)}</td>
+        <td>
+          <button type="button" class="icon-btn danger" title="Удалить"
+            onclick="deleteExpenseBotCategory(${Number(item.id)})">🗑</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  if (toggleWrap && toggleBtn) {
+    if (items.length > EXPENSE_BOT_CATEGORIES_VISIBLE) {
+      toggleWrap.classList.remove("hidden");
+      const hiddenCount = items.length - EXPENSE_BOT_CATEGORIES_VISIBLE;
+      toggleBtn.textContent = _expenseBotCategoriesExpanded
+        ? "Свернуть"
+        : `Показать ещё ${hiddenCount}`;
+    } else {
+      toggleWrap.classList.add("hidden");
+    }
+  }
+  _expenseBotSetInfo("expenseBotCategoriesInfo", `Категорий: ${items.length}`);
+}
+
+function toggleExpenseBotCategoriesExpand() {
+  _expenseBotCategoriesExpanded = !_expenseBotCategoriesExpanded;
+  _renderExpenseBotCategories();
+}
+window.toggleExpenseBotCategoriesExpand = toggleExpenseBotCategoriesExpand;
+
 async function loadExpenseBotCategories() {
   const tbody = document.getElementById("expenseBotCategoriesTbody");
   if (!tbody) return;
@@ -46719,28 +46783,60 @@ async function loadExpenseBotCategories() {
     const res = await fetch("/api/bots/expense/categories");
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || "Ошибка загрузки категорий");
-    const items = data.items || [];
-    if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="2" class="muted">Категорий пока нет — добавьте первую</td></tr>';
-      _expenseBotSetInfo("expenseBotCategoriesInfo", "");
-      return;
+    _expenseBotCategories = Array.isArray(data.items) ? data.items : [];
+    if (_expenseBotCategories.length <= EXPENSE_BOT_CATEGORIES_VISIBLE) {
+      _expenseBotCategoriesExpanded = false;
     }
-    tbody.innerHTML = items.map((item) => `
-      <tr>
-        <td>${esc(item.name)}</td>
-        <td>
-          <button type="button" class="icon-btn danger" title="Удалить"
-            onclick="deleteExpenseBotCategory(${Number(item.id)})">🗑</button>
-        </td>
-      </tr>
-    `).join("");
-    _expenseBotSetInfo("expenseBotCategoriesInfo", `Категорий: ${items.length}`);
+    _renderExpenseBotCategories();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="2" class="muted">${esc(err.message || err)}</td></tr>`;
+    _expenseBotCategories = [];
+    tbody.innerHTML = `<tr><td colspan="3" class="muted">${esc(err.message || err)}</td></tr>`;
+    const toggleWrap = document.getElementById("expenseBotCategoriesToggleWrap");
+    if (toggleWrap) toggleWrap.classList.add("hidden");
     _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
   }
 }
 window.loadExpenseBotCategories = loadExpenseBotCategories;
+
+async function moveExpenseBotCategory(categoryId, direction) {
+  if (_expenseBotCategoriesReorderBusy) return;
+  const items = Array.isArray(_expenseBotCategories) ? _expenseBotCategories.slice() : [];
+  const idx = items.findIndex((x) => Number(x.id) === Number(categoryId));
+  if (idx < 0) return;
+  const next = idx + Number(direction);
+  if (next < 0 || next >= items.length) return;
+  const tmp = items[idx];
+  items[idx] = items[next];
+  items[next] = tmp;
+  _expenseBotCategories = items;
+  // If moving an item that was outside the collapsed window into view via expand keep state;
+  // when collapsed and moving within first N, re-render as-is.
+  if (!_expenseBotCategoriesExpanded && Math.max(idx, next) >= EXPENSE_BOT_CATEGORIES_VISIBLE) {
+    _expenseBotCategoriesExpanded = true;
+  }
+  _renderExpenseBotCategories();
+  _expenseBotCategoriesReorderBusy = true;
+  _renderExpenseBotCategories();
+  try {
+    const res = await fetch("/api/bots/expense/categories/reorder", {
+      method: "PUT",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ ids: items.map((x) => Number(x.id)) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось изменить порядок");
+    _expenseBotCategories = Array.isArray(data.items) ? data.items : items;
+    _expenseBotSetInfo("expenseBotCategoriesInfo", "Порядок обновлён", "ok");
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
+    await loadExpenseBotCategories();
+    return;
+  } finally {
+    _expenseBotCategoriesReorderBusy = false;
+    _renderExpenseBotCategories();
+  }
+}
+window.moveExpenseBotCategory = moveExpenseBotCategory;
 
 async function addExpenseBotCategory() {
   const inp = document.getElementById("expenseBotCategoryName");
@@ -46758,6 +46854,8 @@ async function addExpenseBotCategory() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || "Не удалось добавить");
     if (inp) inp.value = "";
+    // New category is appended at the end — expand so the user sees it.
+    _expenseBotCategoriesExpanded = true;
     await loadExpenseBotCategories();
     _expenseBotSetInfo("expenseBotCategoriesInfo", "Категория добавлена", "ok");
   } catch (err) {

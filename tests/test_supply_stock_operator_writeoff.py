@@ -63,8 +63,8 @@ def test_operator_writeoff_kind_in_backend() -> None:
 
 
 def test_app_js_cache_bump() -> None:
-    assert "app.js?v=731" in APP_HTML
-    assert "style.css?v=450" in APP_HTML
+    assert "app.js?v=732" in APP_HTML
+    assert "style.css?v=451" in APP_HTML
 
 
 def test_add_supply_stock_movements_accepts_operator_writeoff() -> None:

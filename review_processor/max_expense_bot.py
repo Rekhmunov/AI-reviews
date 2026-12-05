@@ -510,6 +510,59 @@ def delete_category(repo: ReviewRepository, *, owner_user_id: int, category_id: 
         return int(getattr(cur, "rowcount", 0) or 0) > 0
 
 
+def reorder_categories(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    ordered_ids: list[int],
+) -> list[dict[str, Any]]:
+    """Persist category order; ``ordered_ids`` is the full active list top→bottom."""
+    ensure_expense_bot_tables(repo)
+    owner_id = int(owner_user_id)
+    clean_ids: list[int] = []
+    seen: set[int] = set()
+    for raw in ordered_ids:
+        try:
+            cid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if cid <= 0 or cid in seen:
+            continue
+        seen.add(cid)
+        clean_ids.append(cid)
+    if not clean_ids:
+        raise ValueError("Передайте список категорий для сортировки")
+
+    with repo._connect() as conn:
+        active = conn.execute(
+            repo._sql(
+                """
+                SELECT id FROM expense_bot_categories
+                WHERE owner_user_id = ? AND is_active = TRUE
+                ORDER BY sort_order ASC, id ASC
+                """
+            ),
+            (owner_id,),
+        ).fetchall()
+        active_ids = {int(r["id"]) for r in active}
+        if not active_ids:
+            raise ValueError("Нет активных категорий")
+        if set(clean_ids) != active_ids:
+            raise ValueError("Список категорий устарел — обновите страницу")
+        for idx, cid in enumerate(clean_ids):
+            conn.execute(
+                repo._sql(
+                    """
+                    UPDATE expense_bot_categories
+                    SET sort_order = ?
+                    WHERE id = ? AND owner_user_id = ?
+                    """
+                ),
+                ((idx + 1) * 10, cid, owner_id),
+            )
+    return list_categories(repo, owner_user_id=owner_id)
+
+
 def create_pending(
     repo: ReviewRepository,
     *,
