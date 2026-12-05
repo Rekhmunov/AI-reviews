@@ -740,6 +740,60 @@ def delete_entry(repo: ReviewRepository, *, owner_user_id: int, entry_id: int) -
         return int(getattr(cur, "rowcount", 0) or 0) > 0
 
 
+def get_entry(repo: ReviewRepository, *, owner_user_id: int, entry_id: int) -> dict[str, Any] | None:
+    ensure_expense_bot_tables(repo)
+    with repo._connect() as conn:
+        row = conn.execute(
+            repo._sql(
+                """
+                SELECT id, category_id, category_name, amount, comment_text,
+                       max_user_id, max_user_name, created_at
+                FROM expense_bot_entries
+                WHERE id = ? AND owner_user_id = ?
+                """
+            ),
+            (int(entry_id), int(owner_user_id)),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def update_entry_category(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    entry_id: int,
+    category_id: int,
+    category_name: str,
+) -> dict[str, Any] | None:
+    ensure_expense_bot_tables(repo)
+    with repo._connect() as conn:
+        row = conn.execute(
+            repo._sql(
+                """
+                UPDATE expense_bot_entries
+                SET category_id = ?, category_name = ?
+                WHERE id = ? AND owner_user_id = ?
+                RETURNING id, category_id, category_name, amount, comment_text,
+                          max_user_id, max_user_name, created_at
+                """
+            ),
+            (int(category_id), str(category_name or ""), int(entry_id), int(owner_user_id)),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def format_entry_saved_text(entry: dict[str, Any]) -> str:
+    amount_s = format_amount(entry.get("amount"))
+    cat_name = str(entry.get("category_name") or "") or "—"
+    comment_s = str(entry.get("comment_text") or "") or "—"
+    return (
+        f"Записано.\n"
+        f"Категория: {cat_name}\n"
+        f"Сумма: {amount_s} ₽\n"
+        f"Комментарий: {comment_s}"
+    )
+
+
 def _max_api_request(
     *,
     method: str,
@@ -897,6 +951,51 @@ def build_category_keyboard(pending_id: int, categories: list[dict[str, Any]]) -
             }
         ]
     )
+    return [{"type": "inline_keyboard", "payload": {"buttons": rows}}]
+
+
+def build_entry_actions_keyboard(entry_id: int) -> list[dict[str, Any]]:
+    """After save: Изменить | Отменить in one row."""
+    eid = int(entry_id)
+    return [
+        {
+            "type": "inline_keyboard",
+            "payload": {
+                "buttons": [
+                    [
+                        {
+                            "type": "callback",
+                            "text": "Изменить",
+                            "payload": f"{CALLBACK_PREFIX}:chg:{eid}",
+                        },
+                        {
+                            "type": "callback",
+                            "text": "Отменить",
+                            "payload": f"{CALLBACK_PREFIX}:del:{eid}",
+                        },
+                    ]
+                ]
+            },
+        }
+    ]
+
+
+def build_entry_category_keyboard(entry_id: int, categories: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Category picker for an already saved entry (change category)."""
+    rows: list[list[dict[str, Any]]] = []
+    eid = int(entry_id)
+    for cat in categories[:MAX_KEYBOARD_ROWS]:
+        cat_id = int(cat["id"])
+        name = str(cat.get("name") or "").strip() or f"#{cat_id}"
+        rows.append(
+            [
+                {
+                    "type": "callback",
+                    "text": name[:MAX_BUTTON_TEXT_LEN],
+                    "payload": f"{CALLBACK_PREFIX}:set:{eid}:{cat_id}",
+                }
+            ]
+        )
     return [{"type": "inline_keyboard", "payload": {"buttons": rows}}]
 
 
@@ -1143,8 +1242,129 @@ def _handle_message_callback(
         except Exception:
             _log.exception("expense bot: answer callback failed")
 
+    def _finish_message(
+        text: str,
+        *,
+        log_label: str,
+        attachments: list[dict[str, Any]] | None = None,
+        fallback_user_id: int | None = None,
+        fallback_chat_id: int | None = None,
+    ) -> None:
+        atts = attachments if attachments is not None else []
+        if callback_id:
+            try:
+                max_answer_callback(
+                    token=token,
+                    callback_id=callback_id,
+                    message={"text": text, "attachments": atts},
+                )
+                return
+            except Exception:
+                _log.exception("expense bot: %s via answers failed", log_label)
+        try:
+            target_user = (
+                int(user_id)
+                if user_id is not None
+                else (int(fallback_user_id) if fallback_user_id is not None else None)
+            )
+            target = resolve_message_target(
+                user_id=target_user,
+                chat_id=int(fallback_chat_id) if fallback_chat_id is not None else None,
+                chat_type="dialog",
+            )
+            max_send_message(
+                token=token,
+                text=text,
+                attachments=atts or None,
+                user_id=target.get("user_id"),
+                chat_id=target.get("chat_id"),
+            )
+        except Exception:
+            _log.exception("expense bot: %s send failed", log_label)
+
+    def _entry_owned(entry: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not entry:
+            _notify("Запись не найдена")
+            return None
+        if user_id is not None and int(entry.get("max_user_id") or 0) != int(user_id):
+            _notify("Это запись другого пользователя")
+            return None
+        return entry
+
     parts = payload.split(":")
-    if len(parts) != 3 or parts[0] != CALLBACK_PREFIX:
+    if not parts or parts[0] != CALLBACK_PREFIX:
+        _notify("Неизвестная кнопка")
+        return
+
+    # Saved entry actions: exp:chg:ID | exp:del:ID | exp:set:ID:CAT
+    if len(parts) == 3 and parts[1] in {"chg", "del"}:
+        try:
+            entry_id = int(parts[2])
+        except ValueError:
+            _notify("Некорректные данные кнопки")
+            return
+        entry = _entry_owned(get_entry(repo, owner_user_id=owner_user_id, entry_id=entry_id))
+        if not entry:
+            return
+        if parts[1] == "del":
+            delete_entry(repo, owner_user_id=owner_user_id, entry_id=entry_id)
+            _finish_message(
+                "Затрата отменена.",
+                log_label="entry-del",
+                attachments=[],
+                fallback_user_id=entry.get("max_user_id"),
+            )
+            return
+        # chg → show categories again
+        categories = list_categories(repo, owner_user_id=owner_user_id)
+        if not categories:
+            _notify("Категории затрат ещё не заданы")
+            return
+        shown = categories[:MAX_KEYBOARD_ROWS]
+        extra = len(categories) - len(shown)
+        extra_note = f"\n(показаны первые {MAX_KEYBOARD_ROWS} из {len(categories)})" if extra > 0 else ""
+        _finish_message(
+            f"{format_entry_saved_text(entry)}\n\nВыберите новую категорию:{extra_note}",
+            log_label="entry-chg",
+            attachments=build_entry_category_keyboard(entry_id, shown),
+            fallback_user_id=entry.get("max_user_id"),
+        )
+        return
+
+    if len(parts) == 4 and parts[1] == "set":
+        try:
+            entry_id = int(parts[2])
+            category_id = int(parts[3])
+        except ValueError:
+            _notify("Некорректные данные кнопки")
+            return
+        entry = _entry_owned(get_entry(repo, owner_user_id=owner_user_id, entry_id=entry_id))
+        if not entry:
+            return
+        category = get_category(repo, owner_user_id=owner_user_id, category_id=category_id)
+        if not category:
+            _notify("Категория удалена — выберите другую")
+            return
+        updated = update_entry_category(
+            repo,
+            owner_user_id=owner_user_id,
+            entry_id=entry_id,
+            category_id=int(category["id"]),
+            category_name=str(category["name"]),
+        )
+        if not updated:
+            _notify("Не удалось обновить запись")
+            return
+        _finish_message(
+            format_entry_saved_text(updated),
+            log_label="entry-set",
+            attachments=build_entry_actions_keyboard(int(updated["id"])),
+            fallback_user_id=updated.get("max_user_id"),
+        )
+        return
+
+    # Draft flow: exp:PENDING:CAT | exp:PENDING:cancel
+    if len(parts) != 3:
         _notify("Неизвестная кнопка")
         return
     try:
@@ -1170,37 +1390,14 @@ def _handle_message_callback(
         _notify("Это черновик другого пользователя")
         return
 
-    def _finish_message(text: str, *, log_label: str) -> None:
-        if callback_id:
-            try:
-                max_answer_callback(
-                    token=token,
-                    callback_id=callback_id,
-                    message={"text": text, "attachments": []},
-                )
-                return
-            except Exception:
-                _log.exception("expense bot: %s via answers failed", log_label)
-        # Fallback: new message (dialogs → user_id)
-        try:
-            target_user = int(user_id) if user_id is not None else int(pending.get("max_user_id") or 0) or None
-            target = resolve_message_target(
-                user_id=target_user,
-                chat_id=int(pending["max_chat_id"]) if pending.get("max_chat_id") is not None else None,
-                chat_type="dialog",
-            )
-            max_send_message(
-                token=token,
-                text=text,
-                user_id=target.get("user_id"),
-                chat_id=target.get("chat_id"),
-            )
-        except Exception:
-            _log.exception("expense bot: %s send failed", log_label)
-
     if is_cancel:
         delete_pending(repo, owner_user_id=owner_user_id, pending_id=pending_id)
-        _finish_message("Отменено. Затрата не записана.", log_label="cancel")
+        _finish_message(
+            "Отменено. Затрата не записана.",
+            log_label="cancel",
+            fallback_user_id=pending.get("max_user_id"),
+            fallback_chat_id=pending.get("max_chat_id"),
+        )
         return
 
     category = get_category(repo, owner_user_id=owner_user_id, category_id=int(category_id))
@@ -1220,16 +1417,13 @@ def _handle_message_callback(
     )
     delete_pending(repo, owner_user_id=owner_user_id, pending_id=pending_id)
 
-    amount_s = format_amount(entry["amount"])
-    cat_name = str(entry.get("category_name") or "")
-    comment_s = str(entry.get("comment_text") or "") or "—"
-    confirm = (
-        f"Записано.\n"
-        f"Категория: {cat_name}\n"
-        f"Сумма: {amount_s} ₽\n"
-        f"Комментарий: {comment_s}"
+    _finish_message(
+        format_entry_saved_text(entry),
+        log_label="confirm",
+        attachments=build_entry_actions_keyboard(int(entry["id"])),
+        fallback_user_id=entry.get("max_user_id"),
+        fallback_chat_id=pending.get("max_chat_id"),
     )
-    _finish_message(confirm, log_label="confirm")
 
 
 def process_webhook_payload(
