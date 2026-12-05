@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=454" />
+  <link rel="stylesheet" href="/static/style.css?v=455" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -7683,6 +7683,8 @@
 
             <div class="row bots-expense-modal-actions">
               <button type="button" class="secondary" onclick="closeExpenseBotAnalysisModal()">Закрыть</button>
+              <button type="button" class="secondary hidden" id="expenseBotCopyBtn" onclick="copyExpenseBotEntries()"
+                title="Скопировать Категория / Затрата / Комментарий без заголовков">Копировать</button>
               <button type="button" id="expenseBotExcelDownloadBtn" class="hidden" onclick="downloadExpenseBotExcel()">⬇ Excel</button>
             </div>
           </div>
@@ -9237,7 +9239,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=736"></script>
+  <script src="/static/app.js?v=737"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

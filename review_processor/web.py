@@ -8981,6 +8981,33 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         )
         return {"ok": True, **summary}
 
+    @app.get("/api/bots/expense/entries/copy")
+    def expense_bot_copy_entries(
+        request: Request,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> dict[str, object]:
+        """Return TSV (category / amount / comment, no header) for clipboard paste."""
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        normalized_date_from = date_from.strip() if date_from else None
+        normalized_date_to = date_to.strip() if date_to else None
+        for date_value in [normalized_date_from, normalized_date_to]:
+            if date_value:
+                try:
+                    datetime.strptime(date_value, "%Y-%m-%d")
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail="Неверный формат даты. Ожидается YYYY-MM-DD") from exc
+        if normalized_date_from and normalized_date_to and normalized_date_from > normalized_date_to:
+            raise HTTPException(status_code=400, detail="Дата начала не может быть позже даты окончания")
+        text = expense_bot_mod.entries_copy_tsv(
+            repository,
+            owner_user_id=owner_id,
+            date_from=normalized_date_from,
+            date_to=normalized_date_to,
+        )
+        return {"ok": True, "text": text, "rows": len(text.splitlines()) if text else 0}
+
     @app.get("/api/bots/expense/entries/export")
     def expense_bot_export_entries(
         request: Request,

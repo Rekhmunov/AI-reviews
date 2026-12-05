@@ -725,6 +725,31 @@ def list_entries(
     return [dict(r) for r in rows]
 
 
+def entries_copy_tsv(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> str:
+    """TSV without headers: category, amount, comment — for paste into another service."""
+    rows = list_entries(
+        repo,
+        owner_user_id=owner_user_id,
+        date_from=date_from,
+        date_to=date_to,
+        limit=10000,
+    )
+    lines: list[str] = []
+    for row in rows:
+        category = str(row.get("category_name") or "").replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
+        comment = str(row.get("comment_text") or "").replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
+        # Comma decimals paste cleanly into RU sheets / target services.
+        amount_s = format_amount(row.get("amount")).replace(".", ",")
+        lines.append(f"{category}\t{amount_s}\t{comment}")
+    return "\n".join(lines)
+
+
 def summarize_entries(
     repo: ReviewRepository,
     *,

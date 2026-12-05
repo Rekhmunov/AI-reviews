@@ -132,8 +132,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Белый список Max user_id" in html
     assert 'id="expenseBotCategoriesToggleBtn"' in html
     assert "Порядок" in html
-    assert "app.js?v=736" in html
-    assert "style.css?v=454" in html
+    assert "app.js?v=737" in html
+    assert "style.css?v=455" in html
     assert '["Дата", "Категория затрат", "Сумма затрат", "Комментарий"]' in web
 
     assert '"bots-expense"' in js
@@ -143,6 +143,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "openExpenseBotAnalysisModal" in js
     assert "loadExpenseBotAnalysis" in js
     assert "downloadExpenseBotExcel" in js
+    assert "copyExpenseBotEntries" in js
+    assert 'id="expenseBotCopyBtn"' in html
     assert "deleteExpenseBotEntry" in js
     assert "_parseExpenseBotAllowedIds" in js
     assert "allowed_max_user_ids" in js
@@ -155,6 +157,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert 'from . import max_expense_bot as expense_bot_mod' in web
     assert '/api/bots/expense/max/webhook/{webhook_path}' in web
     assert '/api/bots/expense/entries/export' in web
+    assert '/api/bots/expense/entries/copy' in web
+    assert 'def entries_copy_tsv(' in bot_py
     assert '/api/bots/expense/analytics' in web
     assert "/api/bots/expense/entries/{entry_id}" in web
     assert "/api/bots/expense/categories/reorder" in web

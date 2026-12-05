@@ -22876,7 +22876,8 @@ body.ttn-col-resizing {
   align-items: flex-start;
   gap: 20px;
 }
-#expenseBotExcelDownloadBtn.hidden {
+#expenseBotExcelDownloadBtn.hidden,
+#expenseBotCopyBtn.hidden {
   display: none;
 }
 .bots-expense-modal-head {
