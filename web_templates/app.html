@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=449" />
+  <link rel="stylesheet" href="/static/style.css?v=450" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -7615,6 +7615,16 @@
               <div class="small muted">Этот адрес подключается к MAX через кнопку ниже. Нужен HTTPS.</div>
 
               <div id="expenseBotWebhookStatus" class="small" style="margin-top:4px"></div>
+
+              <label class="wfg-label" for="expenseBotAllowedIds">Белый список Max user_id</label>
+              <textarea id="expenseBotAllowedIds" rows="3" placeholder="Например: 1234567890" autocomplete="off"></textarea>
+              <div class="small muted">
+                По документации MAX пользователь отличается числовым <code>user_id</code>
+                из апдейта (<code>message.sender.user_id</code> / <code>callback.user.user_id</code>).
+                У обычных людей поле <code>username</code> в API не приходит — whitelist только по ID.
+                Пустой список = доступ никому. Если человек не в списке, бот ответит его ID —
+                его можно скопировать сюда. Несколько ID через запятую или с новой строки.
+              </div>
             </div>
             <div id="expenseBotSettingsInfo" class="small" style="margin-top:12px"></div>
             <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end;flex-wrap:wrap">
@@ -9196,7 +9206,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=730"></script>
+  <script src="/static/app.js?v=731"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

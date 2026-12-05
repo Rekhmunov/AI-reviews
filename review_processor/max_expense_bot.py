@@ -58,9 +58,16 @@ def ensure_expense_bot_tables(repo: ReviewRepository) -> None:
                 webhook_path TEXT NOT NULL DEFAULT '',
                 webhook_url TEXT NOT NULL DEFAULT '',
                 webhook_registered_at TIMESTAMPTZ,
+                allowed_max_user_ids_json TEXT NOT NULL DEFAULT '[]',
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 UNIQUE (webhook_path)
             )
+            """
+        )
+        conn.execute(
+            """
+            ALTER TABLE expense_bot_settings
+            ADD COLUMN IF NOT EXISTS allowed_max_user_ids_json TEXT NOT NULL DEFAULT '[]'
             """
         )
         conn.execute(
@@ -176,6 +183,65 @@ def format_amount(amount: Decimal | float | int | str) -> str:
     return f"{value.normalize():f}".rstrip("0").rstrip(".") if "." in f"{value}" else f"{value}"
 
 
+def parse_allowed_max_user_ids(raw: object) -> list[int]:
+    """Normalize whitelist of Max ``user_id`` values (unique, sorted)."""
+    values: list[object]
+    if raw is None:
+        values = []
+    elif isinstance(raw, list):
+        values = list(raw)
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            values = []
+        else:
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, list):
+                values = list(parsed)
+            else:
+                values = re.split(r"[\s,;]+", text)
+    else:
+        values = [raw]
+
+    out: list[int] = []
+    seen: set[int] = set()
+    for item in values:
+        try:
+            uid = int(str(item).strip())
+        except (TypeError, ValueError):
+            continue
+        if uid <= 0 or uid in seen:
+            continue
+        seen.add(uid)
+        out.append(uid)
+    out.sort()
+    return out
+
+
+def _allowed_ids_from_row(row: dict[str, Any] | None) -> list[int]:
+    if not row:
+        return []
+    return parse_allowed_max_user_ids(row.get("allowed_max_user_ids_json"))
+
+
+def is_max_user_allowed(repo: ReviewRepository, *, owner_user_id: int, max_user_id: int) -> bool:
+    """Empty whitelist denies everyone (bot is public in Max by default)."""
+    ensure_expense_bot_tables(repo)
+    with repo._connect() as conn:
+        row = conn.execute(
+            repo._sql(
+                "SELECT allowed_max_user_ids_json FROM expense_bot_settings "
+                "WHERE owner_user_id = ?"
+            ),
+            (int(owner_user_id),),
+        ).fetchone()
+    allowed = _allowed_ids_from_row(dict(row) if row else None)
+    return int(max_user_id) in allowed
+
+
 def get_settings(repo: ReviewRepository, *, owner_user_id: int) -> dict[str, Any]:
     ensure_expense_bot_tables(repo)
     with repo._connect() as conn:
@@ -194,6 +260,7 @@ def get_settings(repo: ReviewRepository, *, owner_user_id: int) -> dict[str, Any
             "webhook_path": "",
             "webhook_url": "",
             "webhook_registered_at": None,
+            "allowed_max_user_ids": [],
             "updated_at": None,
         }
     token = decrypt_secret(str(row.get("max_token_encrypted") or "")) or ""
@@ -205,6 +272,7 @@ def get_settings(repo: ReviewRepository, *, owner_user_id: int) -> dict[str, Any
         "webhook_path": str(row.get("webhook_path") or ""),
         "webhook_url": str(row.get("webhook_url") or ""),
         "webhook_registered_at": row.get("webhook_registered_at"),
+        "allowed_max_user_ids": _allowed_ids_from_row(dict(row)),
         "updated_at": row.get("updated_at"),
     }
 
@@ -238,6 +306,7 @@ def save_settings(
     max_token: str | None = None,
     webhook_secret: str | None = None,
     public_base_url: str | None = None,
+    allowed_max_user_ids: object | None = None,
 ) -> dict[str, Any]:
     ensure_expense_bot_tables(repo)
     owner_id = int(owner_user_id)
@@ -271,23 +340,30 @@ def save_settings(
             base = str(public_base_url).rstrip("/")
             webhook_url = f"{base}/api/bots/expense/max/webhook/{path}"
 
+        if allowed_max_user_ids is None:
+            allowed_ids = _allowed_ids_from_row(dict(existing) if existing else None)
+        else:
+            allowed_ids = parse_allowed_max_user_ids(allowed_max_user_ids)
+        allowed_json = json.dumps(allowed_ids, ensure_ascii=False)
+
         now = _utc_now()
         conn.execute(
             repo._sql(
                 """
                 INSERT INTO expense_bot_settings (
                     owner_user_id, max_token_encrypted, webhook_secret,
-                    webhook_path, webhook_url, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    webhook_path, webhook_url, allowed_max_user_ids_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (owner_user_id) DO UPDATE SET
                     max_token_encrypted = EXCLUDED.max_token_encrypted,
                     webhook_secret = EXCLUDED.webhook_secret,
                     webhook_path = EXCLUDED.webhook_path,
                     webhook_url = COALESCE(NULLIF(EXCLUDED.webhook_url, ''), expense_bot_settings.webhook_url),
+                    allowed_max_user_ids_json = EXCLUDED.allowed_max_user_ids_json,
                     updated_at = EXCLUDED.updated_at
                 """
             ),
-            (owner_id, token_enc or "", secret, path, webhook_url, now),
+            (owner_id, token_enc or "", secret, path, webhook_url, allowed_json, now),
         )
     return get_settings(repo, owner_user_id=owner_id)
 
@@ -793,6 +869,37 @@ def _extract_updates(payload: Any) -> list[dict[str, Any]]:
     return []
 
 
+def _access_denied_text(max_user_id: int) -> str:
+    return (
+        "Нет доступа к боту затрат.\n\n"
+        f"Ваш ID в MAX: {int(max_user_id)}\n"
+        "Передайте этот ID администратору — его нужно добавить "
+        "в белый список в настройках «Боты → Бот затрат»."
+    )
+
+
+def _extract_actor_user_id(update: dict[str, Any]) -> int | None:
+    update_type = str(update.get("update_type") or "").strip()
+    if update_type == "bot_started":
+        user = update.get("user") if isinstance(update.get("user"), dict) else {}
+        uid = user.get("user_id")
+        return int(uid) if uid is not None else None
+    if update_type == "message_callback":
+        callback = update.get("callback") if isinstance(update.get("callback"), dict) else {}
+        user = callback.get("user") if isinstance(callback.get("user"), dict) else {}
+        uid = user.get("user_id")
+        return int(uid) if uid is not None else None
+    if update_type == "message_created":
+        message = update.get("message") if isinstance(update.get("message"), dict) else {}
+        sender = message.get("sender") if isinstance(message.get("sender"), dict) else {}
+        uid = sender.get("user_id")
+        if uid is None:
+            recipient = message.get("recipient") if isinstance(message.get("recipient"), dict) else {}
+            uid = recipient.get("user_id")
+        return int(uid) if uid is not None else None
+    return None
+
+
 def handle_max_update(
     repo: ReviewRepository,
     *,
@@ -803,6 +910,30 @@ def handle_max_update(
     token = get_token(repo, owner_user_id=owner_user_id)
     if not token:
         _log.warning("expense bot: no token for owner=%s", owner_user_id)
+        return
+
+    actor_id = _extract_actor_user_id(update)
+    if actor_id is not None and not is_max_user_allowed(
+        repo, owner_user_id=owner_user_id, max_user_id=actor_id
+    ):
+        deny = _access_denied_text(actor_id)
+        if update_type == "message_callback":
+            callback = update.get("callback") if isinstance(update.get("callback"), dict) else {}
+            callback_id = str(callback.get("callback_id") or "").strip()
+            if callback_id:
+                try:
+                    max_answer_callback(token=token, callback_id=callback_id, notification=deny[:200])
+                except Exception:
+                    _log.exception("expense bot: deny callback notify failed")
+            try:
+                max_send_message(token=token, user_id=actor_id, text=deny)
+            except Exception:
+                _log.exception("expense bot: deny callback message failed")
+            return
+        try:
+            max_send_message(token=token, user_id=actor_id, text=deny)
+        except Exception:
+            _log.exception("expense bot: deny message failed")
         return
 
     if update_type == "bot_started":
