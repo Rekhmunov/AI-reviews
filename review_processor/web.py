@@ -8942,6 +8942,19 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "date_to": normalized_date_to,
         }
 
+    @app.delete("/api/bots/expense/entries/{entry_id}")
+    def expense_bot_delete_entry(entry_id: int, request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        deleted = expense_bot_mod.delete_entry(
+            repository,
+            owner_user_id=owner_id,
+            entry_id=int(entry_id),
+        )
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Запись не найдена")
+        return {"ok": True}
+
     @app.get("/api/bots/expense/entries/export")
     def expense_bot_export_entries(
         request: Request,

@@ -725,6 +725,21 @@ def list_entries(
     return [dict(r) for r in rows]
 
 
+def delete_entry(repo: ReviewRepository, *, owner_user_id: int, entry_id: int) -> bool:
+    ensure_expense_bot_tables(repo)
+    with repo._connect() as conn:
+        cur = conn.execute(
+            repo._sql(
+                """
+                DELETE FROM expense_bot_entries
+                WHERE id = ? AND owner_user_id = ?
+                """
+            ),
+            (int(entry_id), int(owner_user_id)),
+        )
+        return int(getattr(cur, "rowcount", 0) or 0) > 0
+
+
 def _max_api_request(
     *,
     method: str,

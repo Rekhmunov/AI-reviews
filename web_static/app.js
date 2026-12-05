@@ -46890,7 +46890,7 @@ async function loadExpenseBotEntries() {
     if (!res.ok) throw new Error(data.detail || "Ошибка загрузки записей");
     const items = data.items || [];
     if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="muted">Пока нет записей</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">Пока нет записей</td></tr>';
       _expenseBotSetInfo("expenseBotEntriesInfo", "");
       return;
     }
@@ -46900,15 +46900,37 @@ async function loadExpenseBotEntries() {
         <td>${esc(item.category_name)}</td>
         <td>${esc(_expenseBotFmtAmount(item.amount))}</td>
         <td>${esc(item.comment || "—")}</td>
+        <td>
+          <button type="button" class="icon-btn danger" title="Удалить запись"
+            onclick="deleteExpenseBotEntry(${Number(item.id)})">🗑</button>
+        </td>
       </tr>
     `).join("");
     _expenseBotSetInfo("expenseBotEntriesInfo", `Показано: ${items.length}`);
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(err.message || err)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">${esc(err.message || err)}</td></tr>`;
     _expenseBotSetInfo("expenseBotEntriesInfo", err.message || String(err), "err");
   }
 }
 window.loadExpenseBotEntries = loadExpenseBotEntries;
+
+async function deleteExpenseBotEntry(entryId) {
+  if (!entryId) return;
+  if (!confirm("Удалить эту запись затрат из базы?")) return;
+  try {
+    const res = await fetch(`/api/bots/expense/entries/${encodeURIComponent(entryId)}`, {
+      method: "DELETE",
+      headers: withCsrfHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось удалить запись");
+    await loadExpenseBotEntries();
+    _expenseBotSetInfo("expenseBotEntriesInfo", "Запись удалена", "ok");
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotEntriesInfo", err.message || String(err), "err");
+  }
+}
+window.deleteExpenseBotEntry = deleteExpenseBotEntry;
 
 function openExpenseBotExportModal() {
   const modal = document.getElementById("expenseBotExportModal");
