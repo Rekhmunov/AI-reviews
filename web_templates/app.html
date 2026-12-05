@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=452" />
+  <link rel="stylesheet" href="/static/style.css?v=453" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -7534,7 +7534,7 @@
 
       <section id="section-bots-expense" class="hidden">
         <div class="row row-between bots-expense-header">
-          <h3 class="section-title" style="margin:0">Бот затрат</h3>
+          <h3 class="section-title bots-expense-title">Бот затрат</h3>
           <div class="row bots-expense-header-actions">
             <button type="button" class="secondary" id="expenseBotExportBtn" onclick="openExpenseBotExportModal()" title="Выгрузить Excel">⬇ Excel</button>
             <button type="button" class="icon-btn secondary" id="expenseBotSettingsBtn" onclick="openExpenseBotSettingsModal()" title="Настройки бота" aria-label="Настройки бота">⚙</button>
@@ -7542,70 +7542,71 @@
         </div>
 
         <p class="bots-expense-lead">
-          Оператор пишет в MAX сумму и комментарий — бот предлагает категории кнопками.
-          После выбора запись сохраняется здесь.
+          В MAX: сумма и комментарий → выбор категории. Записи появятся ниже.
         </p>
 
-        <div class="panel bots-expense-panel">
-          <div class="row row-between" style="margin-bottom:12px;align-items:center;gap:12px;flex-wrap:wrap">
-            <h4 class="no-margin">Категории затрат</h4>
-            <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-              <input id="expenseBotCategoryName" type="text" maxlength="120" placeholder="Новая категория" autocomplete="off" style="min-width:200px"
-                onkeydown="if(event.key==='Enter'){event.preventDefault();addExpenseBotCategory();}" />
-              <button type="button" onclick="addExpenseBotCategory()">Добавить</button>
+        <div class="bots-expense-stack">
+          <div class="panel bots-expense-panel">
+            <div class="row row-between bots-expense-panel-toolbar">
+              <h4 class="no-margin">Категории</h4>
+              <div class="row bots-expense-add-row">
+                <input id="expenseBotCategoryName" type="text" maxlength="120" placeholder="Новая категория" autocomplete="off"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault();addExpenseBotCategory();}" />
+                <button type="button" onclick="addExpenseBotCategory()">Добавить</button>
+              </div>
+            </div>
+            <div id="expenseBotCategoriesInfo" class="small bots-expense-info"></div>
+            <div class="table-wrap">
+              <table class="bots-expense-table">
+                <thead>
+                  <tr>
+                    <th class="bots-expense-col-order">Порядок</th>
+                    <th>Категория</th>
+                    <th class="bots-expense-col-actions">Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="expenseBotCategoriesTbody">
+                  <tr><td colspan="3" class="muted">Загрузка…</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="expenseBotCategoriesToggleWrap" class="bots-expense-categories-toggle hidden">
+              <button type="button" class="secondary" id="expenseBotCategoriesToggleBtn"
+                onclick="toggleExpenseBotCategoriesExpand()">Показать ещё</button>
             </div>
           </div>
-          <div id="expenseBotCategoriesInfo" class="small" style="margin-bottom:8px"></div>
-          <div class="table-wrap">
-            <table class="bots-expense-table">
-              <thead>
-                <tr>
-                  <th style="width:72px">Порядок</th>
-                  <th>Категория</th>
-                  <th style="width:72px">Действия</th>
-                </tr>
-              </thead>
-              <tbody id="expenseBotCategoriesTbody">
-                <tr><td colspan="3" class="muted">Загрузка…</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div id="expenseBotCategoriesToggleWrap" class="bots-expense-categories-toggle hidden">
-            <button type="button" class="secondary" id="expenseBotCategoriesToggleBtn"
-              onclick="toggleExpenseBotCategoriesExpand()">Показать ещё</button>
-          </div>
-        </div>
 
-        <div class="panel bots-expense-panel" style="margin-top:16px">
-          <div class="row row-between" style="margin-bottom:12px;align-items:center;gap:12px;flex-wrap:wrap">
-            <h4 class="no-margin">Последние записи</h4>
-            <button type="button" class="secondary" onclick="loadExpenseBotEntries()">Обновить</button>
-          </div>
-          <div id="expenseBotEntriesInfo" class="small" style="margin-bottom:8px"></div>
-          <div class="table-wrap">
-            <table class="bots-expense-table">
-              <thead>
-                <tr>
-                  <th>Дата</th>
-                  <th>Категория</th>
-                  <th>Сумма</th>
-                  <th>Комментарий</th>
-                  <th style="width:72px">Действия</th>
-                </tr>
-              </thead>
-              <tbody id="expenseBotEntriesTbody">
-                <tr><td colspan="5" class="muted">Пока нет записей</td></tr>
-              </tbody>
-            </table>
+          <div class="panel bots-expense-panel">
+            <div class="row row-between bots-expense-panel-toolbar">
+              <h4 class="no-margin">Последние записи</h4>
+              <button type="button" class="secondary" onclick="loadExpenseBotEntries()">Обновить</button>
+            </div>
+            <div id="expenseBotEntriesInfo" class="small bots-expense-info"></div>
+            <div class="table-wrap">
+              <table class="bots-expense-table">
+                <thead>
+                  <tr>
+                    <th>Дата</th>
+                    <th>Категория</th>
+                    <th>Сумма</th>
+                    <th>Комментарий</th>
+                    <th class="bots-expense-col-actions">Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="expenseBotEntriesTbody">
+                  <tr><td colspan="5" class="muted">Пока нет записей</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
         <div id="expenseBotSettingsModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
              aria-labelledby="expenseBotSettingsTitle"
              onclick="if(event.target===this)closeExpenseBotSettingsModal()">
-          <div class="modal-card" style="max-width:560px">
-            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
-              <h4 id="expenseBotSettingsTitle" class="no-margin">Настройки — Бот затрат (MAX)</h4>
+          <div class="modal-card bots-expense-modal bots-expense-modal--settings">
+            <div class="row row-between bots-expense-modal-head">
+              <h4 id="expenseBotSettingsTitle" class="no-margin">Настройки бота (MAX)</h4>
               <button type="button" class="icon-btn secondary" onclick="closeExpenseBotSettingsModal()" aria-label="Закрыть">✕</button>
             </div>
             <div class="bots-expense-settings-grid">
@@ -7618,22 +7619,19 @@
 
               <label class="wfg-label" for="expenseBotWebhookUrl">URL webhook</label>
               <input id="expenseBotWebhookUrl" type="text" readonly />
-              <div class="small muted">Этот адрес подключается к MAX через кнопку ниже. Нужен HTTPS.</div>
+              <div class="small muted">Подключается кнопкой ниже. Нужен HTTPS.</div>
 
-              <div id="expenseBotWebhookStatus" class="small" style="margin-top:4px"></div>
+              <div id="expenseBotWebhookStatus" class="small bots-expense-webhook-status"></div>
 
               <label class="wfg-label" for="expenseBotAllowedIds">Белый список Max user_id</label>
-              <textarea id="expenseBotAllowedIds" rows="3" placeholder="Например: 1234567890" autocomplete="off"></textarea>
+              <textarea id="expenseBotAllowedIds" rows="3" placeholder="1234567890" autocomplete="off"></textarea>
               <div class="small muted">
-                По документации MAX пользователь отличается числовым <code>user_id</code>
-                из апдейта (<code>message.sender.user_id</code> / <code>callback.user.user_id</code>).
-                У обычных людей поле <code>username</code> в API не приходит — whitelist только по ID.
-                Пустой список = доступ никому. Если человек не в списке, бот ответит его ID —
-                его можно скопировать сюда. Несколько ID через запятую или с новой строки.
+                Только числовой <code>user_id</code> из MAX. Пустой список — доступ никому.
+                Несколько ID через запятую или с новой строки. Бот без доступа отвечает своим ID.
               </div>
             </div>
-            <div id="expenseBotSettingsInfo" class="small" style="margin-top:12px"></div>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+            <div id="expenseBotSettingsInfo" class="small bots-expense-modal-info"></div>
+            <div class="row bots-expense-modal-actions">
               <button type="button" class="secondary" onclick="closeExpenseBotSettingsModal()">Закрыть</button>
               <button type="button" class="secondary" onclick="saveExpenseBotSettings()">Сохранить</button>
               <button type="button" onclick="registerExpenseBotWebhook()">Подключить webhook</button>
@@ -7644,9 +7642,9 @@
         <div id="expenseBotExportModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
              aria-labelledby="expenseBotExportTitle"
              onclick="if(event.target===this)closeExpenseBotExportModal()">
-          <div class="modal-card" style="max-width:420px">
-            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
-              <h4 id="expenseBotExportTitle" class="no-margin">Выгрузка затрат в Excel</h4>
+          <div class="modal-card bots-expense-modal bots-expense-modal--export">
+            <div class="row row-between bots-expense-modal-head">
+              <h4 id="expenseBotExportTitle" class="no-margin">Выгрузка в Excel</h4>
               <button type="button" class="icon-btn secondary" onclick="closeExpenseBotExportModal()" aria-label="Закрыть">✕</button>
             </div>
             <div class="bots-expense-settings-grid">
@@ -7655,8 +7653,8 @@
               <label class="wfg-label" for="expenseBotExportTo">Дата по</label>
               <input id="expenseBotExportTo" type="date" />
             </div>
-            <div id="expenseBotExportInfo" class="small" style="margin-top:12px"></div>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+            <div id="expenseBotExportInfo" class="small bots-expense-modal-info"></div>
+            <div class="row bots-expense-modal-actions">
               <button type="button" class="secondary" onclick="closeExpenseBotExportModal()">Отмена</button>
               <button type="button" onclick="downloadExpenseBotExcel()">Скачать Excel</button>
             </div>
@@ -9212,7 +9210,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=733"></script>
+  <script src="/static/app.js?v=734"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
