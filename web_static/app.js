@@ -47062,20 +47062,32 @@ async function downloadExpenseBotExcel() {
   q.set("date_from", dateFrom);
   q.set("date_to", dateTo);
   try {
-    const res = await fetch(`/api/bots/expense/entries/export?${q.toString()}`);
+    const res = await fetch(`/api/bots/expense/entries/export?${q.toString()}`, {
+      credentials: "same-origin",
+    });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       throw new Error(data.detail || "Не удалось скачать Excel");
     }
-    const blob = await res.blob();
+    const raw = await res.blob();
+    const blob = new Blob([raw], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const cd = res.headers.get("Content-Disposition") || "";
+    const m = cd.match(/filename\*?=(?:UTF-8'')?([^;]+)/i);
+    const fname = m
+      ? decodeURIComponent(m[1].replace(/"/g, "").trim())
+      : `expense-bot-${dateFrom}_${dateTo}.xlsx`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `expense-bot-${dateFrom}_${dateTo}.xlsx`;
+    a.download = fname;
+    a.rel = "noopener";
+    a.style.display = "none";
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
     _expenseBotSetInfo("expenseBotAnalysisInfo", "Excel скачан", "ok");
   } catch (err) {
     _expenseBotSetInfo("expenseBotAnalysisInfo", err.message || String(err), "err");
