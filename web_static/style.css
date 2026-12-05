@@ -22729,3 +22729,93 @@ body.ttn-col-resizing {
   }
 }
 
+
+/* ── Боты → Бот затрат ───────────────────────────────────────────────────── */
+.bots-expense-header {
+  margin-bottom: 12px;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bots-expense-header-actions {
+  gap: 8px;
+  align-items: center;
+}
+.bots-expense-lead {
+  margin: 0 0 16px;
+  max-width: 720px;
+  color: #475569;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.bots-expense-panel h4 {
+  font-size: 16px;
+  font-weight: 650;
+}
+.bots-expense-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.bots-expense-table th,
+.bots-expense-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: middle;
+}
+.bots-expense-table th {
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+  background: #f8fafc;
+}
+.bots-expense-table td.muted,
+.bots-expense-table .muted {
+  color: #94a3b8;
+}
+.bots-expense-settings-grid {
+  display: grid;
+  gap: 8px;
+}
+.bots-expense-settings-grid input[type="text"],
+.bots-expense-settings-grid input[type="password"],
+.bots-expense-settings-grid input[type="date"] {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 15px;
+}
+.bots-expense-settings-grid input[readonly] {
+  background: #f8fafc;
+  color: #334155;
+}
+#expenseBotCategoriesInfo.ok,
+#expenseBotEntriesInfo.ok,
+#expenseBotSettingsInfo.ok,
+#expenseBotExportInfo.ok,
+#expenseBotWebhookStatus.ok {
+  color: #15803d;
+}
+#expenseBotCategoriesInfo.err,
+#expenseBotEntriesInfo.err,
+#expenseBotSettingsInfo.err,
+#expenseBotExportInfo.err,
+#expenseBotWebhookStatus.err {
+  color: #b91c1c;
+}
+
+@media (max-width: 720px) {
+  .bots-expense-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .bots-expense-panel .row {
+    width: 100%;
+  }
+  #expenseBotCategoryName {
+    min-width: 0 !important;
+    width: 100%;
+  }
+}

@@ -120,7 +120,7 @@ const UI_REFRESH_MS = 60000;        // refresh chat list from DB every 60s (afte
 const CHANNEL_ICONS = { "Отзывы": "⭐", "Вопросы": "❓", "Чаты": "💬" };
 const ACTIVE_SECTION_STORAGE_KEY = "feedpilot_active_section";
 const ACTIVE_SETTINGS_TAB_STORAGE_KEY = "feedpilot_active_settings_tab";
-const SECTION_IDS = ["reviews", "conversations", "chats", "analytics", "settings", "stock-settings", "stock-work", "supplies-wb", "supplies-wb-fbs", "supplies-ozon", "supplies-ozon-fbs", "supplies-balances", "supplies-poa", "supplies-certificates", "supplies-settings", "supply-planning", "salary", "salary-settings", "team", "profile"];
+const SECTION_IDS = ["reviews", "conversations", "chats", "analytics", "settings", "stock-settings", "stock-work", "supplies-wb", "supplies-wb-fbs", "supplies-ozon", "supplies-ozon-fbs", "supplies-balances", "supplies-poa", "supplies-certificates", "supplies-settings", "supply-planning", "salary", "salary-settings", "bots-expense", "team", "profile"];
 const SETTINGS_TAB_IDS = ["sources", "rules", "templates", "recommendations", "products", "materials", "template-variables"];
 const APP_BOOT_HIDE_CLASS = "app-boot-hidden";
 const MOBILE_NAV_BREAKPOINT_PX = 900;
@@ -559,6 +559,7 @@ function canViewSection(section) {
   if (section === "chats")        return isChatSyncEnabled();
   if (section === "salary")         return permissions.can_view_salary || isTenantOwner();
   if (section === "salary-settings") return isTenantOwner() || permissions.can_view_salary_settings;
+  if (section === "bots-expense") return isTenantOwner();
   if (section === "supplies-wb")  return permissions.can_view_wb_supplies || (permissions.can_view_supplies && isTenantOwner());
   if (section === "supplies-wb-fbs") return permissions.can_view_wb_fbs_supplies || (permissions.can_view_supplies && isTenantOwner());
   if (section === "supplies-ozon") return permissions.can_view_ozon_supplies || (permissions.can_view_supplies && isTenantOwner());
@@ -709,6 +710,22 @@ function initNavGroups() {
     if (salaryHeader) salaryHeader.style.display = "none";
     if (salaryWrapper) { salaryWrapper.style.maxHeight = "0px"; salaryWrapper.style.overflow = "hidden"; }
   }
+
+  // Bots section: tenant owner only
+  const botsHeader = document.getElementById("nav-group-bots-header");
+  const botsWrapper = document.getElementById("nav-group-bots");
+  if (isTenantOwner()) {
+    if (botsHeader) botsHeader.style.display = "";
+    const expenseNav = document.getElementById("nav-bots-expense");
+    if (expenseNav) expenseNav.style.display = "";
+    if (botsWrapper) {
+      const collapsed = Boolean(states["bots"]);
+      _applyNavGroup("bots", collapsed, false);
+    }
+  } else {
+    if (botsHeader) botsHeader.style.display = "none";
+    if (botsWrapper) { botsWrapper.style.maxHeight = "0px"; botsWrapper.style.overflow = "hidden"; }
+  }
 }
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -765,6 +782,9 @@ function showSection(section, options = {}) {
     toggleSalaryWorkerForm(false);
     toggleSalaryProductForm(false);
     loadSalaryWorkers();
+  }
+  if (section === "bots-expense") {
+    loadExpenseBotSection();
   }
   // Refresh chat list when navigating back to chats so Dmitry's message
   // doesn't disappear due to stale background-timer data.
@@ -826,6 +846,7 @@ function sectionLabel(section) {
     settings: "Настройки",
     salary: "Моя зарплата",
     "salary-settings": "Зарплата — Настройки",
+    "bots-expense": "Бот затрат",
     team: "Команда",
     "supplies-wb": "Поставки — ВБ",
     "supplies-wb-fbs": "Поставки — ВБ ФБС",
@@ -46526,3 +46547,304 @@ async function wbFbsPrintBoxStickers() {
 window.wbFbsPrintBoxStickers = wbFbsPrintBoxStickers;
 
 window.initWbFbsSection = initWbFbsSection;
+
+// ── Боты → Бот затрат (MAX) ─────────────────────────────────────────────────
+let _expenseBotSettings = null;
+
+function _expenseBotSetInfo(id, text, kind) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text || "";
+  el.classList.remove("ok", "err");
+  if (kind === "ok") el.classList.add("ok");
+  if (kind === "err") el.classList.add("err");
+}
+
+function _expenseBotFmtAmount(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
+}
+
+function _expenseBotFmtDate(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+async function loadExpenseBotSection() {
+  if (!isTenantOwner()) return;
+  await Promise.all([
+    loadExpenseBotSettings(),
+    loadExpenseBotCategories(),
+    loadExpenseBotEntries(),
+  ]);
+}
+window.loadExpenseBotSection = loadExpenseBotSection;
+
+async function loadExpenseBotSettings() {
+  try {
+    const res = await fetch("/api/bots/expense/settings");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось загрузить настройки");
+    _expenseBotSettings = data.settings || {};
+    _fillExpenseBotSettingsForm(_expenseBotSettings);
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotSettingsInfo", err.message || String(err), "err");
+  }
+}
+
+function _fillExpenseBotSettingsForm(settings) {
+  const tokenInp = document.getElementById("expenseBotMaxToken");
+  const secretInp = document.getElementById("expenseBotWebhookSecret");
+  const urlInp = document.getElementById("expenseBotWebhookUrl");
+  const preview = document.getElementById("expenseBotTokenPreview");
+  const status = document.getElementById("expenseBotWebhookStatus");
+  if (tokenInp && !tokenInp.value) tokenInp.placeholder = settings.has_token
+    ? "Токен сохранён — введите новый, чтобы заменить"
+    : "Токен из кабинета MAX → Чат-боты → Настройки";
+  if (secretInp) secretInp.value = settings.webhook_secret || "";
+  if (urlInp) urlInp.value = settings.webhook_url || "";
+  if (preview) {
+    preview.textContent = settings.has_token
+      ? `Сохранённый токен: ${settings.token_preview || "••••"}`
+      : "Токен ещё не сохранён";
+  }
+  if (status) {
+    if (settings.webhook_registered_at) {
+      status.textContent = `Webhook подключён: ${_expenseBotFmtDate(settings.webhook_registered_at)}`;
+      status.classList.add("ok");
+      status.classList.remove("err");
+    } else {
+      status.textContent = "Webhook ещё не подключён к MAX";
+      status.classList.remove("ok", "err");
+    }
+  }
+}
+
+function openExpenseBotSettingsModal() {
+  const modal = document.getElementById("expenseBotSettingsModal");
+  if (!modal) return;
+  _fillExpenseBotSettingsForm(_expenseBotSettings || {});
+  _expenseBotSetInfo("expenseBotSettingsInfo", "");
+  modal.classList.remove("hidden");
+  loadExpenseBotSettings();
+}
+window.openExpenseBotSettingsModal = openExpenseBotSettingsModal;
+
+function closeExpenseBotSettingsModal() {
+  const modal = document.getElementById("expenseBotSettingsModal");
+  if (modal) modal.classList.add("hidden");
+}
+window.closeExpenseBotSettingsModal = closeExpenseBotSettingsModal;
+
+async function saveExpenseBotSettings() {
+  const tokenInp = document.getElementById("expenseBotMaxToken");
+  const secretInp = document.getElementById("expenseBotWebhookSecret");
+  const body = {};
+  const tokenVal = tokenInp ? String(tokenInp.value || "").trim() : "";
+  if (tokenVal) body.max_token = tokenVal;
+  if (secretInp) body.webhook_secret = String(secretInp.value || "").trim() || null;
+  try {
+    const res = await fetch("/api/bots/expense/settings", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось сохранить");
+    _expenseBotSettings = data.settings || {};
+    if (tokenInp) tokenInp.value = "";
+    _fillExpenseBotSettingsForm(_expenseBotSettings);
+    _expenseBotSetInfo("expenseBotSettingsInfo", "Настройки сохранены", "ok");
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotSettingsInfo", err.message || String(err), "err");
+  }
+}
+window.saveExpenseBotSettings = saveExpenseBotSettings;
+
+async function registerExpenseBotWebhook() {
+  _expenseBotSetInfo("expenseBotSettingsInfo", "Подключаем webhook…");
+  try {
+    // Persist current form values first (token/secret).
+    await saveExpenseBotSettings();
+    const res = await fetch("/api/bots/expense/webhook/register", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: "{}",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось подключить webhook");
+    _expenseBotSettings = data.settings || {};
+    _fillExpenseBotSettingsForm(_expenseBotSettings);
+    _expenseBotSetInfo("expenseBotSettingsInfo", "Webhook подключён к MAX", "ok");
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotSettingsInfo", err.message || String(err), "err");
+  }
+}
+window.registerExpenseBotWebhook = registerExpenseBotWebhook;
+
+async function loadExpenseBotCategories() {
+  const tbody = document.getElementById("expenseBotCategoriesTbody");
+  if (!tbody) return;
+  try {
+    const res = await fetch("/api/bots/expense/categories");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Ошибка загрузки категорий");
+    const items = data.items || [];
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="2" class="muted">Категорий пока нет — добавьте первую</td></tr>';
+      _expenseBotSetInfo("expenseBotCategoriesInfo", "");
+      return;
+    }
+    tbody.innerHTML = items.map((item) => `
+      <tr>
+        <td>${esc(item.name)}</td>
+        <td>
+          <button type="button" class="icon-btn danger" title="Удалить"
+            onclick="deleteExpenseBotCategory(${Number(item.id)})">🗑</button>
+        </td>
+      </tr>
+    `).join("");
+    _expenseBotSetInfo("expenseBotCategoriesInfo", `Категорий: ${items.length}`);
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="2" class="muted">${esc(err.message || err)}</td></tr>`;
+    _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
+  }
+}
+window.loadExpenseBotCategories = loadExpenseBotCategories;
+
+async function addExpenseBotCategory() {
+  const inp = document.getElementById("expenseBotCategoryName");
+  const name = inp ? String(inp.value || "").trim() : "";
+  if (!name) {
+    _expenseBotSetInfo("expenseBotCategoriesInfo", "Введите название категории", "err");
+    return;
+  }
+  try {
+    const res = await fetch("/api/bots/expense/categories", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ name }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось добавить");
+    if (inp) inp.value = "";
+    await loadExpenseBotCategories();
+    _expenseBotSetInfo("expenseBotCategoriesInfo", "Категория добавлена", "ok");
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
+  }
+}
+window.addExpenseBotCategory = addExpenseBotCategory;
+
+async function deleteExpenseBotCategory(categoryId) {
+  if (!categoryId) return;
+  if (!confirm("Удалить категорию? Уже сохранённые затраты останутся с её названием.")) return;
+  try {
+    const res = await fetch(`/api/bots/expense/categories/${encodeURIComponent(categoryId)}`, {
+      method: "DELETE",
+      headers: withCsrfHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось удалить");
+    await loadExpenseBotCategories();
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
+  }
+}
+window.deleteExpenseBotCategory = deleteExpenseBotCategory;
+
+async function loadExpenseBotEntries() {
+  const tbody = document.getElementById("expenseBotEntriesTbody");
+  if (!tbody) return;
+  try {
+    const res = await fetch("/api/bots/expense/entries?limit=50");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Ошибка загрузки записей");
+    const items = data.items || [];
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="muted">Пока нет записей</td></tr>';
+      _expenseBotSetInfo("expenseBotEntriesInfo", "");
+      return;
+    }
+    tbody.innerHTML = items.map((item) => `
+      <tr>
+        <td>${esc(_expenseBotFmtDate(item.created_at))}</td>
+        <td>${esc(item.category_name)}</td>
+        <td>${esc(_expenseBotFmtAmount(item.amount))}</td>
+        <td>${esc(item.comment || "—")}</td>
+      </tr>
+    `).join("");
+    _expenseBotSetInfo("expenseBotEntriesInfo", `Показано: ${items.length}`);
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(err.message || err)}</td></tr>`;
+    _expenseBotSetInfo("expenseBotEntriesInfo", err.message || String(err), "err");
+  }
+}
+window.loadExpenseBotEntries = loadExpenseBotEntries;
+
+function openExpenseBotExportModal() {
+  const modal = document.getElementById("expenseBotExportModal");
+  if (!modal) return;
+  const to = document.getElementById("expenseBotExportTo");
+  const from = document.getElementById("expenseBotExportFrom");
+  const today = new Date();
+  const iso = (d) => d.toISOString().slice(0, 10);
+  if (to && !to.value) to.value = iso(today);
+  if (from && !from.value) {
+    const start = new Date(today);
+    start.setDate(start.getDate() - 30);
+    from.value = iso(start);
+  }
+  _expenseBotSetInfo("expenseBotExportInfo", "");
+  modal.classList.remove("hidden");
+}
+window.openExpenseBotExportModal = openExpenseBotExportModal;
+
+function closeExpenseBotExportModal() {
+  const modal = document.getElementById("expenseBotExportModal");
+  if (modal) modal.classList.add("hidden");
+}
+window.closeExpenseBotExportModal = closeExpenseBotExportModal;
+
+async function downloadExpenseBotExcel() {
+  const from = document.getElementById("expenseBotExportFrom");
+  const to = document.getElementById("expenseBotExportTo");
+  const dateFrom = from ? String(from.value || "").trim() : "";
+  const dateTo = to ? String(to.value || "").trim() : "";
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    _expenseBotSetInfo("expenseBotExportInfo", "Дата «с» не может быть позже даты «по»", "err");
+    return;
+  }
+  const q = new URLSearchParams();
+  if (dateFrom) q.set("date_from", dateFrom);
+  if (dateTo) q.set("date_to", dateTo);
+  try {
+    const res = await fetch(`/api/bots/expense/entries/export?${q.toString()}`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || "Не удалось скачать Excel");
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `expense-bot-${dateFrom || "all"}_${dateTo || "all"}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    closeExpenseBotExportModal();
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotExportInfo", err.message || String(err), "err");
+  }
+}
+window.downloadExpenseBotExcel = downloadExpenseBotExcel;

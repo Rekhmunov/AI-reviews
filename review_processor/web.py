@@ -42,6 +42,7 @@ from . import supply_balance_min_auto as supply_min_auto
 from . import wb_fbs as wb_fbs_mod
 from . import ozon_fbs as ozon_fbs_mod
 from . import supply_source_identity as supply_identity
+from . import max_expense_bot as expense_bot_mod
 
 try:  # pragma: no cover - optional in sqlite-only environments
     import psycopg  # type: ignore
@@ -288,6 +289,15 @@ class SalaryRatesRequest(BaseModel):
     rate_review: float = Field(ge=0, default=0.0, description="Ставка за один обработанный отзыв (вручную)")
     rate_question: float = Field(ge=0, default=0.0, description="Ставка за один обработанный вопрос")
     rate_chat: float = Field(ge=0, default=0.0, description="Ставка за один обработанный чат")
+
+
+class ExpenseBotSettingsRequest(BaseModel):
+    max_token: str | None = Field(default=None, max_length=2000)
+    webhook_secret: str | None = Field(default=None, max_length=256)
+
+
+class ExpenseBotCategoryCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
 
 
 class SyncCapabilitiesRequest(BaseModel):
@@ -1699,7 +1709,10 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             if not _allow_rate(login_scope, limit=RATE_LIMIT_LOGIN_PER_10_MIN, window_seconds=10 * 60):
                 raise HTTPException(status_code=429, detail="Слишком много попыток входа. Попробуйте позже.")
         if path.startswith("/api/"):
-            if method in {"GET", "HEAD", "OPTIONS"}:
+            # MAX messenger webhooks must not share the browser write bucket.
+            if path.startswith("/api/bots/expense/max/webhook/"):
+                limit = 120
+            elif method in {"GET", "HEAD", "OPTIONS"}:
                 limit = RATE_LIMIT_API_READ_PER_MINUTE
             elif path == "/api/sync":
                 limit = RATE_LIMIT_SYNC_PER_MINUTE
@@ -8700,6 +8713,286 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "date_from": normalized_date_from,
             "date_to": normalized_date_to,
         }
+
+    # ── Боты → Бот затрат (MAX) ───────────────────────────────────────────
+    def _public_base_url(request: Request) -> str:
+        proto = str(request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+        host = str(
+            request.headers.get("x-forwarded-host")
+            or request.headers.get("host")
+            or request.url.netloc
+            or ""
+        ).split(",")[0].strip()
+        if not host:
+            return str(request.base_url).rstrip("/")
+        return f"{proto}://{host}".rstrip("/")
+
+    def _serialize_expense_entry(row: dict[str, object]) -> dict[str, object]:
+        created = row.get("created_at")
+        if hasattr(created, "isoformat"):
+            created_s = created.isoformat()
+        else:
+            created_s = str(created or "")
+        return {
+            "id": int(row.get("id") or 0),
+            "category_id": int(row["category_id"]) if row.get("category_id") is not None else None,
+            "category_name": str(row.get("category_name") or ""),
+            "amount": float(row.get("amount") or 0),
+            "comment": str(row.get("comment_text") or ""),
+            "max_user_id": int(row["max_user_id"]) if row.get("max_user_id") is not None else None,
+            "max_user_name": str(row.get("max_user_name") or ""),
+            "created_at": created_s,
+        }
+
+    @app.get("/api/bots/expense/settings")
+    def expense_bot_get_settings(request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        settings = expense_bot_mod.get_settings(repository, owner_user_id=owner_id)
+        # Keep webhook_url fresh for current host if path already exists.
+        if settings.get("webhook_path") and not settings.get("webhook_url"):
+            settings = expense_bot_mod.save_settings(
+                repository,
+                owner_user_id=owner_id,
+                public_base_url=_public_base_url(request),
+            )
+        elif settings.get("webhook_path"):
+            expected = f"{_public_base_url(request)}/api/bots/expense/max/webhook/{settings['webhook_path']}"
+            if str(settings.get("webhook_url") or "") != expected:
+                settings = expense_bot_mod.save_settings(
+                    repository,
+                    owner_user_id=owner_id,
+                    public_base_url=_public_base_url(request),
+                )
+        return {"ok": True, "settings": settings}
+
+    @app.post("/api/bots/expense/settings")
+    def expense_bot_save_settings(
+        request: Request,
+        body: ExpenseBotSettingsRequest,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            settings = expense_bot_mod.save_settings(
+                repository,
+                owner_user_id=owner_id,
+                max_token=body.max_token,
+                webhook_secret=body.webhook_secret,
+                public_base_url=_public_base_url(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "settings": settings}
+
+    @app.post("/api/bots/expense/webhook/register")
+    def expense_bot_register_webhook(request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        settings = expense_bot_mod.save_settings(
+            repository,
+            owner_user_id=owner_id,
+            public_base_url=_public_base_url(request),
+        )
+        token = expense_bot_mod.get_token(repository, owner_user_id=owner_id)
+        if not token:
+            raise HTTPException(status_code=400, detail="Сначала сохраните API-токен бота MAX")
+        webhook_url = str(settings.get("webhook_url") or "")
+        secret = str(settings.get("webhook_secret") or "")
+        if not webhook_url or not secret:
+            raise HTTPException(status_code=400, detail="Не удалось сформировать URL webhook")
+        if not webhook_url.startswith("https://"):
+            raise HTTPException(
+                status_code=400,
+                detail="MAX принимает только HTTPS webhook. Откройте сервис по https и повторите.",
+            )
+        try:
+            expense_bot_mod.max_subscribe_webhook(
+                token=token,
+                url=webhook_url,
+                secret=secret,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Не удалось подключить webhook: {exc}") from exc
+        settings = expense_bot_mod.mark_webhook_registered(
+            repository,
+            owner_user_id=owner_id,
+            webhook_url=webhook_url,
+        )
+        return {"ok": True, "settings": settings}
+
+    @app.get("/api/bots/expense/categories")
+    def expense_bot_list_categories(request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        items = expense_bot_mod.list_categories(repository, owner_user_id=owner_id)
+        return {
+            "ok": True,
+            "items": [
+                {
+                    "id": int(i["id"]),
+                    "name": str(i.get("name") or ""),
+                    "sort_order": int(i.get("sort_order") or 0),
+                }
+                for i in items
+            ],
+        }
+
+    @app.post("/api/bots/expense/categories")
+    def expense_bot_create_category(
+        request: Request,
+        body: ExpenseBotCategoryCreateRequest,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            item = expense_bot_mod.add_category(
+                repository,
+                owner_user_id=owner_id,
+                name=body.name,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "ok": True,
+            "item": {
+                "id": int(item["id"]),
+                "name": str(item.get("name") or ""),
+                "sort_order": int(item.get("sort_order") or 0),
+            },
+        }
+
+    @app.delete("/api/bots/expense/categories/{category_id}")
+    def expense_bot_delete_category(category_id: int, request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        deleted = expense_bot_mod.delete_category(
+            repository,
+            owner_user_id=owner_id,
+            category_id=int(category_id),
+        )
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Категория не найдена")
+        return {"ok": True}
+
+    @app.get("/api/bots/expense/entries")
+    def expense_bot_list_entries(
+        request: Request,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        normalized_date_from = date_from.strip() if date_from else None
+        normalized_date_to = date_to.strip() if date_to else None
+        for date_value in [normalized_date_from, normalized_date_to]:
+            if date_value:
+                try:
+                    datetime.strptime(date_value, "%Y-%m-%d")
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail="Неверный формат даты. Ожидается YYYY-MM-DD") from exc
+        if normalized_date_from and normalized_date_to and normalized_date_from > normalized_date_to:
+            raise HTTPException(status_code=400, detail="Дата начала не может быть позже даты окончания")
+        safe_limit = max(1, min(int(limit or 100), 500))
+        rows = expense_bot_mod.list_entries(
+            repository,
+            owner_user_id=owner_id,
+            date_from=normalized_date_from,
+            date_to=normalized_date_to,
+            limit=safe_limit,
+        )
+        return {
+            "ok": True,
+            "items": [_serialize_expense_entry(r) for r in rows],
+            "date_from": normalized_date_from,
+            "date_to": normalized_date_to,
+        }
+
+    @app.get("/api/bots/expense/entries/export")
+    def expense_bot_export_entries(
+        request: Request,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> StreamingResponse:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        normalized_date_from = date_from.strip() if date_from else None
+        normalized_date_to = date_to.strip() if date_to else None
+        for date_value in [normalized_date_from, normalized_date_to]:
+            if date_value:
+                try:
+                    datetime.strptime(date_value, "%Y-%m-%d")
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail="Неверный формат даты. Ожидается YYYY-MM-DD") from exc
+        if normalized_date_from and normalized_date_to and normalized_date_from > normalized_date_to:
+            raise HTTPException(status_code=400, detail="Дата начала не может быть позже даты окончания")
+        rows = expense_bot_mod.list_entries(
+            repository,
+            owner_user_id=owner_id,
+            date_from=normalized_date_from,
+            date_to=normalized_date_to,
+            limit=10000,
+        )
+        try:
+            from openpyxl import Workbook
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=500,
+                detail="Для экспорта Excel нужен пакет openpyxl. Установите: pip install openpyxl",
+            ) from exc
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Затраты"
+        sheet.append(["Категория затрат", "Сумма затрат", "Комментарий", "Дата"])
+        for row in rows:
+            created = row.get("created_at")
+            if hasattr(created, "astimezone"):
+                try:
+                    from zoneinfo import ZoneInfo
+                    created_s = created.astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M")
+                except Exception:
+                    created_s = created.isoformat()
+            else:
+                created_s = str(created or "")
+            sheet.append([
+                str(row.get("category_name") or ""),
+                float(row.get("amount") or 0),
+                str(row.get("comment_text") or ""),
+                created_s,
+            ])
+        out_xlsx = io.BytesIO()
+        workbook.save(out_xlsx)
+        out_xlsx.seek(0)
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        from_part = normalized_date_from or "all"
+        to_part = normalized_date_to or "all"
+        xlsx_name = f"expense-bot-{from_part}_{to_part}-{stamp}.xlsx"
+        return StreamingResponse(
+            out_xlsx,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{xlsx_name}"'},
+        )
+
+    @app.post("/api/bots/expense/max/webhook/{webhook_path}")
+    async def expense_bot_max_webhook(webhook_path: str, request: Request) -> dict[str, object]:
+        owner_id = expense_bot_mod.find_owner_by_webhook_path(repository, webhook_path)
+        if owner_id is None:
+            raise HTTPException(status_code=404, detail="Webhook не найден")
+        expected_secret = expense_bot_mod.get_webhook_secret(repository, owner_user_id=owner_id)
+        got_secret = str(request.headers.get("X-Max-Bot-Api-Secret") or "").strip()
+        if expected_secret and got_secret != expected_secret:
+            raise HTTPException(status_code=403, detail="Неверный секрет webhook")
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = None
+        handled = expense_bot_mod.process_webhook_payload(
+            repository,
+            owner_user_id=owner_id,
+            payload=payload,
+        )
+        return {"ok": True, "handled": handled}
 
     @app.get("/api/admin/sync-status")
     def admin_sync_status(request: Request) -> dict[str, object]:
