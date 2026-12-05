@@ -301,6 +301,10 @@ class ExpenseBotCategoryCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
+class ExpenseBotCategoryReorderRequest(BaseModel):
+    ids: list[int] = Field(default_factory=list)
+
+
 class SyncCapabilitiesRequest(BaseModel):
     account_id: int = Field(ge=1, description="Marketplace account ID for capabilities check")
 
@@ -8876,6 +8880,33 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         if not deleted:
             raise HTTPException(status_code=404, detail="Категория не найдена")
         return {"ok": True}
+
+    @app.put("/api/bots/expense/categories/reorder")
+    def expense_bot_reorder_categories(
+        request: Request,
+        body: ExpenseBotCategoryReorderRequest,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            items = expense_bot_mod.reorder_categories(
+                repository,
+                owner_user_id=owner_id,
+                ordered_ids=list(body.ids or []),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "ok": True,
+            "items": [
+                {
+                    "id": int(i["id"]),
+                    "name": str(i.get("name") or ""),
+                    "sort_order": int(i.get("sort_order") or 0),
+                }
+                for i in items
+            ],
+        }
 
     @app.get("/api/bots/expense/entries")
     def expense_bot_list_entries(

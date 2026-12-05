@@ -92,8 +92,10 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "expenseBotSettingsModal" in html
     assert 'id="expenseBotAllowedIds"' in html
     assert "Белый список Max user_id" in html
-    assert "app.js?v=731" in html
-    assert "style.css?v=450" in html
+    assert 'id="expenseBotCategoriesToggleBtn"' in html
+    assert "Порядок" in html
+    assert "app.js?v=732" in html
+    assert "style.css?v=451" in html
 
     assert '"bots-expense"' in js
     assert 'if (section === "bots-expense") return isTenantOwner();' in js
@@ -102,11 +104,15 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "downloadExpenseBotExcel" in js
     assert "_parseExpenseBotAllowedIds" in js
     assert "allowed_max_user_ids" in js
+    assert "moveExpenseBotCategory" in js
+    assert "toggleExpenseBotCategoriesExpand" in js
+    assert "EXPENSE_BOT_CATEGORIES_VISIBLE" in js
 
     bot_py = (ROOT / "review_processor" / "max_expense_bot.py").read_text(encoding="utf-8")
     assert 'from . import max_expense_bot as expense_bot_mod' in web
     assert '/api/bots/expense/max/webhook/{webhook_path}' in web
     assert '/api/bots/expense/entries/export' in web
+    assert "/api/bots/expense/categories/reorder" in web
     assert "_require_tenant_owner(request)" in web
     assert "max-expense-webhook-" in web
     assert "reregister_all_webhooks" in web
@@ -114,3 +120,4 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "is_max_user_allowed" in bot_py
     assert "allowed_max_user_ids_json" in bot_py
     assert "Ваш ID в MAX:" in bot_py
+    assert "def reorder_categories(" in bot_py

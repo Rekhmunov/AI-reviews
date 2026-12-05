@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=450" />
+  <link rel="stylesheet" href="/static/style.css?v=451" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -7560,14 +7560,19 @@
             <table class="bots-expense-table">
               <thead>
                 <tr>
+                  <th style="width:72px">Порядок</th>
                   <th>Категория</th>
-                  <th style="width:96px">Действия</th>
+                  <th style="width:72px">Действия</th>
                 </tr>
               </thead>
               <tbody id="expenseBotCategoriesTbody">
-                <tr><td colspan="2" class="muted">Загрузка…</td></tr>
+                <tr><td colspan="3" class="muted">Загрузка…</td></tr>
               </tbody>
             </table>
+          </div>
+          <div id="expenseBotCategoriesToggleWrap" class="bots-expense-categories-toggle hidden">
+            <button type="button" class="secondary" id="expenseBotCategoriesToggleBtn"
+              onclick="toggleExpenseBotCategoriesExpand()">Показать ещё</button>
           </div>
         </div>
 
@@ -9206,7 +9211,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=731"></script>
+  <script src="/static/app.js?v=732"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
