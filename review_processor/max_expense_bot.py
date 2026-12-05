@@ -873,7 +873,9 @@ def max_subscribe_webhook(
 
 def build_category_keyboard(pending_id: int, categories: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows: list[list[dict[str, Any]]] = []
-    for cat in categories[:MAX_KEYBOARD_ROWS]:
+    # Leave one row for «Отмена» under the category list.
+    cat_limit = max(0, MAX_KEYBOARD_ROWS - 1)
+    for cat in categories[:cat_limit]:
         cat_id = int(cat["id"])
         name = str(cat.get("name") or "").strip() or f"#{cat_id}"
         # One category per row — readable on mobile, like a list of links.
@@ -886,6 +888,15 @@ def build_category_keyboard(pending_id: int, categories: list[dict[str, Any]]) -
                 }
             ]
         )
+    rows.append(
+        [
+            {
+                "type": "callback",
+                "text": "Отмена",
+                "payload": f"{CALLBACK_PREFIX}:{pending_id}:cancel",
+            }
+        ]
+    )
     return [{"type": "inline_keyboard", "payload": {"buttons": rows}}]
 
 
@@ -1099,9 +1110,10 @@ def _handle_message_created(
     )
     amount_s = format_amount(amount)
     comment_s = comment or "—"
-    shown = categories[:MAX_KEYBOARD_ROWS]
+    cat_limit = max(0, MAX_KEYBOARD_ROWS - 1)
+    shown = categories[:cat_limit]
     extra = len(categories) - len(shown)
-    extra_note = f"\n(показаны первые {MAX_KEYBOARD_ROWS} из {len(categories)})" if extra > 0 else ""
+    extra_note = f"\n(показаны первые {cat_limit} из {len(categories)})" if extra > 0 else ""
     _reply(
         f"Сумма: {amount_s} ₽\nКомментарий: {comment_s}\n\nВыберите категорию:{extra_note}",
         attachments=build_category_keyboard(int(pending["id"]), shown),
@@ -1137,10 +1149,18 @@ def _handle_message_callback(
         return
     try:
         pending_id = int(parts[1])
-        category_id = int(parts[2])
     except ValueError:
         _notify("Некорректные данные кнопки")
         return
+    action = str(parts[2] or "").strip().lower()
+    is_cancel = action == "cancel"
+    category_id: int | None = None
+    if not is_cancel:
+        try:
+            category_id = int(action)
+        except ValueError:
+            _notify("Некорректные данные кнопки")
+            return
 
     pending = get_pending(repo, owner_user_id=owner_user_id, pending_id=pending_id)
     if not pending:
@@ -1150,7 +1170,40 @@ def _handle_message_callback(
         _notify("Это черновик другого пользователя")
         return
 
-    category = get_category(repo, owner_user_id=owner_user_id, category_id=category_id)
+    def _finish_message(text: str, *, log_label: str) -> None:
+        if callback_id:
+            try:
+                max_answer_callback(
+                    token=token,
+                    callback_id=callback_id,
+                    message={"text": text, "attachments": []},
+                )
+                return
+            except Exception:
+                _log.exception("expense bot: %s via answers failed", log_label)
+        # Fallback: new message (dialogs → user_id)
+        try:
+            target_user = int(user_id) if user_id is not None else int(pending.get("max_user_id") or 0) or None
+            target = resolve_message_target(
+                user_id=target_user,
+                chat_id=int(pending["max_chat_id"]) if pending.get("max_chat_id") is not None else None,
+                chat_type="dialog",
+            )
+            max_send_message(
+                token=token,
+                text=text,
+                user_id=target.get("user_id"),
+                chat_id=target.get("chat_id"),
+            )
+        except Exception:
+            _log.exception("expense bot: %s send failed", log_label)
+
+    if is_cancel:
+        delete_pending(repo, owner_user_id=owner_user_id, pending_id=pending_id)
+        _finish_message("Отменено. Затрата не записана.", log_label="cancel")
+        return
+
+    category = get_category(repo, owner_user_id=owner_user_id, category_id=int(category_id))
     if not category:
         _notify("Категория удалена — выберите другую")
         return
@@ -1176,32 +1229,7 @@ def _handle_message_callback(
         f"Сумма: {amount_s} ₽\n"
         f"Комментарий: {comment_s}"
     )
-    if callback_id:
-        try:
-            max_answer_callback(
-                token=token,
-                callback_id=callback_id,
-                message={"text": confirm, "attachments": []},
-            )
-            return
-        except Exception:
-            _log.exception("expense bot: confirm via answers failed")
-    # Fallback: new message (dialogs → user_id)
-    try:
-        target_user = int(user_id) if user_id is not None else int(pending.get("max_user_id") or 0) or None
-        target = resolve_message_target(
-            user_id=target_user,
-            chat_id=int(pending["max_chat_id"]) if pending.get("max_chat_id") is not None else None,
-            chat_type="dialog",
-        )
-        max_send_message(
-            token=token,
-            text=confirm,
-            user_id=target.get("user_id"),
-            chat_id=target.get("chat_id"),
-        )
-    except Exception:
-        _log.exception("expense bot: confirm send failed")
+    _finish_message(confirm, log_label="confirm")
 
 
 def process_webhook_payload(
