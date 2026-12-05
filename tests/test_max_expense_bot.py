@@ -53,12 +53,17 @@ def test_build_category_keyboard_callback_payload() -> None:
     assert buttons[0][0]["type"] == "callback"
     assert buttons[0][0]["payload"] == "exp:42:7"
     assert buttons[1][0]["payload"] == "exp:42:8"
+    assert buttons[-1][0]["text"] == "Отмена"
+    assert buttons[-1][0]["payload"] == "exp:42:cancel"
 
 
 def test_build_category_keyboard_respects_max_rows() -> None:
     cats = [{"id": i, "name": f"Cat {i}"} for i in range(1, MAX_KEYBOARD_ROWS + 5)]
     buttons = build_category_keyboard(1, cats)[0]["payload"]["buttons"]
+    # One row reserved for cancel under categories.
     assert len(buttons) == MAX_KEYBOARD_ROWS
+    assert buttons[-1][0]["payload"] == "exp:1:cancel"
+    assert len(buttons) - 1 == MAX_KEYBOARD_ROWS - 1
 
 
 def test_resolve_message_target_dialog_uses_user_id() -> None:
