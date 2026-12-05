@@ -22813,8 +22813,71 @@ body.ttn-col-resizing {
 .bots-expense-modal--settings {
   max-width: 520px;
 }
-.bots-expense-modal--export {
-  max-width: 400px;
+.bots-expense-modal--analysis {
+  max-width: 640px;
+}
+.bots-expense-analysis-filters {
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.bots-expense-analysis-filters .wfg-label {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+.bots-expense-analysis-filters input[type="date"] {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 15px;
+}
+.bots-expense-analysis-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+.bots-expense-kpi-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+.bots-expense-kpi-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.15;
+}
+.bots-expense-kpi-label {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #64748b;
+}
+.bots-expense-analysis-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+.bots-expense-analysis-chart-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.bots-expense-analysis-chart-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+#expenseBotExcelDownloadBtn.hidden {
+  display: none;
 }
 .bots-expense-modal-head {
   margin-bottom: 12px;
@@ -22917,6 +22980,16 @@ body.ttn-col-resizing {
   #expenseBotCategoryName {
     min-width: 0;
     max-width: none;
+    width: 100%;
+  }
+  .bots-expense-analysis-kpis {
+    grid-template-columns: 1fr;
+  }
+  .bots-expense-analysis-chart-body {
+    flex-direction: column;
+    align-items: center;
+  }
+  .bots-expense-analysis-filters input[type="date"] {
     width: 100%;
   }
 }

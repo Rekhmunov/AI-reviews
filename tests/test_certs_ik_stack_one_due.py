@@ -123,7 +123,7 @@ def test_ik_label_shares_expiry_font() -> None:
     assert 'class="certs-ik-label"' in JS
     assert ".certs-ik-line .certs-ik-label" in CSS
     assert "font-size: inherit" in CSS
-    assert "app.js?v=734" in HTML
+    assert "app.js?v=735" in HTML
     # Done IK lines also carry the (ИК) label next to the date.
     assert "certs-ik-line is-done" in JS
     cell_fn = JS.split("function _certsExpiryCellHtml", 1)[1].split(

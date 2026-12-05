@@ -248,8 +248,8 @@ def test_ui_badge_portal_moved() -> None:
     assert "s.portal_moved || s.done" in JS
     assert ".wb-fbs-badge.portal-moved" in CSS
     assert "wb-fbs-sd-chip-portal-moved" in CSS
-    assert "app.js?v=734" in HTML
-    assert "style.css?v=453" in HTML
+    assert "app.js?v=735" in HTML
+    assert "style.css?v=454" in HTML
 
 
 def test_sync_done_supplies_do_not_pin_delivery() -> None:
