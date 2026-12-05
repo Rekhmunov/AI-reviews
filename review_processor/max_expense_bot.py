@@ -1035,8 +1035,9 @@ def build_category_keyboard(pending_id: int, categories: list[dict[str, Any]]) -
         [
             {
                 "type": "callback",
-                "text": "Отмена",
+                "text": "❌ Отмена",
                 "payload": f"{CALLBACK_PREFIX}:{pending_id}:cancel",
+                "intent": "negative",
             }
         ]
     )
