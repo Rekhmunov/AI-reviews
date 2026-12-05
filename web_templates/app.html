@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=453" />
+  <link rel="stylesheet" href="/static/style.css?v=454" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -7536,7 +7536,7 @@
         <div class="row row-between bots-expense-header">
           <h3 class="section-title bots-expense-title">Бот затрат</h3>
           <div class="row bots-expense-header-actions">
-            <button type="button" class="secondary" id="expenseBotExportBtn" onclick="openExpenseBotExportModal()" title="Выгрузить Excel">⬇ Excel</button>
+            <button type="button" class="secondary" id="expenseBotAnalysisBtn" onclick="openExpenseBotAnalysisModal()" title="Анализ затрат">Анализ</button>
             <button type="button" class="icon-btn secondary" id="expenseBotSettingsBtn" onclick="openExpenseBotSettingsModal()" title="Настройки бота" aria-label="Настройки бота">⚙</button>
           </div>
         </div>
@@ -7639,24 +7639,51 @@
           </div>
         </div>
 
-        <div id="expenseBotExportModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="expenseBotExportTitle"
-             onclick="if(event.target===this)closeExpenseBotExportModal()">
-          <div class="modal-card bots-expense-modal bots-expense-modal--export">
+        <div id="expenseBotAnalysisModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="expenseBotAnalysisTitle"
+             onclick="if(event.target===this)closeExpenseBotAnalysisModal()">
+          <div class="modal-card bots-expense-modal bots-expense-modal--analysis">
             <div class="row row-between bots-expense-modal-head">
-              <h4 id="expenseBotExportTitle" class="no-margin">Выгрузка в Excel</h4>
-              <button type="button" class="icon-btn secondary" onclick="closeExpenseBotExportModal()" aria-label="Закрыть">✕</button>
+              <h4 id="expenseBotAnalysisTitle" class="no-margin">Анализ затрат</h4>
+              <button type="button" class="icon-btn secondary" onclick="closeExpenseBotAnalysisModal()" aria-label="Закрыть">✕</button>
             </div>
-            <div class="bots-expense-settings-grid">
-              <label class="wfg-label" for="expenseBotExportFrom">Дата с</label>
-              <input id="expenseBotExportFrom" type="date" />
-              <label class="wfg-label" for="expenseBotExportTo">Дата по</label>
-              <input id="expenseBotExportTo" type="date" />
+
+            <div class="row bots-expense-analysis-filters">
+              <label class="wfg-label" for="expenseBotAnalysisFrom">С</label>
+              <input id="expenseBotAnalysisFrom" type="date" onchange="loadExpenseBotAnalysis()" />
+              <label class="wfg-label" for="expenseBotAnalysisTo">По</label>
+              <input id="expenseBotAnalysisTo" type="date" onchange="loadExpenseBotAnalysis()" />
+              <button type="button" class="secondary" onclick="loadExpenseBotAnalysis()">Обновить</button>
             </div>
-            <div id="expenseBotExportInfo" class="small bots-expense-modal-info"></div>
+
+            <div id="expenseBotAnalysisInfo" class="small bots-expense-modal-info"></div>
+
+            <div class="bots-expense-analysis-kpis">
+              <div class="bots-expense-kpi-card">
+                <div class="bots-expense-kpi-value" id="expenseBotAnTotalAmount">—</div>
+                <div class="bots-expense-kpi-label">Сумма</div>
+              </div>
+              <div class="bots-expense-kpi-card">
+                <div class="bots-expense-kpi-value" id="expenseBotAnTotalCount">—</div>
+                <div class="bots-expense-kpi-label">Записей</div>
+              </div>
+              <div class="bots-expense-kpi-card">
+                <div class="bots-expense-kpi-value" id="expenseBotAnCatCount">—</div>
+                <div class="bots-expense-kpi-label">Категорий</div>
+              </div>
+            </div>
+
+            <div class="bots-expense-analysis-chart-card">
+              <div class="bots-expense-analysis-chart-title">Категории, % от суммы</div>
+              <div class="bots-expense-analysis-chart-body">
+                <svg id="expenseBotAnCategoryChart" class="an-donut" viewBox="0 0 120 120" aria-hidden="true"></svg>
+                <div id="expenseBotAnCategoryLegend" class="an-legend"></div>
+              </div>
+            </div>
+
             <div class="row bots-expense-modal-actions">
-              <button type="button" class="secondary" onclick="closeExpenseBotExportModal()">Отмена</button>
-              <button type="button" onclick="downloadExpenseBotExcel()">Скачать Excel</button>
+              <button type="button" class="secondary" onclick="closeExpenseBotAnalysisModal()">Закрыть</button>
+              <button type="button" id="expenseBotExcelDownloadBtn" class="hidden" onclick="downloadExpenseBotExcel()">⬇ Excel</button>
             </div>
           </div>
         </div>
@@ -9210,7 +9237,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=734"></script>
+  <script src="/static/app.js?v=735"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

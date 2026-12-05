@@ -46932,42 +46932,135 @@ async function deleteExpenseBotEntry(entryId) {
 }
 window.deleteExpenseBotEntry = deleteExpenseBotEntry;
 
-function openExpenseBotExportModal() {
-  const modal = document.getElementById("expenseBotExportModal");
+const EXPENSE_BOT_AN_COLORS = [
+  "#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#7c3aed",
+  "#0891b2", "#db2777", "#65a30d", "#ea580c", "#475569",
+];
+
+function _expenseBotAnalysisDates() {
+  const from = document.getElementById("expenseBotAnalysisFrom");
+  const to = document.getElementById("expenseBotAnalysisTo");
+  return {
+    dateFrom: from ? String(from.value || "").trim() : "",
+    dateTo: to ? String(to.value || "").trim() : "",
+  };
+}
+
+function _expenseBotUpdateExcelBtnVisibility() {
+  const btn = document.getElementById("expenseBotExcelDownloadBtn");
+  if (!btn) return;
+  const { dateFrom, dateTo } = _expenseBotAnalysisDates();
+  btn.classList.toggle("hidden", !(dateFrom && dateTo));
+}
+
+function _expenseBotRenderAnalysis(data) {
+  const totalAmount = Number(data.total_amount || 0);
+  const totalCount = Number(data.total_count || 0);
+  const cats = Array.isArray(data.categories) ? data.categories : [];
+  const amountEl = document.getElementById("expenseBotAnTotalAmount");
+  const countEl = document.getElementById("expenseBotAnTotalCount");
+  const catCountEl = document.getElementById("expenseBotAnCatCount");
+  if (amountEl) amountEl.textContent = _expenseBotFmtAmount(totalAmount) + " ₽";
+  if (countEl) countEl.textContent = String(totalCount);
+  if (catCountEl) catCountEl.textContent = String(cats.length);
+
+  const segments = cats.map((cat, idx) => ({
+    value: Number(cat.amount || 0),
+    color: EXPENSE_BOT_AN_COLORS[idx % EXPENSE_BOT_AN_COLORS.length],
+    label: String(cat.category_name || "Без категории"),
+  }));
+  if (typeof _anDonut === "function") {
+    _anDonut("expenseBotAnCategoryChart", segments);
+  }
+  const legend = document.getElementById("expenseBotAnCategoryLegend");
+  if (legend) {
+    if (!cats.length) {
+      legend.innerHTML = '<div class="muted">Нет данных за выбранный период</div>';
+    } else {
+      legend.innerHTML = segments.filter((s) => s.value > 0).map((s) => {
+        const pct = totalAmount ? Math.round((s.value / totalAmount) * 100) : 0;
+        return `<div class="an-legend-item">
+          <span class="an-legend-dot" style="background:${s.color}"></span>
+          <span class="an-legend-text">${esc(s.label)}</span>
+          <span class="an-legend-val">${esc(_expenseBotFmtAmount(s.value))} ₽ <span class="an-legend-pct">${pct}%</span></span>
+        </div>`;
+      }).join("");
+    }
+  }
+}
+
+async function loadExpenseBotAnalysis() {
+  _expenseBotUpdateExcelBtnVisibility();
+  const { dateFrom, dateTo } = _expenseBotAnalysisDates();
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    _expenseBotSetInfo("expenseBotAnalysisInfo", "Дата «с» не может быть позже даты «по»", "err");
+    return;
+  }
+  const q = new URLSearchParams();
+  if (dateFrom) q.set("date_from", dateFrom);
+  if (dateTo) q.set("date_to", dateTo);
+  try {
+    _expenseBotSetInfo("expenseBotAnalysisInfo", "Загрузка…");
+    const res = await fetch(`/api/bots/expense/analytics?${q.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось загрузить анализ");
+    _expenseBotRenderAnalysis(data);
+    const n = Number(data.total_count || 0);
+    _expenseBotSetInfo(
+      "expenseBotAnalysisInfo",
+      n ? `Период: ${dateFrom || "…"} — ${dateTo || "…"}` : "За выбранный период записей нет",
+      n ? "" : undefined
+    );
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotAnalysisInfo", err.message || String(err), "err");
+  }
+}
+window.loadExpenseBotAnalysis = loadExpenseBotAnalysis;
+
+function openExpenseBotAnalysisModal() {
+  const modal = document.getElementById("expenseBotAnalysisModal");
   if (!modal) return;
-  const to = document.getElementById("expenseBotExportTo");
-  const from = document.getElementById("expenseBotExportFrom");
+  const to = document.getElementById("expenseBotAnalysisTo");
+  const from = document.getElementById("expenseBotAnalysisFrom");
   const today = new Date();
-  const iso = (d) => d.toISOString().slice(0, 10);
+  const iso = (d) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
   if (to && !to.value) to.value = iso(today);
   if (from && !from.value) {
     const start = new Date(today);
     start.setDate(start.getDate() - 30);
     from.value = iso(start);
   }
-  _expenseBotSetInfo("expenseBotExportInfo", "");
+  _expenseBotSetInfo("expenseBotAnalysisInfo", "");
   modal.classList.remove("hidden");
+  _expenseBotUpdateExcelBtnVisibility();
+  loadExpenseBotAnalysis();
 }
-window.openExpenseBotExportModal = openExpenseBotExportModal;
+window.openExpenseBotAnalysisModal = openExpenseBotAnalysisModal;
 
-function closeExpenseBotExportModal() {
-  const modal = document.getElementById("expenseBotExportModal");
+function closeExpenseBotAnalysisModal() {
+  const modal = document.getElementById("expenseBotAnalysisModal");
   if (modal) modal.classList.add("hidden");
 }
-window.closeExpenseBotExportModal = closeExpenseBotExportModal;
+window.closeExpenseBotAnalysisModal = closeExpenseBotAnalysisModal;
 
 async function downloadExpenseBotExcel() {
-  const from = document.getElementById("expenseBotExportFrom");
-  const to = document.getElementById("expenseBotExportTo");
-  const dateFrom = from ? String(from.value || "").trim() : "";
-  const dateTo = to ? String(to.value || "").trim() : "";
-  if (dateFrom && dateTo && dateFrom > dateTo) {
-    _expenseBotSetInfo("expenseBotExportInfo", "Дата «с» не может быть позже даты «по»", "err");
+  const { dateFrom, dateTo } = _expenseBotAnalysisDates();
+  if (!(dateFrom && dateTo)) {
+    _expenseBotSetInfo("expenseBotAnalysisInfo", "Укажите обе даты периода для Excel", "err");
+    return;
+  }
+  if (dateFrom > dateTo) {
+    _expenseBotSetInfo("expenseBotAnalysisInfo", "Дата «с» не может быть позже даты «по»", "err");
     return;
   }
   const q = new URLSearchParams();
-  if (dateFrom) q.set("date_from", dateFrom);
-  if (dateTo) q.set("date_to", dateTo);
+  q.set("date_from", dateFrom);
+  q.set("date_to", dateTo);
   try {
     const res = await fetch(`/api/bots/expense/entries/export?${q.toString()}`);
     if (!res.ok) {
@@ -46978,14 +47071,14 @@ async function downloadExpenseBotExcel() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `expense-bot-${dateFrom || "all"}_${dateTo || "all"}.xlsx`;
+    a.download = `expense-bot-${dateFrom}_${dateTo}.xlsx`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    closeExpenseBotExportModal();
+    _expenseBotSetInfo("expenseBotAnalysisInfo", "Excel скачан", "ok");
   } catch (err) {
-    _expenseBotSetInfo("expenseBotExportInfo", err.message || String(err), "err");
+    _expenseBotSetInfo("expenseBotAnalysisInfo", err.message || String(err), "err");
   }
 }
 window.downloadExpenseBotExcel = downloadExpenseBotExcel;

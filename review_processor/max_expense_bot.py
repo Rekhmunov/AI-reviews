@@ -725,6 +725,70 @@ def list_entries(
     return [dict(r) for r in rows]
 
 
+def summarize_entries(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> dict[str, Any]:
+    """Aggregate expenses by category for the analysis dashboard."""
+    ensure_expense_bot_tables(repo)
+    clauses = ["owner_user_id = ?"]
+    params: list[Any] = [int(owner_user_id)]
+    if date_from:
+        clauses.append("created_at >= ?::timestamptz")
+        params.append(f"{date_from}T00:00:00+03:00")
+    if date_to:
+        clauses.append("created_at < ?::timestamptz")
+        params.append(f"{date_to}T23:59:59.999999+03:00")
+    where = " AND ".join(clauses)
+    with repo._connect() as conn:
+        rows = conn.execute(
+            repo._sql(
+                f"""
+                SELECT
+                    COALESCE(NULLIF(TRIM(category_name), ''), 'Без категории') AS category_name,
+                    COALESCE(SUM(amount), 0) AS amount,
+                    COUNT(*) AS entries_count
+                FROM expense_bot_entries
+                WHERE {where}
+                GROUP BY 1
+                ORDER BY amount DESC, category_name ASC
+                """
+            ),
+            tuple(params),
+        ).fetchall()
+    categories: list[dict[str, Any]] = []
+    total_amount = Decimal("0")
+    total_count = 0
+    for row in rows:
+        item = dict(row)
+        amount = Decimal(str(item.get("amount") or 0))
+        count = int(item.get("entries_count") or 0)
+        total_amount += amount
+        total_count += count
+        categories.append(
+            {
+                "category_name": str(item.get("category_name") or "Без категории"),
+                "amount": amount,
+                "count": count,
+            }
+        )
+    for cat in categories:
+        amount = Decimal(str(cat["amount"]))
+        pct = float((amount / total_amount * Decimal("100")).quantize(Decimal("0.1"))) if total_amount else 0.0
+        cat["pct"] = pct
+        cat["amount"] = float(amount)
+    return {
+        "total_amount": float(total_amount),
+        "total_count": total_count,
+        "categories": categories,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+
+
 def delete_entry(repo: ReviewRepository, *, owner_user_id: int, entry_id: int) -> bool:
     ensure_expense_bot_tables(repo)
     with repo._connect() as conn:
