@@ -8976,6 +8976,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     @app.post("/api/bots/expense/max/webhook/{webhook_path}")
     async def expense_bot_max_webhook(webhook_path: str, request: Request) -> dict[str, object]:
+        """MAX webhook: validate secret and ACK 200 quickly (<30s), process async.
+
+        Per Max docs delivery model: return 200 after secret check, then handle
+        the Update and call Max API. Slow sync handling risks retries/unsubscribe.
+        """
         owner_id = expense_bot_mod.find_owner_by_webhook_path(repository, webhook_path)
         if owner_id is None:
             raise HTTPException(status_code=404, detail="Webhook не найден")
@@ -8987,12 +8992,23 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             payload = await request.json()
         except Exception:
             payload = None
-        handled = expense_bot_mod.process_webhook_payload(
-            repository,
-            owner_user_id=owner_id,
-            payload=payload,
-        )
-        return {"ok": True, "handled": handled}
+
+        def _process() -> None:
+            try:
+                expense_bot_mod.process_webhook_payload(
+                    repository,
+                    owner_user_id=owner_id,
+                    payload=payload,
+                )
+            except Exception:
+                _log.exception("expense bot webhook background failed owner=%s", owner_id)
+
+        threading.Thread(
+            target=_process,
+            name=f"max-expense-webhook-{owner_id}",
+            daemon=True,
+        ).start()
+        return {"ok": True}
 
     @app.get("/api/admin/sync-status")
     def admin_sync_status(request: Request) -> dict[str, object]:
@@ -9150,6 +9166,29 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         except Exception as _exc:
             _log.warning(
                 "restore_auto_sync_on_startup: supply_min_auto_scheduler start failed: %s",
+                _exc,
+            )
+        try:
+            # Max may silently drop webhooks after failed deliveries — re-bind on boot.
+            def _reregister_expense_webhooks() -> None:
+                try:
+                    stats = expense_bot_mod.reregister_all_webhooks(repository)
+                    _log.info(
+                        "startup: max expense bot webhooks re-registered ok=%s failed=%s",
+                        stats.get("ok"),
+                        stats.get("failed"),
+                    )
+                except Exception:
+                    _log.exception("startup: max expense bot webhook re-register failed")
+
+            threading.Thread(
+                target=_reregister_expense_webhooks,
+                name="max-expense-webhook-reregister",
+                daemon=True,
+            ).start()
+        except Exception as _exc:
+            _log.warning(
+                "restore_auto_sync_on_startup: expense bot webhook re-register spawn failed: %s",
                 _exc,
             )
 

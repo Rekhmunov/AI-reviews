@@ -25,6 +25,9 @@ _log = logging.getLogger(__name__)
 MAX_API_BASE = "https://platform-api2.max.ru"
 PENDING_TTL_HOURS = 24
 CALLBACK_PREFIX = "exp"
+# MAX inline keyboard limits (dev.max.ru keyboard docs).
+MAX_KEYBOARD_ROWS = 30
+MAX_BUTTON_TEXT_LEN = 64
 
 # First monetary number in the message (spaces as thousands, ,/. decimals).
 _AMOUNT_RE = re.compile(
@@ -206,6 +209,14 @@ def get_settings(repo: ReviewRepository, *, owner_user_id: int) -> dict[str, Any
     }
 
 
+def _normalize_max_token(raw: str) -> str:
+    """Max expects raw token in Authorization — strip accidental ``Bearer `` prefix."""
+    token = str(raw or "").strip()
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    return token
+
+
 def get_token(repo: ReviewRepository, *, owner_user_id: int) -> str:
     ensure_expense_bot_tables(repo)
     with repo._connect() as conn:
@@ -217,7 +228,7 @@ def get_token(repo: ReviewRepository, *, owner_user_id: int) -> str:
         ).fetchone()
     if not row:
         return ""
-    return decrypt_secret(str(row.get("max_token_encrypted") or "")) or ""
+    return _normalize_max_token(decrypt_secret(str(row.get("max_token_encrypted") or "")) or "")
 
 
 def save_settings(
@@ -240,7 +251,7 @@ def save_settings(
         if max_token is None:
             token_enc = current_token_enc
         else:
-            clean = str(max_token).strip()
+            clean = _normalize_max_token(str(max_token))
             token_enc = encrypt_secret(clean) if clean else ""
 
         path = str((existing or {}).get("webhook_path") or "").strip()
@@ -670,12 +681,40 @@ def max_answer_callback(
     )
 
 
+def max_list_subscriptions(*, token: str) -> list[dict[str, Any]]:
+    data = _max_api_request(method="GET", path="/subscriptions", token=token)
+    items = data.get("subscriptions") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    return [s for s in items if isinstance(s, dict)]
+
+
+def max_delete_subscription(*, token: str, url: str) -> dict[str, Any]:
+    return _max_api_request(
+        method="DELETE",
+        path="/subscriptions",
+        token=token,
+        query={"url": url},
+    )
+
+
 def max_subscribe_webhook(
     *,
     token: str,
     url: str,
     secret: str,
 ) -> dict[str, Any]:
+    """Register webhook; remove other subscriptions first (MAX accumulates them)."""
+    try:
+        for sub in max_list_subscriptions(token=token):
+            old_url = str(sub.get("url") or "").strip()
+            if old_url and old_url != url:
+                try:
+                    max_delete_subscription(token=token, url=old_url)
+                except Exception:
+                    _log.exception("expense bot: failed to delete old webhook %s", old_url)
+    except Exception:
+        _log.exception("expense bot: failed to list existing webhooks before subscribe")
     return _max_api_request(
         method="POST",
         path="/subscriptions",
@@ -690,7 +729,7 @@ def max_subscribe_webhook(
 
 def build_category_keyboard(pending_id: int, categories: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows: list[list[dict[str, Any]]] = []
-    for cat in categories:
+    for cat in categories[:MAX_KEYBOARD_ROWS]:
         cat_id = int(cat["id"])
         name = str(cat.get("name") or "").strip() or f"#{cat_id}"
         # One category per row — readable on mobile, like a list of links.
@@ -698,12 +737,34 @@ def build_category_keyboard(pending_id: int, categories: list[dict[str, Any]]) -
             [
                 {
                     "type": "callback",
-                    "text": name[:64],
+                    "text": name[:MAX_BUTTON_TEXT_LEN],
                     "payload": f"{CALLBACK_PREFIX}:{pending_id}:{cat_id}",
                 }
             ]
         )
     return [{"type": "inline_keyboard", "payload": {"buttons": rows}}]
+
+
+def resolve_message_target(
+    *,
+    user_id: int | None,
+    chat_id: int | None,
+    chat_type: str | None = None,
+) -> dict[str, int]:
+    """Pick Max delivery address.
+
+    Official gotcha: personal dialogs must be addressed by ``user_id``.
+    ``chat_id`` works for group chats/channels; using it for dialogs often
+    returns ``404 chat.not.found``.
+    """
+    kind = str(chat_type or "").strip().lower()
+    if kind in {"chat", "channel"} and chat_id is not None:
+        return {"chat_id": int(chat_id)}
+    if user_id is not None:
+        return {"user_id": int(user_id)}
+    if chat_id is not None:
+        return {"chat_id": int(chat_id)}
+    raise ValueError("Нет user_id/chat_id для ответа в MAX")
 
 
 def _user_display_name(user: dict[str, Any] | None) -> str:
@@ -796,15 +857,21 @@ def _handle_message_created(
     parsed = parse_expense_message(text)
     reply_user = int(user_id)
     reply_chat = int(chat_id) if chat_id is not None else None
+    chat_type = str(recipient.get("chat_type") or "").strip().lower() or None
 
     def _reply(msg: str, attachments: list[dict[str, Any]] | None = None) -> None:
-        kwargs: dict[str, Any] = {"token": token, "text": msg, "attachments": attachments}
-        # Prefer chat_id for group contexts; user_id for dialogs.
-        if reply_chat is not None:
-            kwargs["chat_id"] = reply_chat
-        else:
-            kwargs["user_id"] = reply_user
-        max_send_message(**kwargs)
+        target = resolve_message_target(
+            user_id=reply_user,
+            chat_id=reply_chat,
+            chat_type=chat_type,
+        )
+        max_send_message(
+            token=token,
+            text=msg,
+            attachments=attachments,
+            user_id=target.get("user_id"),
+            chat_id=target.get("chat_id"),
+        )
 
     if not parsed:
         _reply(
@@ -833,9 +900,12 @@ def _handle_message_created(
     )
     amount_s = format_amount(amount)
     comment_s = comment or "—"
+    shown = categories[:MAX_KEYBOARD_ROWS]
+    extra = len(categories) - len(shown)
+    extra_note = f"\n(показаны первые {MAX_KEYBOARD_ROWS} из {len(categories)})" if extra > 0 else ""
     _reply(
-        f"Сумма: {amount_s} ₽\nКомментарий: {comment_s}\n\nВыберите категорию:",
-        attachments=build_category_keyboard(int(pending["id"]), categories),
+        f"Сумма: {amount_s} ₽\nКомментарий: {comment_s}\n\nВыберите категорию:{extra_note}",
+        attachments=build_category_keyboard(int(pending["id"]), shown),
     )
 
 
@@ -917,13 +987,20 @@ def _handle_message_callback(
             return
         except Exception:
             _log.exception("expense bot: confirm via answers failed")
-    # Fallback: new message
-    chat_id = pending.get("max_chat_id")
+    # Fallback: new message (dialogs → user_id)
     try:
-        if chat_id is not None:
-            max_send_message(token=token, chat_id=int(chat_id), text=confirm)
-        elif user_id is not None:
-            max_send_message(token=token, user_id=int(user_id), text=confirm)
+        target_user = int(user_id) if user_id is not None else int(pending.get("max_user_id") or 0) or None
+        target = resolve_message_target(
+            user_id=target_user,
+            chat_id=int(pending["max_chat_id"]) if pending.get("max_chat_id") is not None else None,
+            chat_type="dialog",
+        )
+        max_send_message(
+            token=token,
+            text=confirm,
+            user_id=target.get("user_id"),
+            chat_id=target.get("chat_id"),
+        )
     except Exception:
         _log.exception("expense bot: confirm send failed")
 
@@ -948,3 +1025,59 @@ def process_webhook_payload(
                 owner_user_id,
             )
     return handled
+
+
+def list_configured_owners(repo: ReviewRepository) -> list[dict[str, Any]]:
+    """Owners that have a Max token and webhook URL ready for re-subscribe."""
+    ensure_expense_bot_tables(repo)
+    with repo._connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT owner_user_id, max_token_encrypted, webhook_secret, webhook_url
+            FROM expense_bot_settings
+            WHERE COALESCE(webhook_url, '') <> ''
+              AND COALESCE(max_token_encrypted, '') <> ''
+            """
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        token = _normalize_max_token(decrypt_secret(str(row.get("max_token_encrypted") or "")) or "")
+        secret = str(row.get("webhook_secret") or "").strip()
+        url = str(row.get("webhook_url") or "").strip()
+        if not token or not secret or not url.startswith("https://"):
+            continue
+        out.append(
+            {
+                "owner_user_id": int(row["owner_user_id"]),
+                "token": token,
+                "secret": secret,
+                "webhook_url": url,
+            }
+        )
+    return out
+
+
+def reregister_all_webhooks(repo: ReviewRepository) -> dict[str, int]:
+    """Re-subscribe all configured expense bots (Max may drop webhooks after failures)."""
+    ok = 0
+    failed = 0
+    for item in list_configured_owners(repo):
+        try:
+            max_subscribe_webhook(
+                token=str(item["token"]),
+                url=str(item["webhook_url"]),
+                secret=str(item["secret"]),
+            )
+            mark_webhook_registered(
+                repo,
+                owner_user_id=int(item["owner_user_id"]),
+                webhook_url=str(item["webhook_url"]),
+            )
+            ok += 1
+        except Exception:
+            failed += 1
+            _log.exception(
+                "expense bot: startup webhook re-register failed owner=%s",
+                item.get("owner_user_id"),
+            )
+    return {"ok": ok, "failed": failed}

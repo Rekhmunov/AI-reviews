@@ -4,8 +4,10 @@ from decimal import Decimal
 from pathlib import Path
 
 from review_processor.max_expense_bot import (
+    MAX_KEYBOARD_ROWS,
     build_category_keyboard,
     parse_expense_message,
+    resolve_message_target,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +54,23 @@ def test_build_category_keyboard_callback_payload() -> None:
     assert buttons[1][0]["payload"] == "exp:42:8"
 
 
+def test_build_category_keyboard_respects_max_rows() -> None:
+    cats = [{"id": i, "name": f"Cat {i}"} for i in range(1, MAX_KEYBOARD_ROWS + 5)]
+    buttons = build_category_keyboard(1, cats)[0]["payload"]["buttons"]
+    assert len(buttons) == MAX_KEYBOARD_ROWS
+
+
+def test_resolve_message_target_dialog_uses_user_id() -> None:
+    assert resolve_message_target(user_id=11, chat_id=99, chat_type="dialog") == {"user_id": 11}
+    # Missing chat_type but user present → still user_id (safe for personal bots).
+    assert resolve_message_target(user_id=11, chat_id=99, chat_type=None) == {"user_id": 11}
+
+
+def test_resolve_message_target_group_uses_chat_id() -> None:
+    assert resolve_message_target(user_id=11, chat_id=99, chat_type="chat") == {"chat_id": 99}
+    assert resolve_message_target(user_id=11, chat_id=99, chat_type="channel") == {"chat_id": 99}
+
+
 def test_bots_expense_nav_owner_only_ui() -> None:
     html = (ROOT / "web_templates" / "app.html").read_text(encoding="utf-8")
     js = (ROOT / "web_static" / "app.js").read_text(encoding="utf-8")
@@ -76,3 +95,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert '/api/bots/expense/max/webhook/{webhook_path}' in web
     assert '/api/bots/expense/entries/export' in web
     assert "_require_tenant_owner(request)" in web
+    assert "max-expense-webhook-" in web
+    assert "reregister_all_webhooks" in web
+    assert "resolve_message_target" in (
+        ROOT / "review_processor" / "max_expense_bot.py"
+    ).read_text(encoding="utf-8")
