@@ -73,10 +73,12 @@ def test_build_entry_actions_keyboard_side_by_side() -> None:
     buttons = build_entry_actions_keyboard(15)[0]["payload"]["buttons"]
     assert len(buttons) == 1
     assert len(buttons[0]) == 2
-    assert buttons[0][0]["text"] == "Изменить"
+    assert buttons[0][0]["text"] == "✏️ Изменить"
     assert buttons[0][0]["payload"] == "exp:chg:15"
-    assert buttons[0][1]["text"] == "Отменить"
+    assert buttons[0][0].get("intent") == "default"
+    assert buttons[0][1]["text"] == "❌ Отменить"
     assert buttons[0][1]["payload"] == "exp:del:15"
+    assert buttons[0][1].get("intent") == "negative"
 
 
 def test_build_entry_category_keyboard_and_saved_text() -> None:

@@ -1044,7 +1044,7 @@ def build_category_keyboard(pending_id: int, categories: list[dict[str, Any]]) -
 
 
 def build_entry_actions_keyboard(entry_id: int) -> list[dict[str, Any]]:
-    """After save: Изменить | Отменить in one row."""
+    """After save: Изменить | Отменить in one row (icons + intent for visibility)."""
     eid = int(entry_id)
     return [
         {
@@ -1054,13 +1054,15 @@ def build_entry_actions_keyboard(entry_id: int) -> list[dict[str, Any]]:
                     [
                         {
                             "type": "callback",
-                            "text": "Изменить",
+                            "text": "✏️ Изменить",
                             "payload": f"{CALLBACK_PREFIX}:chg:{eid}",
+                            "intent": "default",
                         },
                         {
                             "type": "callback",
-                            "text": "Отменить",
+                            "text": "❌ Отменить",
                             "payload": f"{CALLBACK_PREFIX}:del:{eid}",
+                            "intent": "negative",
                         },
                     ]
                 ]
