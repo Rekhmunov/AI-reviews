@@ -1516,6 +1516,13 @@ class ReviewRepository:
             ensure_wb_fbs_tables(self)
         except Exception:
             pass
+        # MAX expense bot tables (Боты → Бот затрат)
+        try:
+            from .max_expense_bot import ensure_expense_bot_tables
+
+            ensure_expense_bot_tables(self)
+        except Exception:
+            pass
         # One-time cleanup: reset stale can_salary / can_supplies flags on managers
         self._run_migration_once(conn, "cleanup_stale_manager_access_flags", self._cleanup_stale_manager_access_flags)
         # Remove tagged_reviews group — it is no longer supported.
