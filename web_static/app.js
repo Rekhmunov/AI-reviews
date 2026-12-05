@@ -46946,11 +46946,13 @@ function _expenseBotAnalysisDates() {
   };
 }
 
-function _expenseBotUpdateExcelBtnVisibility() {
-  const btn = document.getElementById("expenseBotExcelDownloadBtn");
-  if (!btn) return;
+function _expenseBotUpdateExportBtnsVisibility() {
   const { dateFrom, dateTo } = _expenseBotAnalysisDates();
-  btn.classList.toggle("hidden", !(dateFrom && dateTo));
+  const ready = Boolean(dateFrom && dateTo);
+  const excelBtn = document.getElementById("expenseBotExcelDownloadBtn");
+  const copyBtn = document.getElementById("expenseBotCopyBtn");
+  if (excelBtn) excelBtn.classList.toggle("hidden", !ready);
+  if (copyBtn) copyBtn.classList.toggle("hidden", !ready);
 }
 
 function _expenseBotRenderAnalysis(data) {
@@ -46990,7 +46992,7 @@ function _expenseBotRenderAnalysis(data) {
 }
 
 async function loadExpenseBotAnalysis() {
-  _expenseBotUpdateExcelBtnVisibility();
+  _expenseBotUpdateExportBtnsVisibility();
   const { dateFrom, dateTo } = _expenseBotAnalysisDates();
   if (dateFrom && dateTo && dateFrom > dateTo) {
     _expenseBotSetInfo("expenseBotAnalysisInfo", "Дата «с» не может быть позже даты «по»", "err");
@@ -47037,7 +47039,7 @@ function openExpenseBotAnalysisModal() {
   }
   _expenseBotSetInfo("expenseBotAnalysisInfo", "");
   modal.classList.remove("hidden");
-  _expenseBotUpdateExcelBtnVisibility();
+  _expenseBotUpdateExportBtnsVisibility();
   loadExpenseBotAnalysis();
 }
 window.openExpenseBotAnalysisModal = openExpenseBotAnalysisModal;
@@ -47047,6 +47049,69 @@ function closeExpenseBotAnalysisModal() {
   if (modal) modal.classList.add("hidden");
 }
 window.closeExpenseBotAnalysisModal = closeExpenseBotAnalysisModal;
+
+async function _expenseBotWriteClipboard(text) {
+  const value = String(text || "");
+  if (!value) return false;
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch (_err) {
+    // fallback below
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "readonly");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  let copied = false;
+  try {
+    copied = Boolean(document.execCommand("copy"));
+  } catch (_err) {
+    copied = false;
+  }
+  textarea.remove();
+  return copied;
+}
+
+async function copyExpenseBotEntries() {
+  const { dateFrom, dateTo } = _expenseBotAnalysisDates();
+  if (!(dateFrom && dateTo)) {
+    _expenseBotSetInfo("expenseBotAnalysisInfo", "Укажите обе даты периода для копирования", "err");
+    return;
+  }
+  if (dateFrom > dateTo) {
+    _expenseBotSetInfo("expenseBotAnalysisInfo", "Дата «с» не может быть позже даты «по»", "err");
+    return;
+  }
+  const q = new URLSearchParams();
+  q.set("date_from", dateFrom);
+  q.set("date_to", dateTo);
+  try {
+    const res = await fetch(`/api/bots/expense/entries/copy?${q.toString()}`, {
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось подготовить данные");
+    const text = String(data.text || "");
+    if (!text.trim()) {
+      _expenseBotSetInfo("expenseBotAnalysisInfo", "Нет строк для копирования", "err");
+      return;
+    }
+    const ok = await _expenseBotWriteClipboard(text);
+    if (!ok) throw new Error("Браузер запретил копирование в буфер");
+    const rows = Number(data.rows || text.split("\n").length);
+    _expenseBotSetInfo("expenseBotAnalysisInfo", `Скопировано строк: ${rows}`, "ok");
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotAnalysisInfo", err.message || String(err), "err");
+  }
+}
+window.copyExpenseBotEntries = copyExpenseBotEntries;
 
 async function downloadExpenseBotExcel() {
   const { dateFrom, dateTo } = _expenseBotAnalysisDates();
