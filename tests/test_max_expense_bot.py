@@ -56,8 +56,9 @@ def test_build_category_keyboard_callback_payload() -> None:
     assert buttons[0][0]["type"] == "callback"
     assert buttons[0][0]["payload"] == "exp:42:7"
     assert buttons[1][0]["payload"] == "exp:42:8"
-    assert buttons[-1][0]["text"] == "Отмена"
+    assert buttons[-1][0]["text"] == "❌ Отмена"
     assert buttons[-1][0]["payload"] == "exp:42:cancel"
+    assert buttons[-1][0].get("intent") == "negative"
 
 
 def test_build_category_keyboard_respects_max_rows() -> None:
