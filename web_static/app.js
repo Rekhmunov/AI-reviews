@@ -46605,6 +46605,7 @@ function _fillExpenseBotSettingsForm(settings) {
   const tokenInp = document.getElementById("expenseBotMaxToken");
   const secretInp = document.getElementById("expenseBotWebhookSecret");
   const urlInp = document.getElementById("expenseBotWebhookUrl");
+  const allowedInp = document.getElementById("expenseBotAllowedIds");
   const preview = document.getElementById("expenseBotTokenPreview");
   const status = document.getElementById("expenseBotWebhookStatus");
   if (tokenInp && !tokenInp.value) tokenInp.placeholder = settings.has_token
@@ -46612,6 +46613,10 @@ function _fillExpenseBotSettingsForm(settings) {
     : "Токен из кабинета MAX → Чат-боты → Настройки";
   if (secretInp) secretInp.value = settings.webhook_secret || "";
   if (urlInp) urlInp.value = settings.webhook_url || "";
+  if (allowedInp) {
+    const ids = Array.isArray(settings.allowed_max_user_ids) ? settings.allowed_max_user_ids : [];
+    allowedInp.value = ids.join("\n");
+  }
   if (preview) {
     preview.textContent = settings.has_token
       ? `Сохранённый токен: ${settings.token_preview || "••••"}`
@@ -46645,13 +46650,24 @@ function closeExpenseBotSettingsModal() {
 }
 window.closeExpenseBotSettingsModal = closeExpenseBotSettingsModal;
 
+function _parseExpenseBotAllowedIds(raw) {
+  return String(raw || "")
+    .split(/[\s,;]+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((x) => Number(x))
+    .filter((n) => Number.isInteger(n) && n > 0);
+}
+
 async function saveExpenseBotSettings() {
   const tokenInp = document.getElementById("expenseBotMaxToken");
   const secretInp = document.getElementById("expenseBotWebhookSecret");
+  const allowedInp = document.getElementById("expenseBotAllowedIds");
   const body = {};
   const tokenVal = tokenInp ? String(tokenInp.value || "").trim() : "";
   if (tokenVal) body.max_token = tokenVal;
   if (secretInp) body.webhook_secret = String(secretInp.value || "").trim() || null;
+  body.allowed_max_user_ids = _parseExpenseBotAllowedIds(allowedInp ? allowedInp.value : "");
   try {
     const res = await fetch("/api/bots/expense/settings", {
       method: "POST",
@@ -46663,7 +46679,12 @@ async function saveExpenseBotSettings() {
     _expenseBotSettings = data.settings || {};
     if (tokenInp) tokenInp.value = "";
     _fillExpenseBotSettingsForm(_expenseBotSettings);
-    _expenseBotSetInfo("expenseBotSettingsInfo", "Настройки сохранены", "ok");
+    const count = (_expenseBotSettings.allowed_max_user_ids || []).length;
+    _expenseBotSetInfo(
+      "expenseBotSettingsInfo",
+      count ? `Настройки сохранены. В белом списке: ${count}` : "Настройки сохранены. Белый список пуст — доступ никому",
+      "ok"
+    );
   } catch (err) {
     _expenseBotSetInfo("expenseBotSettingsInfo", err.message || String(err), "err");
   }

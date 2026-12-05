@@ -294,6 +294,7 @@ class SalaryRatesRequest(BaseModel):
 class ExpenseBotSettingsRequest(BaseModel):
     max_token: str | None = Field(default=None, max_length=2000)
     webhook_secret: str | None = Field(default=None, max_length=256)
+    allowed_max_user_ids: list[int] | str | None = None
 
 
 class ExpenseBotCategoryCreateRequest(BaseModel):
@@ -8780,6 +8781,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 max_token=body.max_token,
                 webhook_secret=body.webhook_secret,
                 public_base_url=_public_base_url(request),
+                allowed_max_user_ids=body.allowed_max_user_ids,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
