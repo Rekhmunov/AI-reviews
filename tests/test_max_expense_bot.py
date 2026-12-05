@@ -6,6 +6,9 @@ from pathlib import Path
 from review_processor.max_expense_bot import (
     MAX_KEYBOARD_ROWS,
     build_category_keyboard,
+    build_entry_actions_keyboard,
+    build_entry_category_keyboard,
+    format_entry_saved_text,
     parse_allowed_max_user_ids,
     parse_expense_message,
     resolve_message_target,
@@ -64,6 +67,32 @@ def test_build_category_keyboard_respects_max_rows() -> None:
     assert len(buttons) == MAX_KEYBOARD_ROWS
     assert buttons[-1][0]["payload"] == "exp:1:cancel"
     assert len(buttons) - 1 == MAX_KEYBOARD_ROWS - 1
+
+
+def test_build_entry_actions_keyboard_side_by_side() -> None:
+    buttons = build_entry_actions_keyboard(15)[0]["payload"]["buttons"]
+    assert len(buttons) == 1
+    assert len(buttons[0]) == 2
+    assert buttons[0][0]["text"] == "Изменить"
+    assert buttons[0][0]["payload"] == "exp:chg:15"
+    assert buttons[0][1]["text"] == "Отменить"
+    assert buttons[0][1]["payload"] == "exp:del:15"
+
+
+def test_build_entry_category_keyboard_and_saved_text() -> None:
+    buttons = build_entry_category_keyboard(
+        15,
+        [{"id": 3, "name": "Логистика"}, {"id": 4, "name": "Реклама"}],
+    )[0]["payload"]["buttons"]
+    assert buttons[0][0]["payload"] == "exp:set:15:3"
+    assert buttons[1][0]["payload"] == "exp:set:15:4"
+    text = format_entry_saved_text(
+        {"category_name": "Расходники", "amount": "700", "comment_text": "рот"}
+    )
+    assert "Записано." in text
+    assert "Категория: Расходники" in text
+    assert "700" in text
+    assert "рот" in text
 
 
 def test_resolve_message_target_dialog_uses_user_id() -> None:
@@ -130,3 +159,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Ваш ID в MAX:" in bot_py
     assert "def reorder_categories(" in bot_py
     assert "def delete_entry(" in bot_py
+    assert "def update_entry_category(" in bot_py
+    assert "build_entry_actions_keyboard" in bot_py
+    assert "exp:chg:" in bot_py
+    assert "exp:del:" in bot_py
+    assert "exp:set:" in bot_py
