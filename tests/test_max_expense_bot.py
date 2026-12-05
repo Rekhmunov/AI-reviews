@@ -132,8 +132,9 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Белый список Max user_id" in html
     assert 'id="expenseBotCategoriesToggleBtn"' in html
     assert "Порядок" in html
-    assert "app.js?v=735" in html
+    assert "app.js?v=736" in html
     assert "style.css?v=454" in html
+    assert '["Дата", "Категория затрат", "Сумма затрат", "Комментарий"]' in web
 
     assert '"bots-expense"' in js
     assert 'if (section === "bots-expense") return isTenantOwner();' in js

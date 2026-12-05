@@ -42,4 +42,4 @@ def test_movements_day_group_styles_and_cache() -> None:
     assert ".sb-movements-day-chevron" in STYLE_CSS
     assert ".sb-movements-day[open]" in STYLE_CSS
     assert "style.css?v=454" in APP_HTML
-    assert "app.js?v=735" in APP_HTML
+    assert "app.js?v=736" in APP_HTML

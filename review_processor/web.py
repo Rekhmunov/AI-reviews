@@ -9016,7 +9016,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         workbook = Workbook()
         sheet = workbook.active
         sheet.title = "Затраты"
-        sheet.append(["Категория затрат", "Сумма затрат", "Комментарий", "Дата"])
+        sheet.append(["Дата", "Категория затрат", "Сумма затрат", "Комментарий"])
         for row in rows:
             created = row.get("created_at")
             if hasattr(created, "astimezone"):
@@ -9028,10 +9028,10 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             else:
                 created_s = str(created or "")
             sheet.append([
+                created_s,
                 str(row.get("category_name") or ""),
                 float(row.get("amount") or 0),
                 str(row.get("comment_text") or ""),
-                created_s,
             ])
         out_xlsx = io.BytesIO()
         workbook.save(out_xlsx)
