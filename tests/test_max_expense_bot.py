@@ -171,7 +171,7 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Порядок" in html
     assert "Название категории" in html
     assert 'id="expenseBotCategoryShortName"' in html
-    assert "app.js?v=739" in html
+    assert "app.js?v=740" in html
     assert "style.css?v=456" in html
     assert '["Дата", "Категория затрат", "Сумма затрат", "Комментарий"]' in web
 
