@@ -1014,23 +1014,28 @@ def max_subscribe_webhook(
     )
 
 
+def _category_keyboard_limit() -> int:
+    """Max categories that fit above a full-width cancel row (2 buttons per row)."""
+    return max(0, MAX_KEYBOARD_ROWS - 1) * 2
+
+
 def build_category_keyboard(pending_id: int, categories: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows: list[list[dict[str, Any]]] = []
-    # Leave one row for «Отмена» under the category list.
-    cat_limit = max(0, MAX_KEYBOARD_ROWS - 1)
-    for cat in categories[:cat_limit]:
-        cat_id = int(cat["id"])
-        name = str(cat.get("name") or "").strip() or f"#{cat_id}"
-        # One category per row — readable on mobile, like a list of links.
-        rows.append(
-            [
+    # Leave one row for full-width «Отмена»; pack categories 2 per row.
+    shown = list(categories[:_category_keyboard_limit()])
+    for i in range(0, len(shown), 2):
+        row: list[dict[str, Any]] = []
+        for cat in shown[i : i + 2]:
+            cat_id = int(cat["id"])
+            name = str(cat.get("name") or "").strip() or f"#{cat_id}"
+            row.append(
                 {
                     "type": "callback",
                     "text": name[:MAX_BUTTON_TEXT_LEN],
                     "payload": f"{CALLBACK_PREFIX}:{pending_id}:{cat_id}",
                 }
-            ]
-        )
+            )
+        rows.append(row)
     rows.append(
         [
             {
@@ -1073,21 +1078,23 @@ def build_entry_actions_keyboard(entry_id: int) -> list[dict[str, Any]]:
 
 
 def build_entry_category_keyboard(entry_id: int, categories: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Category picker for an already saved entry (change category)."""
+    """Category picker for an already saved entry (change category): 2 per row."""
     rows: list[list[dict[str, Any]]] = []
     eid = int(entry_id)
-    for cat in categories[:MAX_KEYBOARD_ROWS]:
-        cat_id = int(cat["id"])
-        name = str(cat.get("name") or "").strip() or f"#{cat_id}"
-        rows.append(
-            [
+    shown = list(categories[:_category_keyboard_limit()])
+    for i in range(0, len(shown), 2):
+        row: list[dict[str, Any]] = []
+        for cat in shown[i : i + 2]:
+            cat_id = int(cat["id"])
+            name = str(cat.get("name") or "").strip() or f"#{cat_id}"
+            row.append(
                 {
                     "type": "callback",
                     "text": name[:MAX_BUTTON_TEXT_LEN],
                     "payload": f"{CALLBACK_PREFIX}:set:{eid}:{cat_id}",
                 }
-            ]
-        )
+            )
+        rows.append(row)
     return [{"type": "inline_keyboard", "payload": {"buttons": rows}}]
 
 
@@ -1301,7 +1308,7 @@ def _handle_message_created(
     )
     amount_s = format_amount(amount)
     comment_s = comment or "—"
-    cat_limit = max(0, MAX_KEYBOARD_ROWS - 1)
+    cat_limit = _category_keyboard_limit()
     shown = categories[:cat_limit]
     extra = len(categories) - len(shown)
     extra_note = f"\n(показаны первые {cat_limit} из {len(categories)})" if extra > 0 else ""
@@ -1412,9 +1419,10 @@ def _handle_message_callback(
         if not categories:
             _notify("Категории затрат ещё не заданы")
             return
-        shown = categories[:MAX_KEYBOARD_ROWS]
+        cat_limit = _category_keyboard_limit()
+        shown = categories[:cat_limit]
         extra = len(categories) - len(shown)
-        extra_note = f"\n(показаны первые {MAX_KEYBOARD_ROWS} из {len(categories)})" if extra > 0 else ""
+        extra_note = f"\n(показаны первые {cat_limit} из {len(categories)})" if extra > 0 else ""
         _finish_message(
             f"{format_entry_saved_text(entry)}\n\nВыберите новую категорию:{extra_note}",
             log_label="entry-chg",

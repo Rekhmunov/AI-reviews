@@ -49,25 +49,33 @@ def test_parse_expense_message_no_amount() -> None:
 def test_build_category_keyboard_callback_payload() -> None:
     keyboard = build_category_keyboard(
         42,
-        [{"id": 7, "name": "Логистика"}, {"id": 8, "name": "Реклама"}],
+        [{"id": 7, "name": "Логистика"}, {"id": 8, "name": "Реклама"}, {"id": 9, "name": "Аренда"}],
     )
     assert keyboard[0]["type"] == "inline_keyboard"
     buttons = keyboard[0]["payload"]["buttons"]
+    # Two categories per row; odd last category alone; cancel full-width below.
+    assert len(buttons[0]) == 2
     assert buttons[0][0]["type"] == "callback"
     assert buttons[0][0]["payload"] == "exp:42:7"
-    assert buttons[1][0]["payload"] == "exp:42:8"
+    assert buttons[0][1]["payload"] == "exp:42:8"
+    assert len(buttons[1]) == 1
+    assert buttons[1][0]["payload"] == "exp:42:9"
+    assert len(buttons[-1]) == 1
     assert buttons[-1][0]["text"] == "❌ Отмена"
     assert buttons[-1][0]["payload"] == "exp:42:cancel"
     assert buttons[-1][0].get("intent") == "negative"
 
 
 def test_build_category_keyboard_respects_max_rows() -> None:
-    cats = [{"id": i, "name": f"Cat {i}"} for i in range(1, MAX_KEYBOARD_ROWS + 5)]
+    cats = [{"id": i, "name": f"Cat {i}"} for i in range(1, MAX_KEYBOARD_ROWS * 3)]
     buttons = build_category_keyboard(1, cats)[0]["payload"]["buttons"]
-    # One row reserved for cancel under categories.
+    # One row reserved for cancel; category rows pack 2 buttons each.
     assert len(buttons) == MAX_KEYBOARD_ROWS
     assert buttons[-1][0]["payload"] == "exp:1:cancel"
-    assert len(buttons) - 1 == MAX_KEYBOARD_ROWS - 1
+    assert len(buttons[-1]) == 1
+    cat_rows = buttons[:-1]
+    assert all(1 <= len(row) <= 2 for row in cat_rows)
+    assert sum(len(row) for row in cat_rows) == (MAX_KEYBOARD_ROWS - 1) * 2
 
 
 def test_build_entry_actions_keyboard_side_by_side() -> None:
@@ -85,10 +93,13 @@ def test_build_entry_actions_keyboard_side_by_side() -> None:
 def test_build_entry_category_keyboard_and_saved_text() -> None:
     buttons = build_entry_category_keyboard(
         15,
-        [{"id": 3, "name": "Логистика"}, {"id": 4, "name": "Реклама"}],
+        [{"id": 3, "name": "Логистика"}, {"id": 4, "name": "Реклама"}, {"id": 5, "name": "Аренда"}],
     )[0]["payload"]["buttons"]
+    assert len(buttons[0]) == 2
     assert buttons[0][0]["payload"] == "exp:set:15:3"
-    assert buttons[1][0]["payload"] == "exp:set:15:4"
+    assert buttons[0][1]["payload"] == "exp:set:15:4"
+    assert len(buttons[1]) == 1
+    assert buttons[1][0]["payload"] == "exp:set:15:5"
     text = format_entry_saved_text(
         {"category_name": "Расходники", "amount": "700", "comment_text": "рот"}
     )
