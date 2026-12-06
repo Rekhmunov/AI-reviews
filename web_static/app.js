@@ -37968,6 +37968,20 @@ function _wbFbsPickOkForPortal(supply) {
   return !!(pickSplit && !pickSplit.hidden && pickSplit.classList.contains("is-ok"));
 }
 
+/** Move-to-delivery KIZ gate: green tone AND full fill (done === total). */
+function _wbFbsKizOkForMove(supply) {
+  if (!_wbFbsNeedsKizForPortal(supply)) return true;
+  if (!_wbFbsKizOkForPortal(supply)) return false;
+  const orders = Array.isArray(supply?.orders) ? supply.orders : [];
+  const prog = _wbFbsComputeKizBtnProgress(orders);
+  return prog.total > 0 && prog.done === prog.total;
+}
+
+/** Move-to-delivery pick gate: green «без КИЗ» (already requires full fill). */
+function _wbFbsPickOkForMove(supply) {
+  return _wbFbsPickOkForPortal(supply);
+}
+
 function _wbFbsPortalGateItems() {
   const supply = wbFbsDetailState.supply;
   const items = [];
@@ -37991,6 +38005,37 @@ function _wbFbsPortalGateItems() {
     done: _wbFbsDriverHasAssignment(supply),
   });
   return items;
+}
+
+/** Checklist for «Перенести в доставку» — stricter than portal KIZ tone. */
+function _wbFbsMoveDeliveryGateItems() {
+  const supply = wbFbsDetailState.supply;
+  const items = [];
+  if (_wbFbsNeedsKizForPortal(supply)) {
+    items.push({
+      key: "kiz",
+      label: "Товары с КИЗ",
+      done: _wbFbsKizOkForMove(supply),
+    });
+  }
+  if (_wbFbsNeedsPickForPortal(supply)) {
+    items.push({
+      key: "pick",
+      label: "Товары без КИЗ",
+      done: _wbFbsPickOkForMove(supply),
+    });
+  }
+  items.push({
+    key: "driver",
+    label: "Водитель",
+    done: _wbFbsDriverHasAssignment(supply),
+  });
+  return items;
+}
+
+function _wbFbsMoveDeliveryGatesSatisfied() {
+  const items = _wbFbsMoveDeliveryGateItems();
+  return items.every((it) => !!it.done);
 }
 
 function _wbFbsRenderPortalGateTip(items) {
@@ -38035,11 +38080,9 @@ function _wbFbsCanMoveToDelivery() {
   if (!_wbFbsSupplyDetailActionsReady()) return false;
   const supply = wbFbsDetailState.supply;
   if (!supply) return false;
-  // Same gates as «Портал ВБ»: KIZ / pick / driver when applicable.
-  if (!_wbFbsDriverHasAssignment(supply)) return false;
-  if (!_wbFbsKizOkForPortal(supply)) return false;
-  if (!_wbFbsPickOkForPortal(supply)) return false;
-  return true;
+  // Tenant owner may always move locally; others need full KIZ/pick + driver.
+  if (typeof isTenantOwner === "function" && isTenantOwner()) return true;
+  return _wbFbsMoveDeliveryGatesSatisfied();
 }
 
 function _wbFbsRenderMoveDeliveryGateTip(items) {
@@ -38144,7 +38187,8 @@ function _wbFbsSyncMoveDeliveryBtn() {
   }
   const tipOk =
     "Локально перенести поставку в «В доставке» и списать с Остатки (без отправки в WB)";
-  const gateItems = _wbFbsPortalGateItems();
+  const gateItems = _wbFbsMoveDeliveryGateItems();
+  const gatesOk = _wbFbsMoveDeliveryGatesSatisfied();
   const can = _wbFbsCanMoveToDelivery();
   if (can) {
     btn.removeAttribute("aria-disabled");
@@ -38155,10 +38199,6 @@ function _wbFbsSyncMoveDeliveryBtn() {
       caret.removeAttribute("aria-disabled");
       caret.classList.remove("is-scan-incomplete");
       caret.removeAttribute("tabindex");
-    }
-    if (tip) {
-      tip.hidden = true;
-      tip.innerHTML = "";
     }
   } else {
     btn.setAttribute("aria-disabled", "true");
@@ -38171,8 +38211,14 @@ function _wbFbsSyncMoveDeliveryBtn() {
       caret.tabIndex = -1;
       closeWbFbsMoveDeliveryMenu();
     }
+  }
+  // Tip shows honest fill gates even for owner (who can still press the button).
+  if (!gatesOk) {
     _wbFbsRenderMoveDeliveryGateTip(gateItems);
     if (tip) tip.hidden = false;
+  } else if (tip) {
+    tip.hidden = true;
+    tip.innerHTML = "";
   }
 }
 
@@ -38259,7 +38305,7 @@ function _wbFbsOpenMoveDeliveryConfirm({ deductStock }) {
   if (!_wbFbsCanMoveToDelivery()) {
     _wbFbsSyncMoveDeliveryBtn();
     _wbFbsMoveDeliveryNotice(
-      "Сначала выполните все условия: зелёные «Товары с КИЗ» / «Товары без КИЗ» (если нужны) и выбранный водитель",
+      "Сначала полностью заполните «Товары с КИЗ» / «Товары без КИЗ» (если нужны) и выберите водителя",
       { title: "Перенести в доставку", kind: "error" }
     );
     return;
@@ -38331,7 +38377,7 @@ async function confirmWbFbsMoveDelivery() {
   if (!_wbFbsCanMoveToDelivery()) {
     _wbFbsSyncMoveDeliveryBtn();
     _wbFbsMoveDeliveryNotice(
-      "Сначала выполните все условия: зелёные «Товары с КИЗ» / «Товары без КИЗ» (если нужны) и выбранный водитель",
+      "Сначала полностью заполните «Товары с КИЗ» / «Товары без КИЗ» (если нужны) и выберите водителя",
       { title: "Перенести в доставку", kind: "error" }
     );
     return;
@@ -39943,6 +39989,8 @@ function _wbFbsSyncKizPickBtnLabels(opts) {
     pick.done,
     pick.total
   );
+  // Progress changes (e.g. 273/291 → 291/291) must re-evaluate move-delivery tip.
+  _wbFbsSyncMoveDeliveryBtn();
 }
 
 /** Fire-and-forget: reuse kiz/pick status endpoints (same tone rules as refresh). */
