@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=455" />
+  <link rel="stylesheet" href="/static/style.css?v=456" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -7550,7 +7550,13 @@
             <div class="row row-between bots-expense-panel-toolbar">
               <h4 class="no-margin">Категории</h4>
               <div class="row bots-expense-add-row">
-                <input id="expenseBotCategoryName" type="text" maxlength="120" placeholder="Новая категория" autocomplete="off"
+                <input id="expenseBotCategoryShortName" type="text" maxlength="64"
+                  placeholder="Название в боте" title="Компактное название для кнопок в Max"
+                  autocomplete="off"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('expenseBotCategoryName')?.focus();}" />
+                <input id="expenseBotCategoryName" type="text" maxlength="120"
+                  placeholder="Категория (в отчёт)" title="Полное название категории для отчёта"
+                  autocomplete="off"
                   onkeydown="if(event.key==='Enter'){event.preventDefault();addExpenseBotCategory();}" />
                 <button type="button" onclick="addExpenseBotCategory()">Добавить</button>
               </div>
@@ -7561,12 +7567,13 @@
                 <thead>
                   <tr>
                     <th class="bots-expense-col-order">Порядок</th>
+                    <th class="bots-expense-col-short" title="Компактное название на кнопках в Max">Название категории</th>
                     <th>Категория</th>
                     <th class="bots-expense-col-actions">Действия</th>
                   </tr>
                 </thead>
                 <tbody id="expenseBotCategoriesTbody">
-                  <tr><td colspan="3" class="muted">Загрузка…</td></tr>
+                  <tr><td colspan="4" class="muted">Загрузка…</td></tr>
                 </tbody>
               </table>
             </div>
@@ -9239,7 +9246,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=738"></script>
+  <script src="/static/app.js?v=739"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

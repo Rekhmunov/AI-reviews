@@ -299,6 +299,12 @@ class ExpenseBotSettingsRequest(BaseModel):
 
 class ExpenseBotCategoryCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    short_name: str = Field(default="", max_length=64)
+
+
+class ExpenseBotCategoryUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    short_name: str | None = Field(default=None, max_length=64)
 
 
 class ExpenseBotCategoryReorderRequest(BaseModel):
@@ -8827,6 +8833,14 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         )
         return {"ok": True, "settings": settings}
 
+    def _expense_bot_category_item(item: dict) -> dict[str, object]:
+        return {
+            "id": int(item["id"]),
+            "name": str(item.get("name") or ""),
+            "short_name": str(item.get("short_name") or ""),
+            "sort_order": int(item.get("sort_order") or 0),
+        }
+
     @app.get("/api/bots/expense/categories")
     def expense_bot_list_categories(request: Request) -> dict[str, object]:
         owner = _require_tenant_owner(request)
@@ -8834,14 +8848,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         items = expense_bot_mod.list_categories(repository, owner_user_id=owner_id)
         return {
             "ok": True,
-            "items": [
-                {
-                    "id": int(i["id"]),
-                    "name": str(i.get("name") or ""),
-                    "sort_order": int(i.get("sort_order") or 0),
-                }
-                for i in items
-            ],
+            "items": [_expense_bot_category_item(i) for i in items],
         }
 
     @app.post("/api/bots/expense/categories")
@@ -8856,16 +8863,40 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 repository,
                 owner_user_id=owner_id,
                 name=body.name,
+                short_name=body.short_name or "",
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
             "ok": True,
-            "item": {
-                "id": int(item["id"]),
-                "name": str(item.get("name") or ""),
-                "sort_order": int(item.get("sort_order") or 0),
-            },
+            "item": _expense_bot_category_item(item),
+        }
+
+    @app.patch("/api/bots/expense/categories/{category_id}")
+    def expense_bot_update_category(
+        category_id: int,
+        request: Request,
+        body: ExpenseBotCategoryUpdateRequest,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        if body.name is None and body.short_name is None:
+            raise HTTPException(status_code=400, detail="Нечего обновлять")
+        try:
+            item = expense_bot_mod.update_category(
+                repository,
+                owner_user_id=owner_id,
+                category_id=int(category_id),
+                name=body.name,
+                short_name=body.short_name,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not item:
+            raise HTTPException(status_code=404, detail="Категория не найдена")
+        return {
+            "ok": True,
+            "item": _expense_bot_category_item(item),
         }
 
     @app.delete("/api/bots/expense/categories/{category_id}")
@@ -8898,14 +8929,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
             "ok": True,
-            "items": [
-                {
-                    "id": int(i["id"]),
-                    "name": str(i.get("name") or ""),
-                    "sort_order": int(i.get("sort_order") or 0),
-                }
-                for i in items
-            ],
+            "items": [_expense_bot_category_item(i) for i in items],
         }
 
     @app.get("/api/bots/expense/entries")
