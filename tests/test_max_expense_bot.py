@@ -8,6 +8,7 @@ from review_processor.max_expense_bot import (
     build_category_keyboard,
     build_entry_actions_keyboard,
     build_entry_category_keyboard,
+    category_button_label,
     format_entry_saved_text,
     parse_allowed_max_user_ids,
     parse_expense_message,
@@ -46,19 +47,34 @@ def test_parse_expense_message_no_amount() -> None:
     assert parse_expense_message("") is None
 
 
+def test_category_button_label_prefers_short_name() -> None:
+    assert category_button_label({"name": "Логистика и доставка", "short_name": "Логистика"}) == "Логистика"
+    assert category_button_label({"name": "Реклама", "short_name": "  "}) == "Реклама"
+    assert category_button_label({"name": "Аренда", "short_name": ""}) == "Аренда"
+    assert category_button_label({"name": "", "short_name": ""}) == ""
+    assert category_button_label(None) == ""
+
+
 def test_build_category_keyboard_callback_payload() -> None:
     keyboard = build_category_keyboard(
         42,
-        [{"id": 7, "name": "Логистика"}, {"id": 8, "name": "Реклама"}, {"id": 9, "name": "Аренда"}],
+        [
+            {"id": 7, "name": "Логистика и доставка", "short_name": "Логистика"},
+            {"id": 8, "name": "Реклама", "short_name": ""},
+            {"id": 9, "name": "Аренда"},
+        ],
     )
     assert keyboard[0]["type"] == "inline_keyboard"
     buttons = keyboard[0]["payload"]["buttons"]
     # Two categories per row; odd last category alone; cancel full-width below.
     assert len(buttons[0]) == 2
     assert buttons[0][0]["type"] == "callback"
+    assert buttons[0][0]["text"] == "Логистика"
     assert buttons[0][0]["payload"] == "exp:42:7"
+    assert buttons[0][1]["text"] == "Реклама"
     assert buttons[0][1]["payload"] == "exp:42:8"
     assert len(buttons[1]) == 1
+    assert buttons[1][0]["text"] == "Аренда"
     assert buttons[1][0]["payload"] == "exp:42:9"
     assert len(buttons[-1]) == 1
     assert buttons[-1][0]["text"] == "❌ Отмена"
@@ -93,12 +109,19 @@ def test_build_entry_actions_keyboard_side_by_side() -> None:
 def test_build_entry_category_keyboard_and_saved_text() -> None:
     buttons = build_entry_category_keyboard(
         15,
-        [{"id": 3, "name": "Логистика"}, {"id": 4, "name": "Реклама"}, {"id": 5, "name": "Аренда"}],
+        [
+            {"id": 3, "name": "Логистика и доставка", "short_name": "Лог"},
+            {"id": 4, "name": "Реклама"},
+            {"id": 5, "name": "Аренда", "short_name": "Аренда"},
+        ],
     )[0]["payload"]["buttons"]
     assert len(buttons[0]) == 2
+    assert buttons[0][0]["text"] == "Лог"
     assert buttons[0][0]["payload"] == "exp:set:15:3"
+    assert buttons[0][1]["text"] == "Реклама"
     assert buttons[0][1]["payload"] == "exp:set:15:4"
     assert len(buttons[1]) == 1
+    assert buttons[1][0]["text"] == "Аренда"
     assert buttons[1][0]["payload"] == "exp:set:15:5"
     text = format_entry_saved_text(
         {"category_name": "Расходники", "amount": "700", "comment_text": "рот"}
@@ -146,8 +169,10 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Белый список Max user_id" in html
     assert 'id="expenseBotCategoriesToggleBtn"' in html
     assert "Порядок" in html
-    assert "app.js?v=738" in html
-    assert "style.css?v=455" in html
+    assert "Название категории" in html
+    assert 'id="expenseBotCategoryShortName"' in html
+    assert "app.js?v=739" in html
+    assert "style.css?v=456" in html
     assert '["Дата", "Категория затрат", "Сумма затрат", "Комментарий"]' in web
 
     assert '"bots-expense"' in js
@@ -163,9 +188,11 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "_parseExpenseBotAllowedIds" in js
     assert "allowed_max_user_ids" in js
     assert "moveExpenseBotCategory" in js
+    assert "updateExpenseBotCategoryField" in js
     assert "toggleExpenseBotCategoriesExpand" in js
     assert "EXPENSE_BOT_CATEGORIES_VISIBLE" in js
     assert "EXPENSE_BOT_CATEGORIES_VISIBLE = 1" in js
+    assert "short_name" in js
 
     bot_py = (ROOT / "review_processor" / "max_expense_bot.py").read_text(encoding="utf-8")
     assert 'from . import max_expense_bot as expense_bot_mod' in web
@@ -176,6 +203,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert '/api/bots/expense/analytics' in web
     assert "/api/bots/expense/entries/{entry_id}" in web
     assert "/api/bots/expense/categories/reorder" in web
+    assert "ExpenseBotCategoryUpdateRequest" in web
+    assert "short_name" in web
     assert "_require_tenant_owner(request)" in web
     assert "max-expense-webhook-" in web
     assert "reregister_all_webhooks" in web
@@ -184,6 +213,9 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "allowed_max_user_ids_json" in bot_py
     assert "Ваш ID в MAX:" in bot_py
     assert "def reorder_categories(" in bot_py
+    assert "def update_category(" in bot_py
+    assert "def category_button_label(" in bot_py
+    assert "short_name" in bot_py
     assert "def delete_entry(" in bot_py
     assert "def update_entry_category(" in bot_py
     assert "def summarize_entries(" in bot_py

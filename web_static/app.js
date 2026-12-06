@@ -46772,7 +46772,7 @@ function _renderExpenseBotCategories() {
   if (!tbody) return;
   const items = Array.isArray(_expenseBotCategories) ? _expenseBotCategories : [];
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="3" class="muted">Категорий пока нет — добавьте первую</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4" class="muted">Категорий пока нет — добавьте первую</td></tr>';
     if (toggleWrap) toggleWrap.classList.add("hidden");
     _expenseBotSetInfo("expenseBotCategoriesInfo", "");
     return;
@@ -46783,22 +46783,42 @@ function _renderExpenseBotCategories() {
     const idx = items.findIndex((x) => Number(x.id) === Number(item.id));
     const isFirst = idx <= 0;
     const isLast = idx >= items.length - 1;
+    const catId = Number(item.id);
+    const shortName = String(item.short_name || "");
+    const fullName = String(item.name || "");
     return `
-      <tr data-category-id="${Number(item.id)}">
+      <tr data-category-id="${catId}">
         <td>
           <div class="bots-expense-order-btns">
             <button type="button" class="icon-btn secondary bots-expense-order-btn"
               title="Выше" aria-label="Выше" ${isFirst || _expenseBotCategoriesReorderBusy ? "disabled" : ""}
-              onclick="moveExpenseBotCategory(${Number(item.id)}, -1)">▲</button>
+              onclick="moveExpenseBotCategory(${catId}, -1)">▲</button>
             <button type="button" class="icon-btn secondary bots-expense-order-btn"
               title="Ниже" aria-label="Ниже" ${isLast || _expenseBotCategoriesReorderBusy ? "disabled" : ""}
-              onclick="moveExpenseBotCategory(${Number(item.id)}, 1)">▼</button>
+              onclick="moveExpenseBotCategory(${catId}, 1)">▼</button>
           </div>
         </td>
-        <td>${esc(item.name)}</td>
+        <td>
+          <input type="text" class="bots-expense-short-input" maxlength="64"
+            value="${esc(shortName)}"
+            placeholder="как в Max"
+            title="Название на кнопке в боте Max"
+            aria-label="Название категории"
+            data-field="short_name"
+            onchange="updateExpenseBotCategoryField(${catId}, 'short_name', this.value)" />
+        </td>
+        <td>
+          <input type="text" class="bots-expense-name-input" maxlength="120"
+            value="${esc(fullName)}"
+            placeholder="в отчёт"
+            title="Категория в отчёте"
+            aria-label="Категория"
+            data-field="name"
+            onchange="updateExpenseBotCategoryField(${catId}, 'name', this.value)" />
+        </td>
         <td>
           <button type="button" class="icon-btn danger" title="Удалить"
-            onclick="deleteExpenseBotCategory(${Number(item.id)})">🗑</button>
+            onclick="deleteExpenseBotCategory(${catId})">🗑</button>
         </td>
       </tr>
     `;
@@ -46838,13 +46858,53 @@ async function loadExpenseBotCategories() {
     _renderExpenseBotCategories();
   } catch (err) {
     _expenseBotCategories = [];
-    tbody.innerHTML = `<tr><td colspan="3" class="muted">${esc(err.message || err)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(err.message || err)}</td></tr>`;
     const toggleWrap = document.getElementById("expenseBotCategoriesToggleWrap");
     if (toggleWrap) toggleWrap.classList.add("hidden");
     _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
   }
 }
 window.loadExpenseBotCategories = loadExpenseBotCategories;
+
+async function updateExpenseBotCategoryField(categoryId, field, value) {
+  if (!categoryId || (field !== "short_name" && field !== "name")) return;
+  const body = {};
+  body[field] = String(value || "").trim();
+  if (field === "name" && !body.name) {
+    _expenseBotSetInfo("expenseBotCategoriesInfo", "Укажите категорию", "err");
+    await loadExpenseBotCategories();
+    return;
+  }
+  try {
+    const res = await fetch(`/api/bots/expense/categories/${encodeURIComponent(categoryId)}`, {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось сохранить");
+    const item = data.item;
+    if (item && Array.isArray(_expenseBotCategories)) {
+      const idx = _expenseBotCategories.findIndex((x) => Number(x.id) === Number(categoryId));
+      if (idx >= 0) {
+        _expenseBotCategories[idx] = {
+          ..._expenseBotCategories[idx],
+          name: String(item.name || ""),
+          short_name: String(item.short_name || ""),
+        };
+      }
+    }
+    _expenseBotSetInfo(
+      "expenseBotCategoriesInfo",
+      field === "short_name" ? "Название категории сохранено" : "Категория сохранена",
+      "ok"
+    );
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
+    await loadExpenseBotCategories();
+  }
+}
+window.updateExpenseBotCategoryField = updateExpenseBotCategoryField;
 
 async function moveExpenseBotCategory(categoryId, direction) {
   if (_expenseBotCategoriesReorderBusy) return;
@@ -46887,20 +46947,24 @@ async function moveExpenseBotCategory(categoryId, direction) {
 window.moveExpenseBotCategory = moveExpenseBotCategory;
 
 async function addExpenseBotCategory() {
+  const shortInp = document.getElementById("expenseBotCategoryShortName");
   const inp = document.getElementById("expenseBotCategoryName");
+  const shortName = shortInp ? String(shortInp.value || "").trim() : "";
   const name = inp ? String(inp.value || "").trim() : "";
   if (!name) {
-    _expenseBotSetInfo("expenseBotCategoriesInfo", "Введите название категории", "err");
+    _expenseBotSetInfo("expenseBotCategoriesInfo", "Введите категорию (для отчёта)", "err");
+    if (inp) inp.focus();
     return;
   }
   try {
     const res = await fetch("/api/bots/expense/categories", {
       method: "POST",
       headers: jsonHeaders(),
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, short_name: shortName }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || "Не удалось добавить");
+    if (shortInp) shortInp.value = "";
     if (inp) inp.value = "";
     // New category is appended at the end — expand so the user sees it.
     _expenseBotCategoriesExpanded = true;
