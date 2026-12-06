@@ -46882,7 +46882,13 @@ async function updateExpenseBotCategoryField(categoryId, field, value) {
       body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || "Не удалось сохранить");
+    if (!res.ok) {
+      const detail = data.detail;
+      const msg = typeof detail === "string"
+        ? detail
+        : (Array.isArray(detail) && detail[0]?.msg) ? String(detail[0].msg) : "Не удалось сохранить";
+      throw new Error(msg);
+    }
     const item = data.item;
     if (item && Array.isArray(_expenseBotCategories)) {
       const idx = _expenseBotCategories.findIndex((x) => Number(x.id) === Number(categoryId));

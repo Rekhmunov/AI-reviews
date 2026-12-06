@@ -533,14 +533,15 @@ def update_category(
     ensure_expense_bot_tables(repo)
     sets: list[str] = []
     params: list[Any] = []
+    clean_name: str | None = None
     if name is not None:
-        clean = re.sub(r"\s+", " ", str(name or "").strip())
-        if not clean:
+        clean_name = re.sub(r"\s+", " ", str(name or "").strip())
+        if not clean_name:
             raise ValueError("Укажите категорию")
-        if len(clean) > 120:
+        if len(clean_name) > 120:
             raise ValueError("Категория слишком длинная (макс. 120 символов)")
         sets.append("name = ?")
-        params.append(clean)
+        params.append(clean_name)
     if short_name is not None:
         short = re.sub(r"\s+", " ", str(short_name or "").strip())
         if len(short) > MAX_BUTTON_TEXT_LEN:
@@ -549,8 +550,20 @@ def update_category(
         params.append(short)
     if not sets:
         raise ValueError("Нечего обновлять")
-    params.extend([int(category_id), int(owner_user_id)])
+    owner_id = int(owner_user_id)
+    cat_id = int(category_id)
+    params.extend([cat_id, owner_id])
     with repo._connect() as conn:
+        if clean_name is not None:
+            dup = conn.execute(
+                repo._sql(
+                    "SELECT id FROM expense_bot_categories "
+                    "WHERE owner_user_id = ? AND lower(name) = lower(?) AND id <> ?"
+                ),
+                (owner_id, clean_name, cat_id),
+            ).fetchone()
+            if dup:
+                raise ValueError("Такая категория уже есть")
         row = conn.execute(
             repo._sql(
                 f"""
