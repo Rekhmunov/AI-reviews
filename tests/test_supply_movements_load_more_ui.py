@@ -25,7 +25,7 @@ def test_load_more_ui_wiring() -> None:
     assert "st.hasMore = !!data.has_more" in APP_JS
     assert "sb-movements-load-more" in APP_JS
     assert "onclick=\"loadMoreSupplyStockMovements()\"" in APP_JS
-    assert "app.js?v=737" in APP_HTML
+    assert "app.js?v=738" in APP_HTML
     assert "style.css?v=455" in APP_HTML
     assert "подгрузить ещё по 16 дней" in APP_HTML
 

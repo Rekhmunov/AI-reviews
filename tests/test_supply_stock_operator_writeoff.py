@@ -63,7 +63,7 @@ def test_operator_writeoff_kind_in_backend() -> None:
 
 
 def test_app_js_cache_bump() -> None:
-    assert "app.js?v=737" in APP_HTML
+    assert "app.js?v=738" in APP_HTML
     assert "style.css?v=455" in APP_HTML
 
 
