@@ -46999,17 +46999,61 @@ async function deleteExpenseBotCategory(categoryId) {
 }
 window.deleteExpenseBotCategory = deleteExpenseBotCategory;
 
-async function loadExpenseBotEntries() {
+const EXPENSE_BOT_ENTRIES_PAGE_SIZES = [10, 50, 100];
+const _expenseBotEntriesState = {
+  page: 1,
+  page_size: 10,
+  pages: 1,
+  total: 0,
+};
+
+function _expenseBotSyncEntriesPager() {
+  const totalEl = document.getElementById("expenseBotEntriesTotal");
+  const pageInfo = document.getElementById("expenseBotEntriesPageInfo");
+  const prevBtn = document.getElementById("expenseBotEntriesPrevBtn");
+  const nextBtn = document.getElementById("expenseBotEntriesNextBtn");
+  const sizeSel = document.getElementById("expenseBotEntriesPageSizeSelect");
+  const total = Number(_expenseBotEntriesState.total || 0);
+  const page = Number(_expenseBotEntriesState.page || 1);
+  const pages = Math.max(1, Number(_expenseBotEntriesState.pages || 1));
+  if (totalEl) {
+    totalEl.textContent = total ? `Всего: ${total}` : "";
+  }
+  if (pageInfo) pageInfo.textContent = `${page} / ${pages}`;
+  if (prevBtn) prevBtn.disabled = page <= 1 || total === 0;
+  if (nextBtn) nextBtn.disabled = page >= pages || total === 0;
+  if (sizeSel) {
+    const size = String(_expenseBotEntriesState.page_size || 10);
+    if (sizeSel.value !== size) sizeSel.value = size;
+  }
+}
+
+async function loadExpenseBotEntries(opts) {
   const tbody = document.getElementById("expenseBotEntriesTbody");
   if (!tbody) return;
+  const resetPage = !!(opts && opts.resetPage);
+  if (resetPage) _expenseBotEntriesState.page = 1;
+  const pageSize = EXPENSE_BOT_ENTRIES_PAGE_SIZES.includes(Number(_expenseBotEntriesState.page_size))
+    ? Number(_expenseBotEntriesState.page_size)
+    : 10;
+  _expenseBotEntriesState.page_size = pageSize;
   try {
-    const res = await fetch("/api/bots/expense/entries?limit=50");
+    const q = new URLSearchParams({
+      page: String(Math.max(1, Number(_expenseBotEntriesState.page) || 1)),
+      page_size: String(pageSize),
+    });
+    const res = await fetch(`/api/bots/expense/entries?${q.toString()}`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || "Ошибка загрузки записей");
-    const items = data.items || [];
-    if (!items.length) {
+    const items = Array.isArray(data.items) ? data.items : [];
+    _expenseBotEntriesState.total = Number(data.total || 0);
+    _expenseBotEntriesState.page = Number(data.page || 1);
+    _expenseBotEntriesState.page_size = Number(data.page_size || pageSize);
+    _expenseBotEntriesState.pages = Number(data.pages || 1);
+    if (!_expenseBotEntriesState.total) {
       tbody.innerHTML = '<tr><td colspan="5" class="muted">Пока нет записей</td></tr>';
       _expenseBotSetInfo("expenseBotEntriesInfo", "");
+      _expenseBotSyncEntriesPager();
       return;
     }
     tbody.innerHTML = items.map((item) => `
@@ -47024,13 +47068,31 @@ async function loadExpenseBotEntries() {
         </td>
       </tr>
     `).join("");
-    _expenseBotSetInfo("expenseBotEntriesInfo", `Показано: ${items.length}`);
+    _expenseBotSetInfo(
+      "expenseBotEntriesInfo",
+      `На странице: ${items.length}`,
+    );
+    _expenseBotSyncEntriesPager();
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="5" class="muted">${esc(err.message || err)}</td></tr>`;
     _expenseBotSetInfo("expenseBotEntriesInfo", err.message || String(err), "err");
+    _expenseBotSyncEntriesPager();
   }
 }
 window.loadExpenseBotEntries = loadExpenseBotEntries;
+
+function changeExpenseBotEntriesPage(delta) {
+  _changePage(_expenseBotEntriesState, () => loadExpenseBotEntries(), Number(delta) || 0);
+}
+window.changeExpenseBotEntriesPage = changeExpenseBotEntriesPage;
+
+function changeExpenseBotEntriesPageSize(value) {
+  const size = Number(value) || 10;
+  _expenseBotEntriesState.page_size = EXPENSE_BOT_ENTRIES_PAGE_SIZES.includes(size) ? size : 10;
+  _expenseBotEntriesState.page = 1;
+  loadExpenseBotEntries();
+}
+window.changeExpenseBotEntriesPageSize = changeExpenseBotEntriesPageSize;
 
 async function deleteExpenseBotEntry(entryId) {
   if (!entryId) return;

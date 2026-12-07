@@ -770,6 +770,44 @@ def create_entry(
     return dict(row)
 
 
+def _entries_date_clauses(
+    *,
+    owner_user_id: int,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> tuple[str, list[Any]]:
+    clauses = ["owner_user_id = ?"]
+    params: list[Any] = [int(owner_user_id)]
+    if date_from:
+        clauses.append("created_at >= ?::timestamptz")
+        params.append(f"{date_from}T00:00:00+03:00")
+    if date_to:
+        clauses.append("created_at < ?::timestamptz")
+        params.append(f"{date_to}T23:59:59.999999+03:00")
+    return " AND ".join(clauses), params
+
+
+def count_entries(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> int:
+    ensure_expense_bot_tables(repo)
+    where, params = _entries_date_clauses(
+        owner_user_id=owner_user_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    with repo._connect() as conn:
+        row = conn.execute(
+            repo._sql(f"SELECT COUNT(*) AS c FROM expense_bot_entries WHERE {where}"),
+            tuple(params),
+        ).fetchone()
+    return int((row or {}).get("c") or 0)
+
+
 def list_entries(
     repo: ReviewRepository,
     *,
@@ -777,22 +815,16 @@ def list_entries(
     date_from: str | None = None,
     date_to: str | None = None,
     limit: int = 200,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     ensure_expense_bot_tables(repo)
-    clauses = ["owner_user_id = ?"]
-    params: list[Any] = [int(owner_user_id)]
-    if date_from:
-        clauses.append("created_at >= ?::timestamptz")
-        params.append(f"{date_from}T00:00:00+03:00")
-    if date_to:
-        clauses.append("created_at < (?::date + INTERVAL '1 day')")
-        # Use Moscow calendar day end via date + 1 day at +03 conceptually;
-        # simpler: upper bound exclusive next day UTC+3 midnight.
-        params.append(date_to)
-        # Rewrite last clause with explicit timestamptz bound.
-        clauses[-1] = "created_at < ?::timestamptz"
-        params[-1] = f"{date_to}T23:59:59.999999+03:00"
-    where = " AND ".join(clauses)
+    where, params = _entries_date_clauses(
+        owner_user_id=owner_user_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    safe_limit = max(1, int(limit))
+    safe_offset = max(0, int(offset or 0))
     with repo._connect() as conn:
         rows = conn.execute(
             repo._sql(
@@ -802,10 +834,10 @@ def list_entries(
                 FROM expense_bot_entries
                 WHERE {where}
                 ORDER BY created_at DESC, id DESC
-                LIMIT ?
+                LIMIT ? OFFSET ?
                 """
             ),
-            (*params, int(limit)),
+            (*params, safe_limit, safe_offset),
         ).fetchall()
     return [dict(r) for r in rows]
 

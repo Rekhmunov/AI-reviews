@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=457" />
+  <link rel="stylesheet" href="/static/style.css?v=458" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -7605,6 +7605,23 @@
                 </tbody>
               </table>
             </div>
+            <div class="supplies-footer bots-expense-entries-footer">
+              <span id="expenseBotEntriesTotal" class="small supplies-total"></span>
+              <div class="supplies-pagination">
+                <button type="button" class="secondary" id="expenseBotEntriesPrevBtn"
+                  onclick="changeExpenseBotEntriesPage(-1)" disabled>← Назад</button>
+                <span id="expenseBotEntriesPageInfo" class="small">1 / 1</span>
+                <button type="button" class="secondary" id="expenseBotEntriesNextBtn"
+                  onclick="changeExpenseBotEntriesPage(1)" disabled>Вперёд →</button>
+                <select id="expenseBotEntriesPageSizeSelect" class="wb-fbs-page-size"
+                  onchange="changeExpenseBotEntriesPageSize(this.value)"
+                  aria-label="Записей на страницу">
+                  <option value="10" selected>10 / стр.</option>
+                  <option value="50">50 / стр.</option>
+                  <option value="100">100 / стр.</option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -9246,7 +9263,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=741"></script>
+  <script src="/static/app.js?v=742"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
