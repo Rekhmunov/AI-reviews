@@ -171,8 +171,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Порядок" in html
     assert "Название категории" in html
     assert 'id="expenseBotCategoryShortName"' in html
-    assert "app.js?v=740" in html
-    assert "style.css?v=456" in html
+    assert "app.js?v=741" in html
+    assert "style.css?v=457" in html
     assert '["Дата", "Категория затрат", "Сумма затрат", "Комментарий"]' in web
 
     assert '"bots-expense"' in js
@@ -181,6 +181,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "loadExpenseBotSection" in js
     assert "openExpenseBotAnalysisModal" in js
     assert "loadExpenseBotAnalysis" in js
+    assert "toggleExpenseBotAnalysisCategory" in js
+    assert "bots-expense-an-caret" in js
     assert "downloadExpenseBotExcel" in js
     assert "copyExpenseBotEntries" in js
     assert 'id="expenseBotCopyBtn"' in html
@@ -193,6 +195,10 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "EXPENSE_BOT_CATEGORIES_VISIBLE" in js
     assert "EXPENSE_BOT_CATEGORIES_VISIBLE = 1" in js
     assert "short_name" in js
+
+    css = (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
+    assert ".bots-expense-an-caret" in css
+    assert ".bots-expense-an-entry" in css
 
     bot_py = (ROOT / "review_processor" / "max_expense_bot.py").read_text(encoding="utf-8")
     assert 'from . import max_expense_bot as expense_bot_mod' in web
@@ -216,6 +222,7 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "def update_category(" in bot_py
     assert "def category_button_label(" in bot_py
     assert "short_name" in bot_py
+    assert '"items"' in bot_py or "items_by_cat" in bot_py
     assert "def delete_entry(" in bot_py
     assert "def update_entry_category(" in bot_py
     assert "def summarize_entries(" in bot_py

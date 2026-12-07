@@ -842,7 +842,10 @@ def summarize_entries(
     date_from: str | None = None,
     date_to: str | None = None,
 ) -> dict[str, Any]:
-    """Aggregate expenses by category for the analysis dashboard."""
+    """Aggregate expenses by category for the analysis dashboard.
+
+    Each category includes ``items`` (amount + comment) for the accordion in UI.
+    """
     ensure_expense_bot_tables(repo)
     clauses = ["owner_user_id = ?"]
     params: list[Any] = [int(owner_user_id)]
@@ -869,6 +872,32 @@ def summarize_entries(
             ),
             tuple(params),
         ).fetchall()
+        detail_rows = conn.execute(
+            repo._sql(
+                f"""
+                SELECT
+                    COALESCE(NULLIF(TRIM(category_name), ''), 'Без категории') AS category_name,
+                    amount,
+                    comment_text
+                FROM expense_bot_entries
+                WHERE {where}
+                ORDER BY created_at DESC, id DESC
+                LIMIT 10000
+                """
+            ),
+            tuple(params),
+        ).fetchall()
+    items_by_cat: dict[str, list[dict[str, Any]]] = {}
+    for row in detail_rows:
+        item = dict(row)
+        key = str(item.get("category_name") or "Без категории")
+        amount = Decimal(str(item.get("amount") or 0))
+        items_by_cat.setdefault(key, []).append(
+            {
+                "amount": float(amount),
+                "comment": str(item.get("comment_text") or "").strip(),
+            }
+        )
     categories: list[dict[str, Any]] = []
     total_amount = Decimal("0")
     total_count = 0
@@ -878,11 +907,13 @@ def summarize_entries(
         count = int(item.get("entries_count") or 0)
         total_amount += amount
         total_count += count
+        cat_name = str(item.get("category_name") or "Без категории")
         categories.append(
             {
-                "category_name": str(item.get("category_name") or "Без категории"),
+                "category_name": cat_name,
                 "amount": amount,
                 "count": count,
+                "items": items_by_cat.get(cat_name, []),
             }
         )
     for cat in categories:

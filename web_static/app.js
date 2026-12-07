@@ -47088,6 +47088,7 @@ function _expenseBotRenderAnalysis(data) {
     value: Number(cat.amount || 0),
     color: EXPENSE_BOT_AN_COLORS[idx % EXPENSE_BOT_AN_COLORS.length],
     label: String(cat.category_name || "Без категории"),
+    items: Array.isArray(cat.items) ? cat.items : [],
   }));
   if (typeof _anDonut === "function") {
     _anDonut("expenseBotAnCategoryChart", segments);
@@ -47097,17 +47098,50 @@ function _expenseBotRenderAnalysis(data) {
     if (!cats.length) {
       legend.innerHTML = '<div class="muted">Нет данных за выбранный период</div>';
     } else {
-      legend.innerHTML = segments.filter((s) => s.value > 0).map((s) => {
+      legend.innerHTML = segments.filter((s) => s.value > 0).map((s, idx) => {
         const pct = totalAmount ? Math.round((s.value / totalAmount) * 100) : 0;
-        return `<div class="an-legend-item">
-          <span class="an-legend-dot" style="background:${s.color}"></span>
-          <span class="an-legend-text">${esc(s.label)}</span>
-          <span class="an-legend-val">${esc(_expenseBotFmtAmount(s.value))} ₽ <span class="an-legend-pct">${pct}%</span></span>
+        const entriesHtml = (s.items || []).map((entry) => {
+          const amount = _expenseBotFmtAmount(Number(entry.amount || 0));
+          const comment = String(entry.comment || "").trim() || "—";
+          return `<div class="bots-expense-an-entry">
+            <span class="bots-expense-an-entry-amount">${esc(amount)} ₽</span>
+            <span class="bots-expense-an-entry-comment">${esc(comment)}</span>
+          </div>`;
+        }).join("") || '<div class="bots-expense-an-entry muted">Нет строк</div>';
+        return `<div class="bots-expense-an-cat" data-cat-idx="${idx}">
+          <button type="button" class="bots-expense-an-cat-head"
+            aria-expanded="false"
+            aria-controls="expenseBotAnCatBody${idx}"
+            onclick="toggleExpenseBotAnalysisCategory(this)">
+            <span class="bots-expense-an-caret" aria-hidden="true"></span>
+            <span class="an-legend-dot" style="background:${s.color}"></span>
+            <span class="an-legend-text">${esc(s.label)}</span>
+            <span class="an-legend-val">${esc(_expenseBotFmtAmount(s.value))} ₽ <span class="an-legend-pct">${pct}%</span></span>
+          </button>
+          <div id="expenseBotAnCatBody${idx}" class="bots-expense-an-cat-body hidden" hidden>
+            ${entriesHtml}
+          </div>
         </div>`;
       }).join("");
     }
   }
 }
+
+function toggleExpenseBotAnalysisCategory(btn) {
+  if (!btn) return;
+  const cat = btn.closest(".bots-expense-an-cat");
+  if (!cat) return;
+  const body = cat.querySelector(".bots-expense-an-cat-body");
+  if (!body) return;
+  const open = btn.getAttribute("aria-expanded") === "true";
+  const next = !open;
+  btn.setAttribute("aria-expanded", next ? "true" : "false");
+  cat.classList.toggle("is-open", next);
+  body.classList.toggle("hidden", !next);
+  if (next) body.removeAttribute("hidden");
+  else body.setAttribute("hidden", "");
+}
+window.toggleExpenseBotAnalysisCategory = toggleExpenseBotAnalysisCategory;
 
 async function loadExpenseBotAnalysis() {
   _expenseBotUpdateExportBtnsVisibility();
