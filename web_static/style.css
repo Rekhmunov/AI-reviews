@@ -23076,6 +23076,16 @@ body.ttn-col-resizing {
   color: #b91c1c;
 }
 
+.bots-expense-entries-footer {
+  margin-top: 0;
+  border-radius: 0 0 8px 8px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bots-expense-panel .table-wrap {
+  border-bottom: none;
+}
+
 @media (max-width: 720px) {
   .bots-expense-header-actions {
     width: 100%;
@@ -23100,5 +23110,23 @@ body.ttn-col-resizing {
   }
   .bots-expense-analysis-filters input[type="date"] {
     width: 100%;
+  }
+  .bots-expense-entries-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .bots-expense-entries-footer .supplies-pagination {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .bots-expense-entries-footer .supplies-pagination button,
+  .bots-expense-entries-footer .wb-fbs-page-size {
+    min-height: 44px;
+    flex: 1 1 calc(50% - 8px);
+  }
+  .bots-expense-entries-footer .wb-fbs-page-size {
+    margin-left: 0;
   }
 }

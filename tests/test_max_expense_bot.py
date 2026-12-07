@@ -171,9 +171,14 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Порядок" in html
     assert "Название категории" in html
     assert 'id="expenseBotCategoryShortName"' in html
-    assert "app.js?v=741" in html
-    assert "style.css?v=457" in html
+    assert "app.js?v=742" in html
+    assert "style.css?v=458" in html
     assert '["Дата", "Категория затрат", "Сумма затрат", "Комментарий"]' in web
+    assert 'id="expenseBotEntriesPageSizeSelect"' in html
+    assert 'id="expenseBotEntriesPrevBtn"' in html
+    assert ">10 / стр.</option>" in html
+    assert ">50 / стр.</option>" in html
+    assert ">100 / стр.</option>" in html
 
     assert '"bots-expense"' in js
     assert 'if (section === "bots-expense") return isTenantOwner();' in js
@@ -183,6 +188,9 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "loadExpenseBotAnalysis" in js
     assert "toggleExpenseBotAnalysisCategory" in js
     assert "bots-expense-an-caret" in js
+    assert "changeExpenseBotEntriesPage" in js
+    assert "changeExpenseBotEntriesPageSize" in js
+    assert "EXPENSE_BOT_ENTRIES_PAGE_SIZES" in js
     assert "downloadExpenseBotExcel" in js
     assert "copyExpenseBotEntries" in js
     assert 'id="expenseBotCopyBtn"' in html
@@ -199,6 +207,7 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     css = (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
     assert ".bots-expense-an-caret" in css
     assert ".bots-expense-an-entry" in css
+    assert ".bots-expense-entries-footer" in css
 
     bot_py = (ROOT / "review_processor" / "max_expense_bot.py").read_text(encoding="utf-8")
     assert 'from . import max_expense_bot as expense_bot_mod' in web
@@ -208,6 +217,7 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert 'def entries_copy_tsv(' in bot_py
     assert '/api/bots/expense/analytics' in web
     assert "/api/bots/expense/entries/{entry_id}" in web
+    assert "page_size" in web
     assert "/api/bots/expense/categories/reorder" in web
     assert "ExpenseBotCategoryUpdateRequest" in web
     assert "short_name" in web
@@ -223,6 +233,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "def category_button_label(" in bot_py
     assert "short_name" in bot_py
     assert '"items"' in bot_py or "items_by_cat" in bot_py
+    assert "def count_entries(" in bot_py
+    assert "OFFSET ?" in bot_py
     assert "def delete_entry(" in bot_py
     assert "def update_entry_category(" in bot_py
     assert "def summarize_entries(" in bot_py

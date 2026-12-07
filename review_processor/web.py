@@ -8937,7 +8937,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         request: Request,
         date_from: str | None = None,
         date_to: str | None = None,
-        limit: int = 100,
+        page: int = 1,
+        page_size: int = 10,
+        limit: int | None = None,
     ) -> dict[str, object]:
         owner = _require_tenant_owner(request)
         owner_id = _tenant_owner_id(owner)
@@ -8951,17 +8953,41 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                     raise HTTPException(status_code=400, detail="Неверный формат даты. Ожидается YYYY-MM-DD") from exc
         if normalized_date_from and normalized_date_to and normalized_date_from > normalized_date_to:
             raise HTTPException(status_code=400, detail="Дата начала не может быть позже даты окончания")
-        safe_limit = max(1, min(int(limit or 100), 500))
+        allowed_sizes = {10, 50, 100}
+        # Legacy ``limit`` still accepted; prefer page/page_size for the table UI.
+        if limit is not None and page == 1 and page_size == 10:
+            safe_page_size = max(1, min(int(limit or 10), 500))
+            safe_page = 1
+        else:
+            safe_page_size = int(page_size or 10)
+            if safe_page_size not in allowed_sizes:
+                safe_page_size = 10
+            safe_page = max(1, int(page or 1))
+        total = expense_bot_mod.count_entries(
+            repository,
+            owner_user_id=owner_id,
+            date_from=normalized_date_from,
+            date_to=normalized_date_to,
+        )
+        pages = max(1, (total + safe_page_size - 1) // safe_page_size) if total else 1
+        if safe_page > pages:
+            safe_page = pages
+        offset = (safe_page - 1) * safe_page_size
         rows = expense_bot_mod.list_entries(
             repository,
             owner_user_id=owner_id,
             date_from=normalized_date_from,
             date_to=normalized_date_to,
-            limit=safe_limit,
+            limit=safe_page_size,
+            offset=offset,
         )
         return {
             "ok": True,
             "items": [_serialize_expense_entry(r) for r in rows],
+            "total": total,
+            "page": safe_page,
+            "page_size": safe_page_size,
+            "pages": pages,
             "date_from": normalized_date_from,
             "date_to": normalized_date_to,
         }
