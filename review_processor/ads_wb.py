@@ -747,8 +747,10 @@ def list_campaigns_with_stats(
             COALESCE(st.views, 0) AS views,
             COALESCE(st.clicks, 0) AS clicks
         FROM ads_campaigns c
-        LEFT JOIN ads_sources s
-          ON s.id = c.source_id AND s.user_id = c.user_id
+        INNER JOIN ads_sources s
+          ON s.id = c.source_id
+         AND s.user_id = c.user_id
+         AND s.deleted_at IS NULL
         LEFT JOIN (
             SELECT
                 source_id,
