@@ -899,6 +899,16 @@ def list_campaigns_with_stats(
     with repo._connect() as conn:
         rows = conn.execute(repo._sql(sql), tuple(bind)).fetchall()
 
+    # Autopilot flags live in ads_autopilot_rules (P3); keep list resilient if
+    # the module/table is unavailable.
+    rules_map: dict[tuple[int, int], dict[str, Any]] = {}
+    try:
+        from . import ads_autopilot as ads_autopilot_mod
+
+        rules_map = ads_autopilot_mod.list_rules_map(repo, user_id=user_id)
+    except Exception:  # noqa: BLE001
+        rules_map = {}
+
     items: list[dict[str, Any]] = []
     total_spend = 0.0
     total_revenue = 0.0
@@ -916,6 +926,9 @@ def list_campaigns_with_stats(
             st_i = int(st) if st is not None else None
         except (TypeError, ValueError):
             st_i = None
+        sid = int(d.get("source_id") or 0)
+        aid = int(d.get("advert_id") or 0)
+        rule = rules_map.get((sid, aid)) or {}
         items.append(
             {
                 "id": d.get("id"),
@@ -933,7 +946,9 @@ def list_campaigns_with_stats(
                 "views": _int(d.get("views")),
                 "clicks": _int(d.get("clicks")),
                 "drr_pct": calc_drr_pct(spend, revenue),
-                "autopilot_enabled": False,  # P1: never on
+                "autopilot_enabled": bool(rule.get("enabled")),
+                "autopilot_dry_run": bool(rule.get("dry_run", True)) if rule else True,
+                "autopilot_target_drr_pct": rule.get("target_drr_pct") if rule else None,
                 "last_synced_at": d.get("last_synced_at"),
             }
         )
@@ -952,6 +967,7 @@ def list_campaigns_with_stats(
         "date_to": date_to.isoformat(),
         "sync_supported": True,
         "write_enabled": False,
+        "live_writes_enabled": False,
     }
 
 

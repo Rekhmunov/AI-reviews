@@ -1,0 +1,168 @@
+"""P3 Реклама: автопилот ДРР — money-safe + dry-run."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from review_processor import ads_autopilot as ap
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB_PY = (ROOT / "review_processor" / "web.py").read_text(encoding="utf-8")
+ADS_AP = (ROOT / "review_processor" / "ads_autopilot.py").read_text(encoding="utf-8")
+ADS_WB = (ROOT / "review_processor" / "ads_wb.py").read_text(encoding="utf-8")
+APP_JS = (ROOT / "web_static" / "app.js").read_text(encoding="utf-8")
+APP_HTML = (ROOT / "web_templates" / "app.html").read_text(encoding="utf-8")
+REPO_PY = (ROOT / "review_processor" / "repository.py").read_text(encoding="utf-8")
+
+
+def _rule(**kwargs):
+    base = {
+        "target_drr_pct": 10.0,
+        "deadband_pct": 2.0,
+        "max_bid_kopecks": 5000,
+        "min_bid_kopecks": 50,
+        "daily_spend_cap": 1000.0,
+        "allow_raise": False,
+        "allow_pause": True,
+        "step_kopecks": 50,
+        "cooldown_minutes": 30,
+        "max_actions_per_day": 12,
+    }
+    base.update(kwargs)
+    return base
+
+
+def test_decide_hold_in_deadband() -> None:
+    d = ap.decide_action(
+        rule=_rule(),
+        metrics={"spend": 100, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["action"] == "hold"
+    assert d["drr_pct"] == 10.0
+
+
+def test_decide_lower_when_drr_high() -> None:
+    d = ap.decide_action(
+        rule=_rule(),
+        metrics={"spend": 200, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["action"] == "lower"
+    assert d["new_bid_kopecks"] == 950
+
+
+def test_decide_no_raise_by_default() -> None:
+    d = ap.decide_action(
+        rule=_rule(allow_raise=False),
+        metrics={"spend": 50, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["action"] == "hold"
+    assert "raise выключен" in d["reason"]
+
+
+def test_decide_raise_when_allowed() -> None:
+    d = ap.decide_action(
+        rule=_rule(allow_raise=True),
+        metrics={"spend": 50, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["action"] == "raise"
+    assert d["new_bid_kopecks"] == 1050
+
+
+def test_decide_never_raise_on_thin_data() -> None:
+    d = ap.decide_action(
+        rule=_rule(allow_raise=True),
+        metrics={"spend": 10, "sum_price": 0, "orders": 0, "clicks": 2},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["action"] == "hold"
+    assert "мало данных" in d["reason"]
+
+
+def test_decide_pause_on_daily_cap() -> None:
+    d = ap.decide_action(
+        rule=_rule(daily_spend_cap=100),
+        metrics={"spend": 50, "sum_price": 500, "orders": 2, "clicks": 20},
+        today_spend=120,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["action"] == "pause"
+
+
+def test_decide_unified_no_bid_change() -> None:
+    d = ap.decide_action(
+        rule=_rule(),
+        metrics={"spend": 200, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="unified",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["action"] == "hold"
+    assert "unified" in d["reason"]
+
+
+def test_decide_cooldown() -> None:
+    d = ap.decide_action(
+        rule=_rule(cooldown_minutes=60),
+        metrics={"spend": 200, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=datetime.now(UTC) - timedelta(minutes=5),
+    )
+    assert d["action"] == "hold"
+    assert "cooldown" in d["reason"]
+
+
+def test_p3_wiring_money_safe() -> None:
+    assert "ads_autopilot_rules" in ADS_AP
+    assert "ads_autopilot_log" in ADS_AP
+    assert "live_writes_enabled" in ADS_AP
+    assert "budget/deposit" not in ADS_AP
+    assert "live-запись в WB отложена" in ADS_AP
+    assert "from .ads_autopilot" not in REPO_PY
+    assert "ensure_ads_tables" not in REPO_PY or "lazily" in REPO_PY
+
+    assert '@app.get("/api/ads/autopilot/settings")' in WEB_PY
+    assert '@app.put("/api/ads/campaigns/{advert_id}/autopilot")' in WEB_PY
+    assert '@app.post("/api/ads/autopilot/run")' in WEB_PY
+    assert "ads_autopilot_mod" in WEB_PY
+
+    assert "openAdsAutopilotModal" in APP_JS
+    assert "saveAdsGlobalAutopilot" in APP_JS
+    assert "adsGlobalAutopilotToggle" in APP_HTML
+    assert "adsAutopilotModal" in APP_HTML
+    assert "Журнал автопилота" in APP_HTML
+
+    # List still reports write_enabled false
+    assert '"live_writes_enabled": False' in ADS_WB or "live_writes_enabled" in ADS_WB

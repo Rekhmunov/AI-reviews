@@ -47486,6 +47486,9 @@ function _adsRenderCampaigns(data) {
     const bidBits = [row.bid_type, row.payment_type].filter(Boolean).join(" · ") || "—";
     const title = `${row.name || "РК"} · ${row.advert_id || ""}`;
     const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
+    const apOn = !!row.autopilot_enabled;
+    const apDry = row.autopilot_dry_run !== false;
+    const apLabel = apOn ? (apDry ? "Вкл · dry-run" : "Вкл") : "Выкл";
     tr.style.cursor = "pointer";
     tr.title = `${title} — открыть карточку`;
     tr.innerHTML = `
@@ -47497,9 +47500,18 @@ function _adsRenderCampaigns(data) {
       <td>${esc(bidBits)}</td>
       <td>${esc(_adsFormatMoney(row.spend))}</td>
       <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
-      <td title="Автопилот появится позже, сейчас всегда выключен">Выкл</td>
+      <td>
+        <button type="button" class="secondary" style="padding:4px 8px;font-size:13px"
+          data-ads-ap="1"
+          title="Настройки автопилота">${esc(apLabel)}</button>
+      </td>
     `;
-    tr.addEventListener("click", () => {
+    tr.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("[data-ads-ap]")) {
+        ev.stopPropagation();
+        openAdsAutopilotModal(Number(row.source_id), Number(row.advert_id), row.name || "");
+        return;
+      }
       openAdsCampaignDetail(Number(row.source_id), Number(row.advert_id), row.name || "");
     });
     tbody.appendChild(tr);
@@ -47626,9 +47638,269 @@ window.syncAdsCampaigns = syncAdsCampaigns;
 async function loadAdsCampaignsSection() {
   _adsEnsureDefaultPeriod();
   await _adsFillSourceFilter();
+  await loadAdsGlobalAutopilot();
   await loadAdsCampaignsFromCache();
 }
 window.loadAdsCampaignsSection = loadAdsCampaignsSection;
+
+async function loadAdsGlobalAutopilot() {
+  const el = document.getElementById("adsGlobalAutopilotToggle");
+  if (!el) return;
+  try {
+    const res = await fetch("/api/ads/autopilot/settings", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) el.checked = !!data.global_autopilot_enabled;
+  } catch (_err) {
+    /* ignore */
+  }
+}
+window.loadAdsGlobalAutopilot = loadAdsGlobalAutopilot;
+
+async function saveAdsGlobalAutopilot() {
+  const el = document.getElementById("adsGlobalAutopilotToggle");
+  if (!el) return;
+  try {
+    const res = await fetch("/api/ads/autopilot/settings", {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify({ global_autopilot_enabled: !!el.checked }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      el.checked = !el.checked;
+      _adsSetInfo("adsCampaignsInfo", data.detail || "Не удалось сохранить kill-switch", "err");
+      return;
+    }
+    _adsSetInfo(
+      "adsCampaignsInfo",
+      el.checked
+        ? "Глобальное автоуправление включено (решения всё ещё dry-run по умолчанию)"
+        : "Глобальное автоуправление выключено",
+      "ok"
+    );
+  } catch (err) {
+    el.checked = !el.checked;
+    _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
+  }
+}
+window.saveAdsGlobalAutopilot = saveAdsGlobalAutopilot;
+
+const adsAutopilotState = { sourceId: null, advertId: null, name: "" };
+
+function _adsRubToKop(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n * 100);
+}
+function _adsKopToRub(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return "";
+  return (n / 100).toFixed(2);
+}
+
+async function openAdsAutopilotModal(sourceId, advertId, name) {
+  adsAutopilotState.sourceId = sourceId;
+  adsAutopilotState.advertId = advertId;
+  adsAutopilotState.name = name || "";
+  const title = document.getElementById("adsAutopilotTitle");
+  if (title) title.textContent = `Автопилот · ${name || advertId}`;
+  _adsSetInfo("adsAutopilotFormInfo", "Загрузка…", "");
+  document.getElementById("adsAutopilotModal")?.classList.remove("hidden");
+  try {
+    const q = new URLSearchParams({ source_id: String(sourceId) });
+    const res = await fetch(`/api/ads/campaigns/${advertId}/autopilot?${q}`, {
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsAutopilotFormInfo", data.detail || "Ошибка загрузки", "err");
+      return;
+    }
+    const rule = data.rule || {};
+    const set = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+    };
+    const setChk = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = !!val;
+    };
+    setChk("adsApEnabled", rule.enabled);
+    setChk("adsApDryRun", rule.dry_run !== false);
+    set("adsApTargetDrr", rule.target_drr_pct ?? 10);
+    set("adsApDeadband", rule.deadband_pct ?? 2);
+    set("adsApMaxBid", rule.max_bid_kopecks ? _adsKopToRub(rule.max_bid_kopecks) : "");
+    set("adsApMinBid", _adsKopToRub(rule.min_bid_kopecks || 50));
+    set("adsApDailyCap", rule.daily_spend_cap || "");
+    set("adsApStep", _adsKopToRub(rule.step_kopecks || 50));
+    setChk("adsApAllowRaise", rule.allow_raise);
+    setChk("adsApAllowPause", rule.allow_pause !== false);
+    setChk("adsApConfirm", !!rule.confirm_ack_at);
+    _adsSetInfo(
+      "adsAutopilotFormInfo",
+      "Live-запись ставок в WB отключена. Сохранение правил и dry-run безопасны.",
+      ""
+    );
+  } catch (err) {
+    _adsSetInfo("adsAutopilotFormInfo", err.message || String(err), "err");
+  }
+}
+window.openAdsAutopilotModal = openAdsAutopilotModal;
+
+function closeAdsAutopilotModal() {
+  document.getElementById("adsAutopilotModal")?.classList.add("hidden");
+}
+window.closeAdsAutopilotModal = closeAdsAutopilotModal;
+
+async function saveAdsAutopilotRule() {
+  const { sourceId, advertId } = adsAutopilotState;
+  if (!(sourceId > 0 && advertId > 0)) return;
+  const enabled = !!document.getElementById("adsApEnabled")?.checked;
+  const payload = {
+    enabled,
+    dry_run: !!document.getElementById("adsApDryRun")?.checked,
+    target_drr_pct: Number(document.getElementById("adsApTargetDrr")?.value || 0),
+    deadband_pct: Number(document.getElementById("adsApDeadband")?.value || 0),
+    max_bid_kopecks: _adsRubToKop(document.getElementById("adsApMaxBid")?.value),
+    min_bid_kopecks: _adsRubToKop(document.getElementById("adsApMinBid")?.value),
+    daily_spend_cap: Number(document.getElementById("adsApDailyCap")?.value || 0),
+    step_kopecks: _adsRubToKop(document.getElementById("adsApStep")?.value) || 50,
+    allow_raise: !!document.getElementById("adsApAllowRaise")?.checked,
+    allow_pause: !!document.getElementById("adsApAllowPause")?.checked,
+  };
+  if (enabled) payload.confirm_ack = !!document.getElementById("adsApConfirm")?.checked;
+  try {
+    const q = new URLSearchParams({ source_id: String(sourceId) });
+    const res = await fetch(`/api/ads/campaigns/${advertId}/autopilot?${q}`, {
+      method: "PUT",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsAutopilotFormInfo", data.detail || "Не сохранено", "err");
+      return;
+    }
+    _adsSetInfo("adsAutopilotFormInfo", "Правило сохранено", "ok");
+    await loadAdsCampaignsFromCache();
+  } catch (err) {
+    _adsSetInfo("adsAutopilotFormInfo", err.message || String(err), "err");
+  }
+}
+window.saveAdsAutopilotRule = saveAdsAutopilotRule;
+
+async function evaluateAdsAutopilotOnce() {
+  const { sourceId, advertId } = adsAutopilotState;
+  if (!(sourceId > 0 && advertId > 0)) return;
+  const { dateFrom, dateTo } = _adsReadPeriod();
+  try {
+    const res = await fetch(`/api/ads/campaigns/${advertId}/autopilot/evaluate`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify({
+        source_id: sourceId,
+        date_from: dateFrom || null,
+        date_to: dateTo || null,
+        force: true,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsAutopilotFormInfo", data.detail || "Ошибка evaluate", "err");
+      return;
+    }
+    if (data.skipped) {
+      _adsSetInfo("adsAutopilotFormInfo", data.reason || "Пропущено", "");
+      return;
+    }
+    const d = data.decision || {};
+    _adsSetInfo(
+      "adsAutopilotFormInfo",
+      `Решение: ${d.action || "—"} · ${d.reason || ""} · dry_run=${data.dry_run} · applied=${data.applied}`,
+      "ok"
+    );
+  } catch (err) {
+    _adsSetInfo("adsAutopilotFormInfo", err.message || String(err), "err");
+  }
+}
+window.evaluateAdsAutopilotOnce = evaluateAdsAutopilotOnce;
+
+async function runAdsAutopilotNow() {
+  _adsSetInfo("adsCampaignsInfo", "Прогон автопилота…", "");
+  try {
+    const res = await fetch("/api/ads/autopilot/run", {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: "{}",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsCampaignsInfo", data.detail || "Ошибка прогона", "err");
+      return;
+    }
+    if (data.skipped) {
+      _adsSetInfo("adsCampaignsInfo", data.reason || "Kill-switch выключен", "");
+      return;
+    }
+    _adsSetInfo(
+      "adsCampaignsInfo",
+      `Автопилот: обработано ${data.count || 0}. Live-запись выключена.`,
+      "ok"
+    );
+  } catch (err) {
+    _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
+  }
+}
+window.runAdsAutopilotNow = runAdsAutopilotNow;
+
+async function loadAdsAutopilotLog() {
+  const modal = document.getElementById("adsAutopilotLogModal");
+  const tbody = document.getElementById("adsAutopilotLogTbody");
+  modal?.classList.remove("hidden");
+  if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="small">Загрузка…</td></tr>`;
+  try {
+    const res = await fetch("/api/ads/autopilot/log?limit=80", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="small" style="color:#b91c1c">${esc(data.detail || "Ошибка")}</td></tr>`;
+      return;
+    }
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (!tbody) return;
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="small" style="color:#64748b">Пока нет решений</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map((row) => {
+      const bid =
+        row.old_bid_kopecks != null || row.new_bid_kopecks != null
+          ? `${row.old_bid_kopecks ?? "—"} → ${row.new_bid_kopecks ?? "—"}`
+          : "—";
+      const ts = row.created_at ? String(row.created_at).replace("T", " ").slice(0, 19) : "—";
+      return `<tr>
+        <td class="small">${esc(ts)}</td>
+        <td>${esc(row.advert_id)}</td>
+        <td>${esc(row.action)}</td>
+        <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
+        <td class="small">${esc(bid)}</td>
+        <td>${row.dry_run ? "да" : "нет"}</td>
+        <td class="small">${esc(row.reason || "")}</td>
+      </tr>`;
+    }).join("");
+  } catch (err) {
+    if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="small" style="color:#b91c1c">${esc(err.message || String(err))}</td></tr>`;
+  }
+}
+window.loadAdsAutopilotLog = loadAdsAutopilotLog;
+
+function closeAdsAutopilotLog() {
+  document.getElementById("adsAutopilotLogModal")?.classList.add("hidden");
+}
+window.closeAdsAutopilotLog = closeAdsAutopilotLog;
 
 async function exportAdsCampaigns() {
   const { dateFrom, dateTo, sourceId } = _adsReadPeriod();

@@ -7549,10 +7549,20 @@
           <h3 class="section-title">Реклама — Кампании</h3>
         </div>
         <p class="small" style="margin:0 0 16px;color:#64748b;max-width:640px">
-          Выгрузка кампаний WB и статистики за период (до 31 дня). Только чтение Promotion API —
-          ставки и бюджет через сервис не меняются. Автопилот на этом этапе выключен.
+          Выгрузка кампаний WB и статистики за период (до 31 дня). Автопилот — opt-in на каждую РК,
+          по умолчанию dry-run (только лог). Live-запись ставок в WB пока отключена.
         </p>
         <div class="panel">
+          <div class="row row-between" style="gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+            <label class="row" style="gap:8px;align-items:center;cursor:pointer">
+              <input type="checkbox" id="adsGlobalAutopilotToggle" onchange="saveAdsGlobalAutopilot()" />
+              <span>Автоуправление рекламой (глобально)</span>
+            </label>
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <button type="button" class="secondary" onclick="runAdsAutopilotNow()">Прогнать автопилот</button>
+              <button type="button" class="secondary" onclick="loadAdsAutopilotLog()">Журнал решений</button>
+            </div>
+          </div>
           <div class="row row-between" style="gap:12px;flex-wrap:wrap">
             <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
               <div>
@@ -7672,6 +7682,103 @@
               <div>
                 <h4 class="no-margin" style="margin-bottom:8px">Минус-фразы</h4>
                 <div id="adsDetailMinusList" class="small" style="color:#334155"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="adsAutopilotModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adsAutopilotTitle" onclick="if(event.target===this)closeAdsAutopilotModal()">
+          <div class="modal-card" style="max-width:560px;width:95%">
+            <div class="modal-card-header">
+              <h4 class="no-margin" id="adsAutopilotTitle">Автопилот РК</h4>
+              <button type="button" class="modal-close-btn" onclick="closeAdsAutopilotModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div style="padding:16px 20px;display:flex;flex-direction:column;gap:12px">
+              <p class="small" id="adsAutopilotHint" style="margin:0;color:#64748b">
+                Без caps автопилот не включится. Dry-run пишет только в журнал. Live-запись ставок в WB пока выключена.
+              </p>
+              <label class="row" style="gap:8px;align-items:center">
+                <input type="checkbox" id="adsApEnabled" />
+                <span>Включить на этой РК</span>
+              </label>
+              <label class="row" style="gap:8px;align-items:center">
+                <input type="checkbox" id="adsApDryRun" checked />
+                <span>Dry-run (только лог, без записи в WB)</span>
+              </label>
+              <div class="row" style="gap:12px;flex-wrap:wrap">
+                <div style="flex:1;min-width:140px">
+                  <label class="small" for="adsApTargetDrr">Цель ДРР %</label>
+                  <input id="adsApTargetDrr" type="number" min="0.1" step="0.1" value="10" style="width:100%" />
+                </div>
+                <div style="flex:1;min-width:140px">
+                  <label class="small" for="adsApDeadband">Deadband %</label>
+                  <input id="adsApDeadband" type="number" min="0" step="0.1" value="2" style="width:100%" />
+                </div>
+              </div>
+              <div class="row" style="gap:12px;flex-wrap:wrap">
+                <div style="flex:1;min-width:140px">
+                  <label class="small" for="adsApMaxBid">Max ставка, ₽</label>
+                  <input id="adsApMaxBid" type="number" min="0" step="0.01" value="" style="width:100%" placeholder="обязательно" />
+                </div>
+                <div style="flex:1;min-width:140px">
+                  <label class="small" for="adsApMinBid">Min ставка, ₽</label>
+                  <input id="adsApMinBid" type="number" min="0" step="0.01" value="0.5" style="width:100%" />
+                </div>
+              </div>
+              <div class="row" style="gap:12px;flex-wrap:wrap">
+                <div style="flex:1;min-width:140px">
+                  <label class="small" for="adsApDailyCap">Дневной лимит расхода, ₽</label>
+                  <input id="adsApDailyCap" type="number" min="0" step="1" value="" style="width:100%" placeholder="обязательно" />
+                </div>
+                <div style="flex:1;min-width:140px">
+                  <label class="small" for="adsApStep">Шаг ставки, ₽</label>
+                  <input id="adsApStep" type="number" min="0.1" step="0.1" value="0.5" style="width:100%" />
+                </div>
+              </div>
+              <label class="row" style="gap:8px;align-items:center">
+                <input type="checkbox" id="adsApAllowRaise" />
+                <span>Разрешить повышать ставку (по умолчанию нет)</span>
+              </label>
+              <label class="row" style="gap:8px;align-items:center">
+                <input type="checkbox" id="adsApAllowPause" checked />
+                <span>Паузить при лимите / аномалии</span>
+              </label>
+              <label class="row" style="gap:8px;align-items:flex-start">
+                <input type="checkbox" id="adsApConfirm" style="margin-top:4px" />
+                <span class="small">Понимаю риск: автопилот может снижать ставку / ставить на паузу при включённом live. Deposit через сервис запрещён.</span>
+              </label>
+              <div id="adsAutopilotFormInfo" class="small" style="color:#64748b"></div>
+              <div class="row" style="gap:8px;justify-content:flex-end;flex-wrap:wrap">
+                <button type="button" class="secondary" onclick="evaluateAdsAutopilotOnce()">Проверить решение</button>
+                <button type="button" class="secondary" onclick="closeAdsAutopilotModal()">Отмена</button>
+                <button type="button" onclick="saveAdsAutopilotRule()">Сохранить</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="adsAutopilotLogModal" class="modal-overlay hidden" role="dialog" aria-modal="true" onclick="if(event.target===this)closeAdsAutopilotLog()">
+          <div class="modal-card" style="max-width:800px;width:95%;max-height:90vh;display:flex;flex-direction:column">
+            <div class="modal-card-header">
+              <h4 class="no-margin">Журнал автопилота</h4>
+              <button type="button" class="modal-close-btn" onclick="closeAdsAutopilotLog()" aria-label="Закрыть">✕</button>
+            </div>
+            <div style="padding:16px 20px;overflow:auto">
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Время</th>
+                      <th>РК</th>
+                      <th>Действие</th>
+                      <th>ДРР</th>
+                      <th>Ставка</th>
+                      <th>Dry-run</th>
+                      <th>Причина</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adsAutopilotLogTbody"></tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -9499,7 +9606,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=746"></script>
+  <script src="/static/app.js?v=747"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

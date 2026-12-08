@@ -45,6 +45,7 @@ from . import supply_source_identity as supply_identity
 from . import max_expense_bot as expense_bot_mod
 from . import ads_sources as ads_sources_mod
 from . import ads_wb as ads_wb_mod
+from . import ads_autopilot as ads_autopilot_mod
 
 try:  # pragma: no cover - optional in sqlite-only environments
     import psycopg  # type: ignore
@@ -385,6 +386,34 @@ class AdsSyncRequest(BaseModel):
     date_from: str = Field(min_length=10, max_length=10, description="YYYY-MM-DD")
     date_to: str = Field(min_length=10, max_length=10, description="YYYY-MM-DD")
     source_id: int | None = Field(default=None, description="Optional ads_sources.id")
+
+
+class AdsAutopilotSettingsRequest(BaseModel):
+    global_autopilot_enabled: bool | None = None
+    default_dry_run: bool | None = None
+
+
+class AdsAutopilotRuleRequest(BaseModel):
+    enabled: bool | None = None
+    dry_run: bool | None = None
+    target_drr_pct: float | None = Field(default=None, ge=0.1, le=200)
+    deadband_pct: float | None = Field(default=None, ge=0, le=50)
+    max_bid_kopecks: int | None = Field(default=None, ge=0, le=10_000_000)
+    min_bid_kopecks: int | None = Field(default=None, ge=0, le=10_000_000)
+    daily_spend_cap: float | None = Field(default=None, ge=0, le=10_000_000)
+    allow_raise: bool | None = None
+    allow_pause: bool | None = None
+    step_kopecks: int | None = Field(default=None, ge=10, le=1_000_000)
+    cooldown_minutes: int | None = Field(default=None, ge=1, le=24 * 60)
+    max_actions_per_day: int | None = Field(default=None, ge=1, le=200)
+    confirm_ack: bool | None = None
+
+
+class AdsAutopilotEvaluateRequest(BaseModel):
+    source_id: int
+    date_from: str | None = Field(default=None, max_length=10)
+    date_to: str | None = Field(default=None, max_length=10)
+    force: bool = False
 
 
 class ConversationStatusRequest(BaseModel):
@@ -5761,6 +5790,127 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             status = 404 if "не найдена" in msg.lower() else 400
             raise HTTPException(status_code=status, detail=msg) from exc
         return payload
+
+    @app.get("/api/ads/autopilot/settings")
+    def get_ads_autopilot_settings(request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        return ads_autopilot_mod.get_account_settings(
+            repository, user_id=_tenant_owner_id(owner)
+        )
+
+    @app.patch("/api/ads/autopilot/settings")
+    def patch_ads_autopilot_settings(
+        request: Request, payload: AdsAutopilotSettingsRequest
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        return ads_autopilot_mod.set_account_settings(
+            repository,
+            user_id=_tenant_owner_id(owner),
+            global_autopilot_enabled=payload.global_autopilot_enabled,
+            default_dry_run=payload.default_dry_run,
+        )
+
+    @app.get("/api/ads/campaigns/{advert_id}/autopilot")
+    def get_ads_campaign_autopilot(
+        advert_id: int, request: Request, source_id: int
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        rule = ads_autopilot_mod.get_rule(
+            repository,
+            user_id=owner_id,
+            source_id=int(source_id),
+            advert_id=int(advert_id),
+        )
+        account = ads_autopilot_mod.get_account_settings(repository, user_id=owner_id)
+        return {
+            "rule": rule,
+            "account": account,
+            "write_enabled": False,
+            "live_writes_enabled": False,
+        }
+
+    @app.put("/api/ads/campaigns/{advert_id}/autopilot")
+    def put_ads_campaign_autopilot(
+        advert_id: int,
+        request: Request,
+        payload: AdsAutopilotRuleRequest,
+        source_id: int,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        body = payload.model_dump(exclude_none=True)
+        try:
+            rule = ads_autopilot_mod.upsert_rule(
+                repository,
+                user_id=owner_id,
+                source_id=int(source_id),
+                advert_id=int(advert_id),
+                payload=body,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "rule": rule,
+            "write_enabled": False,
+            "live_writes_enabled": False,
+        }
+
+    @app.post("/api/ads/campaigns/{advert_id}/autopilot/evaluate")
+    def evaluate_ads_campaign_autopilot(
+        advert_id: int, request: Request, payload: AdsAutopilotEvaluateRequest
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            d_from = (
+                ads_wb_mod.parse_iso_date(payload.date_from, field="date_from")
+                if payload.date_from
+                else None
+            )
+            d_to = (
+                ads_wb_mod.parse_iso_date(payload.date_to, field="date_to")
+                if payload.date_to
+                else None
+            )
+            result = ads_autopilot_mod.evaluate_campaign(
+                repository,
+                user_id=owner_id,
+                source_id=int(payload.source_id),
+                advert_id=int(advert_id),
+                date_from=d_from,
+                date_to=d_to,
+                actor="user",
+                force=bool(payload.force),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return result
+
+    @app.post("/api/ads/autopilot/run")
+    def run_ads_autopilot(request: Request) -> dict[str, object]:
+        """Evaluate all enabled campaigns (dry-run by default). Owner-only."""
+        owner = _require_tenant_owner(request)
+        return ads_autopilot_mod.run_enabled_campaigns(
+            repository, user_id=_tenant_owner_id(owner)
+        )
+
+    @app.get("/api/ads/autopilot/log")
+    def list_ads_autopilot_log(
+        request: Request,
+        source_id: int | None = None,
+        advert_id: int | None = None,
+        limit: int = 50,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        items = ads_autopilot_mod.list_log(
+            repository,
+            user_id=_tenant_owner_id(owner),
+            source_id=source_id,
+            advert_id=advert_id,
+            limit=limit,
+        )
+        return {"items": items, "count": len(items), "write_enabled": False}
 
     @app.get("/api/templates")
     def list_templates(request: Request) -> dict[str, object]:
