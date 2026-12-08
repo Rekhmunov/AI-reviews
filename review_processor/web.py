@@ -5696,6 +5696,72 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "write_enabled": False,
         }
 
+    @app.get("/api/ads/campaigns/export")
+    def export_ads_campaigns(
+        request: Request,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        source_id: int | None = None,
+    ) -> StreamingResponse:
+        """Excel export of cached campaigns for the period. No WB writes."""
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            if date_from or date_to:
+                d_from = ads_wb_mod.parse_iso_date(date_from, field="date_from")
+                d_to = ads_wb_mod.parse_iso_date(date_to, field="date_to")
+            else:
+                d_from, d_to = ads_wb_mod.default_period()
+            content, filename = ads_wb_mod.build_campaigns_export_xlsx(
+                repository,
+                user_id=owner_id,
+                date_from=d_from,
+                date_to=d_to,
+                source_id=source_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return StreamingResponse(
+            io.BytesIO(content),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/api/ads/campaigns/{advert_id}")
+    def get_ads_campaign_detail(
+        advert_id: int,
+        request: Request,
+        source_id: int,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        live: bool = True,
+    ) -> dict[str, object]:
+        """Campaign card: DB daily/NM + live budget/clusters/minus (read-only)."""
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            if date_from or date_to:
+                d_from = ads_wb_mod.parse_iso_date(date_from, field="date_from")
+                d_to = ads_wb_mod.parse_iso_date(date_to, field="date_to")
+            else:
+                d_from, d_to = ads_wb_mod.default_period()
+            payload = ads_wb_mod.get_campaign_detail(
+                repository,
+                user_id=owner_id,
+                source_id=int(source_id),
+                advert_id=int(advert_id),
+                date_from=d_from,
+                date_to=d_to,
+                live=bool(live),
+            )
+        except ValueError as exc:
+            msg = str(exc)
+            status = 404 if "не найдена" in msg.lower() else 400
+            raise HTTPException(status_code=status, detail=msg) from exc
+        return payload
+
     @app.get("/api/templates")
     def list_templates(request: Request) -> dict[str, object]:
         user = _require_settings_access(request)

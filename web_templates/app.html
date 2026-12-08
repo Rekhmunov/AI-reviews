@@ -7571,6 +7571,7 @@
               </div>
               <button type="button" class="secondary" id="adsCampaignsLoadBtn" onclick="loadAdsCampaignsFromCache()">Показать</button>
               <button type="button" id="adsCampaignsRefreshBtn" onclick="syncAdsCampaigns()">Обновить из WB</button>
+              <button type="button" class="secondary" id="adsCampaignsExportBtn" onclick="exportAdsCampaigns()">Excel</button>
             </div>
             <span id="adsCampaignsInfo" class="small" style="color:#64748b">Выберите период и нажмите «Обновить из WB»</span>
           </div>
@@ -7612,6 +7613,67 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div id="adsCampaignDetailModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adsCampaignDetailTitle" onclick="if(event.target===this)closeAdsCampaignDetail()">
+          <div class="modal-card" style="max-width:920px;width:95%;max-height:92vh;display:flex;flex-direction:column">
+            <div class="modal-card-header">
+              <h4 class="no-margin" id="adsCampaignDetailTitle">Кампания</h4>
+              <button type="button" class="modal-close-btn" onclick="closeAdsCampaignDetail()" aria-label="Закрыть">✕</button>
+            </div>
+            <div style="padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:16px">
+              <div id="adsCampaignDetailInfo" class="small" style="color:#64748b"></div>
+              <div class="row" style="gap:16px;flex-wrap:wrap">
+                <div class="bots-expense-kpi-card" style="min-width:110px">
+                  <div class="bots-expense-kpi-value" id="adsDetailKpiSpend">—</div>
+                  <div class="bots-expense-kpi-label">Расход</div>
+                </div>
+                <div class="bots-expense-kpi-card" style="min-width:110px">
+                  <div class="bots-expense-kpi-value" id="adsDetailKpiDrr">—</div>
+                  <div class="bots-expense-kpi-label">ДРР %</div>
+                </div>
+                <div class="bots-expense-kpi-card" style="min-width:110px">
+                  <div class="bots-expense-kpi-value" id="adsDetailKpiOrders">—</div>
+                  <div class="bots-expense-kpi-label">Заказы</div>
+                </div>
+                <div class="bots-expense-kpi-card" style="min-width:110px">
+                  <div class="bots-expense-kpi-value" id="adsDetailKpiBudget">—</div>
+                  <div class="bots-expense-kpi-label">Бюджет</div>
+                </div>
+              </div>
+              <div>
+                <h4 class="no-margin" style="margin-bottom:8px">Артикулы (NM)</h4>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>NM</th><th>Предмет</th><th>Ставка поиск</th><th>Ставка рекомендации</th></tr></thead>
+                    <tbody id="adsDetailNmsTbody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 class="no-margin" style="margin-bottom:8px">Динамика по дням</h4>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Дата</th><th>Показы</th><th>Клики</th><th>Заказы</th><th>Расход</th><th>ДРР %</th></tr></thead>
+                    <tbody id="adsDetailDailyTbody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 class="no-margin" style="margin-bottom:8px">Кластеры (фразы)</h4>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Фраза</th><th>NM</th><th>Показы</th><th>Клики</th><th>Заказы</th><th>Расход</th><th>Ср. поз.</th></tr></thead>
+                    <tbody id="adsDetailClustersTbody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 class="no-margin" style="margin-bottom:8px">Минус-фразы</h4>
+                <div id="adsDetailMinusList" class="small" style="color:#334155"></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -9437,7 +9499,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=745"></script>
+  <script src="/static/app.js?v=746"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

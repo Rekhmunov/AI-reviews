@@ -47486,6 +47486,8 @@ function _adsRenderCampaigns(data) {
     const bidBits = [row.bid_type, row.payment_type].filter(Boolean).join(" · ") || "—";
     const title = `${row.name || "РК"} · ${row.advert_id || ""}`;
     const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
+    tr.style.cursor = "pointer";
+    tr.title = `${title} — открыть карточку`;
     tr.innerHTML = `
       <td>
         <div>${esc(row.name || "—")}</div>
@@ -47497,7 +47499,9 @@ function _adsRenderCampaigns(data) {
       <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
       <td title="Автопилот появится позже, сейчас всегда выключен">Выкл</td>
     `;
-    tr.title = title;
+    tr.addEventListener("click", () => {
+      openAdsCampaignDetail(Number(row.source_id), Number(row.advert_id), row.name || "");
+    });
     tbody.appendChild(tr);
   }
 }
@@ -47625,6 +47629,201 @@ async function loadAdsCampaignsSection() {
   await loadAdsCampaignsFromCache();
 }
 window.loadAdsCampaignsSection = loadAdsCampaignsSection;
+
+async function exportAdsCampaigns() {
+  const { dateFrom, dateTo, sourceId } = _adsReadPeriod();
+  if (!(dateFrom && dateTo)) {
+    _adsSetInfo("adsCampaignsInfo", "Укажите обе даты периода для Excel", "err");
+    return;
+  }
+  if (dateFrom > dateTo) {
+    _adsSetInfo("adsCampaignsInfo", "Дата «с» не может быть позже даты «по»", "err");
+    return;
+  }
+  const q = new URLSearchParams({ date_from: dateFrom, date_to: dateTo });
+  if (sourceId) q.set("source_id", String(sourceId));
+  try {
+    const res = await fetch(`/api/ads/campaigns/export?${q.toString()}`, {
+      credentials: "same-origin",
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || "Не удалось скачать Excel");
+    }
+    const raw = await res.blob();
+    const blob = new Blob([raw], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const cd = res.headers.get("Content-Disposition") || "";
+    const m = cd.match(/filename\*?=(?:UTF-8'')?([^;]+)/i);
+    const fname = m
+      ? decodeURIComponent(m[1].replace(/"/g, "").trim())
+      : `ads-campaigns-${dateFrom}_${dateTo}.xlsx`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fname;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    _adsSetInfo("adsCampaignsInfo", "Excel скачан", "ok");
+  } catch (err) {
+    _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
+  }
+}
+window.exportAdsCampaigns = exportAdsCampaigns;
+
+function _adsDetailEmptyRow(colspan, text) {
+  return `<tr><td colspan="${colspan}" class="small" style="color:#64748b;padding:12px 8px">${esc(text)}</td></tr>`;
+}
+
+function _adsRenderCampaignDetail(data) {
+  const camp = data.campaign || {};
+  const title = document.getElementById("adsCampaignDetailTitle");
+  if (title) {
+    title.textContent = `${camp.name || "Кампания"} · ${camp.advert_id || ""}`;
+  }
+  const spendEl = document.getElementById("adsDetailKpiSpend");
+  const drrEl = document.getElementById("adsDetailKpiDrr");
+  const ordersEl = document.getElementById("adsDetailKpiOrders");
+  const budgetEl = document.getElementById("adsDetailKpiBudget");
+  if (spendEl) spendEl.textContent = _adsFormatMoney(camp.spend);
+  if (drrEl) drrEl.textContent = _adsFormatDrr(camp.drr_pct);
+  if (ordersEl) ordersEl.textContent = String(Number(camp.orders || 0));
+  if (budgetEl) {
+    if (data.budget && data.budget.total != null) {
+      const cur = data.budget.currency || "RUB";
+      budgetEl.textContent = `${Number(data.budget.total).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ${cur}`;
+    } else {
+      budgetEl.textContent = "—";
+    }
+  }
+
+  const nmsBody = document.getElementById("adsDetailNmsTbody");
+  if (nmsBody) {
+    const nms = Array.isArray(data.nms) ? data.nms : [];
+    if (!nms.length) {
+      nmsBody.innerHTML = _adsDetailEmptyRow(4, "Нет артикулов в карточке кампании");
+    } else {
+      nmsBody.innerHTML = nms.map((nm) => `
+        <tr>
+          <td>${esc(nm.nm_id)}</td>
+          <td>${esc(nm.subject_name || "—")}</td>
+          <td>${esc(nm.bid_search_kopecks != null ? (Number(nm.bid_search_kopecks) / 100).toFixed(2) : "—")}</td>
+          <td>${esc(nm.bid_recommendations_kopecks != null ? (Number(nm.bid_recommendations_kopecks) / 100).toFixed(2) : "—")}</td>
+        </tr>
+      `).join("");
+    }
+  }
+
+  const dailyBody = document.getElementById("adsDetailDailyTbody");
+  if (dailyBody) {
+    const daily = Array.isArray(data.daily) ? data.daily : [];
+    if (!daily.length) {
+      dailyBody.innerHTML = _adsDetailEmptyRow(6, "Нет дневной статистики за период");
+    } else {
+      dailyBody.innerHTML = daily.map((d) => `
+        <tr>
+          <td>${esc(d.date || "—")}</td>
+          <td>${esc(d.views || 0)}</td>
+          <td>${esc(d.clicks || 0)}</td>
+          <td>${esc(d.orders || 0)}</td>
+          <td>${esc(_adsFormatMoney(d.spend))}</td>
+          <td>${esc(_adsFormatDrr(d.drr_pct))}</td>
+        </tr>
+      `).join("");
+    }
+  }
+
+  const clustersBody = document.getElementById("adsDetailClustersTbody");
+  if (clustersBody) {
+    const clusters = Array.isArray(data.clusters) ? data.clusters : [];
+    if (!clusters.length) {
+      clustersBody.innerHTML = _adsDetailEmptyRow(7, "Нет статистики кластеров (или модель оплаты не поддерживает выгрузку)");
+    } else {
+      clustersBody.innerHTML = clusters.slice(0, 100).map((c) => `
+        <tr>
+          <td>${esc(c.norm_query || "—")}</td>
+          <td>${esc(c.nm_id || "—")}</td>
+          <td>${esc(c.views || 0)}</td>
+          <td>${esc(c.clicks || 0)}</td>
+          <td>${esc(c.orders || 0)}</td>
+          <td>${esc(_adsFormatMoney(c.spend))}</td>
+          <td>${esc(c.avg_pos != null ? Number(c.avg_pos).toFixed(1) : "—")}</td>
+        </tr>
+      `).join("");
+    }
+  }
+
+  const minusEl = document.getElementById("adsDetailMinusList");
+  if (minusEl) {
+    const minus = Array.isArray(data.minus_phrases) ? data.minus_phrases : [];
+    const phrases = [];
+    for (const block of minus) {
+      const list = Array.isArray(block.norm_queries) ? block.norm_queries : [];
+      for (const p of list) {
+        const text = String(p || "").trim();
+        if (text) phrases.push(text);
+      }
+    }
+    minusEl.textContent = phrases.length
+      ? phrases.slice(0, 100).join(", ")
+      : "Минус-фразы не заданы или не удалось получить.";
+  }
+
+  const info = document.getElementById("adsCampaignDetailInfo");
+  if (info) {
+    const bits = [
+      camp.status_label || "",
+      [camp.bid_type, camp.payment_type].filter(Boolean).join(" · "),
+      camp.source_name ? `Источник: ${camp.source_name}` : "",
+      data.date_from && data.date_to ? `Период ${data.date_from} — ${data.date_to}` : "",
+      "Автопилот: Выкл",
+      "Запись ставок выключена",
+    ].filter(Boolean);
+    const errs = Array.isArray(data.live_errors) ? data.live_errors.filter(Boolean) : [];
+    info.textContent = bits.join(" · ") + (errs.length ? `. Live: ${errs.join("; ")}` : "");
+    info.style.color = errs.length ? "#92400e" : "#64748b";
+  }
+}
+
+async function openAdsCampaignDetail(sourceId, advertId, nameHint) {
+  if (!(sourceId > 0 && advertId > 0)) return;
+  const { dateFrom, dateTo } = _adsReadPeriod();
+  const modal = document.getElementById("adsCampaignDetailModal");
+  const title = document.getElementById("adsCampaignDetailTitle");
+  if (title) title.textContent = nameHint ? `${nameHint} · ${advertId}` : `Кампания ${advertId}`;
+  _adsSetInfo("adsCampaignDetailInfo", "Загрузка карточки…", "");
+  modal?.classList.remove("hidden");
+  const q = new URLSearchParams({
+    source_id: String(sourceId),
+    date_from: dateFrom,
+    date_to: dateTo,
+    live: "true",
+  });
+  try {
+    const res = await fetch(`/api/ads/campaigns/${advertId}?${q.toString()}`, {
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsCampaignDetailInfo", data.detail || "Не удалось открыть кампанию", "err");
+      return;
+    }
+    _adsRenderCampaignDetail(data);
+  } catch (err) {
+    _adsSetInfo("adsCampaignDetailInfo", err.message || String(err), "err");
+  }
+}
+window.openAdsCampaignDetail = openAdsCampaignDetail;
+
+function closeAdsCampaignDetail() {
+  document.getElementById("adsCampaignDetailModal")?.classList.add("hidden");
+}
+window.closeAdsCampaignDetail = closeAdsCampaignDetail;
 
 function toggleAdsSourceForm(show) {
   const form = document.getElementById("adsAddSourceForm");

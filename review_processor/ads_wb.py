@@ -1,10 +1,13 @@
-"""Wildberries Promotion sync (Реклама P1) — READ ONLY.
+"""Wildberries Promotion sync (Реклама P1/P2) — READ ONLY.
 
-Fetches campaign list + fullstats into local tables. Never calls bid/start/
-pause/deposit endpoints. Tables are created lazily (not via shared migrate).
+Fetches campaign list + fullstats into local tables. Campaign detail (P2)
+reads budget / cluster stats / minus phrases via an explicit whitelist of
+non-mutating endpoints. Never calls bid/start/pause/deposit/set-minus.
+Tables are created lazily (not via shared migrate).
 """
 from __future__ import annotations
 
+import io
 import json
 import logging
 import time
@@ -25,6 +28,19 @@ FULLSTATS_BATCH = 50
 ADVERTS_BATCH = 50
 # WB fullstats: 3 req/min, interval 20s — stay safely above the interval.
 FULLSTATS_SLEEP_SEC = 21.0
+
+# POST bodies that only *read* data (WB uses POST for several getters).
+# Deposit / set-bids / set-minus / start / pause are intentionally absent.
+READ_ONLY_POST_PATHS: frozenset[str] = frozenset(
+    {
+        "/api/advert/v2/budget",
+        "/adv/v0/normquery/get-bids",
+        "/adv/v0/normquery/get-minus",
+        "/adv/v0/normquery/stats",
+        "/adv/v1/normquery/stats",
+        "/adv/v0/normquery/list",
+    }
+)
 
 # WB campaign statuses (Promotion API).
 STATUS_LABELS: dict[int, str] = {
@@ -148,7 +164,7 @@ def ensure_ads_campaign_tables(repo: ReviewRepository) -> None:
 
 
 class WbAdsClient:
-    """Minimal Promotion API client — GET methods only (money-safe)."""
+    """Promotion API client — money-safe (GET + whitelisted read-only POST)."""
 
     def __init__(self, api_key: str, *, api_url: str | None = None, timeout: int = 45) -> None:
         self.api_key = str(api_key or "").strip()
@@ -158,23 +174,39 @@ class WbAdsClient:
         self.api_url = base or WB_ADS_API_DEFAULT
         self.timeout = timeout
 
-    def _request(self, method: str, path: str, *, params: dict[str, object] | None = None) -> Any:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, object] | None = None,
+        body: dict[str, object] | list[object] | None = None,
+    ) -> Any:
         method_u = method.upper()
-        if method_u != "GET":
-            # Hard guard: P1 must never mutate WB advertising state.
+        clean_path = str(path or "").split("?", 1)[0]
+        if method_u == "GET":
+            if body is not None:
+                raise RuntimeError("WB Ads GET cannot carry a body")
+        elif method_u == "POST":
+            if clean_path not in READ_ONLY_POST_PATHS:
+                raise RuntimeError(f"WB Ads client forbids POST {clean_path} (read-only)")
+        else:
             raise RuntimeError(f"WB Ads client forbids {method_u} (read-only)")
         qs = (
             ("?" + urlencode({k: v for k, v in (params or {}).items() if v is not None}))
             if params
             else ""
         )
-        url = f"{self.api_url}{path}{qs}"
+        url = f"{self.api_url}{clean_path}{qs}"
+        data = None if body is None else json.dumps(body).encode("utf-8")
         headers = {
             "Authorization": self.api_key,
             "Accept": "application/json",
             "User-Agent": "FeedPilot-AdsWB/1.0",
         }
-        req = Request(url, method="GET", headers=headers)
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        req = Request(url, method=method_u, headers=headers, data=data)
         try:
             with urlopen(req, timeout=self.timeout) as resp:
                 payload = resp.read()
@@ -202,7 +234,6 @@ class WbAdsClient:
             items = data.get("adverts")
             if isinstance(items, list):
                 return [x for x in items if isinstance(x, dict)]
-            # Some responses may be a bare list under other keys.
             for key in ("data", "items"):
                 maybe = data.get(key)
                 if isinstance(maybe, list):
@@ -237,6 +268,99 @@ class WbAdsClient:
                 maybe = data.get(key)
                 if isinstance(maybe, list):
                     return [x for x in maybe if isinstance(x, dict)]
+        return []
+
+    def get_budgets(self, advert_ids: list[int]) -> list[dict[str, Any]]:
+        ids = [int(x) for x in advert_ids if int(x) > 0][:50]
+        if not ids:
+            return []
+        data = self._request("POST", "/api/advert/v2/budget", body={"advertIds": ids})
+        if isinstance(data, dict):
+            items = data.get("adverts")
+            if isinstance(items, list):
+                return [x for x in items if isinstance(x, dict)]
+        if isinstance(data, list):
+            return [x for x in data if isinstance(x, dict)]
+        return []
+
+    def get_normquery_bids(self, pairs: list[tuple[int, int]]) -> list[dict[str, Any]]:
+        items = [
+            {"advert_id": int(advert_id), "nm_id": int(nm_id)}
+            for advert_id, nm_id in pairs
+            if int(advert_id) > 0 and int(nm_id) > 0
+        ][:100]
+        if not items:
+            return []
+        data = self._request("POST", "/adv/v0/normquery/get-bids", body={"items": items})
+        if isinstance(data, dict):
+            bids = data.get("bids")
+            if isinstance(bids, list):
+                return [x for x in bids if isinstance(x, dict)]
+        return []
+
+    def get_minus_phrases(self, pairs: list[tuple[int, int]]) -> list[dict[str, Any]]:
+        items = [
+            {"advert_id": int(advert_id), "nm_id": int(nm_id)}
+            for advert_id, nm_id in pairs
+            if int(advert_id) > 0 and int(nm_id) > 0
+        ][:100]
+        if not items:
+            return []
+        data = self._request("POST", "/adv/v0/normquery/get-minus", body={"items": items})
+        if isinstance(data, dict):
+            rows = data.get("items")
+            if isinstance(rows, list):
+                return [x for x in rows if isinstance(x, dict)]
+        return []
+
+    def get_normquery_stats_v0(
+        self,
+        pairs: list[tuple[int, int]],
+        *,
+        begin: date,
+        end: date,
+    ) -> list[dict[str, Any]]:
+        items = [
+            {"advert_id": int(advert_id), "nm_id": int(nm_id)}
+            for advert_id, nm_id in pairs
+            if int(advert_id) > 0 and int(nm_id) > 0
+        ][:100]
+        if not items:
+            return []
+        data = self._request(
+            "POST",
+            "/adv/v0/normquery/stats",
+            body={"from": begin.isoformat(), "to": end.isoformat(), "items": items},
+        )
+        if isinstance(data, dict):
+            stats = data.get("stats")
+            if isinstance(stats, list):
+                return [x for x in stats if isinstance(x, dict)]
+        return []
+
+    def get_normquery_stats_v1(
+        self,
+        pairs: list[tuple[int, int]],
+        *,
+        begin: date,
+        end: date,
+    ) -> list[dict[str, Any]]:
+        items = [
+            {"advertId": int(advert_id), "nmId": int(nm_id)}
+            for advert_id, nm_id in pairs
+            if int(advert_id) > 0 and int(nm_id) > 0
+        ][:100]
+        if not items:
+            return []
+        data = self._request(
+            "POST",
+            "/adv/v1/normquery/stats",
+            body={"from": begin.isoformat(), "to": end.isoformat(), "items": items},
+        )
+        if isinstance(data, dict):
+            rows = data.get("items")
+            if isinstance(rows, list):
+                return [x for x in rows if isinstance(x, dict)]
         return []
 
 
@@ -829,6 +953,419 @@ def list_campaigns_with_stats(
         "sync_supported": True,
         "write_enabled": False,
     }
+
+
+def _nm_ids_from_settings(nm_settings: object) -> list[int]:
+    out: list[int] = []
+    if not isinstance(nm_settings, list):
+        return out
+    for row in nm_settings:
+        if not isinstance(row, dict):
+            continue
+        nm = _int(row.get("nm_id") or row.get("nmId"))
+        if nm > 0 and nm not in out:
+            out.append(nm)
+    return out
+
+
+def _normalize_nm_rows(nm_settings: object) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    if not isinstance(nm_settings, list):
+        return rows
+    for item in nm_settings:
+        if not isinstance(item, dict):
+            continue
+        nm_id = _int(item.get("nm_id") or item.get("nmId"))
+        if nm_id <= 0:
+            continue
+        bids = item.get("bids_kopecks") if isinstance(item.get("bids_kopecks"), dict) else {}
+        subject = item.get("subject") if isinstance(item.get("subject"), dict) else {}
+        rows.append(
+            {
+                "nm_id": nm_id,
+                "subject_id": subject.get("id"),
+                "subject_name": subject.get("name") or "",
+                "bid_search_kopecks": _int(bids.get("search")),
+                "bid_recommendations_kopecks": _int(bids.get("recommendations")),
+            }
+        )
+    return rows
+
+
+def _aggregate_v0_cluster_stats(payload_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Flatten /adv/v0/normquery/stats into one row per phrase."""
+    out: list[dict[str, Any]] = []
+    for block in payload_rows:
+        advert_id = _int(block.get("advert_id") or block.get("advertId"))
+        nm_id = _int(block.get("nm_id") or block.get("nmId"))
+        stats = block.get("stats")
+        if not isinstance(stats, list):
+            continue
+        for st in stats:
+            if not isinstance(st, dict):
+                continue
+            phrase = str(st.get("norm_query") or st.get("normQuery") or "").strip()
+            if not phrase:
+                continue
+            views = _int(st.get("views"))
+            clicks = _int(st.get("clicks"))
+            orders = _int(st.get("orders"))
+            # v0 sample has cpc as integer-like; spend may be absent — derive if possible.
+            spend = _num(st.get("sum") or st.get("spend"))
+            if spend <= 0 and clicks > 0 and st.get("cpc") is not None:
+                spend = _num(st.get("cpc")) * clicks
+            out.append(
+                {
+                    "advert_id": advert_id,
+                    "nm_id": nm_id,
+                    "norm_query": phrase,
+                    "views": views,
+                    "clicks": clicks,
+                    "orders": orders,
+                    "atbs": _int(st.get("atbs")),
+                    "avg_pos": _num(st.get("avg_pos") or st.get("avgPos")),
+                    "cpc": _num(st.get("cpc")),
+                    "cpm": _num(st.get("cpm")),
+                    "ctr": _num(st.get("ctr")),
+                    "spend": round(spend, 2),
+                    "drr_pct": None,
+                }
+            )
+    out.sort(key=lambda r: (-float(r.get("spend") or 0), -int(r.get("orders") or 0)))
+    return out
+
+
+def _aggregate_v1_cluster_stats(payload_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate /adv/v1/normquery/stats daily rows by (nm, phrase)."""
+    bucket: dict[tuple[int, int, str], dict[str, Any]] = {}
+    for block in payload_rows:
+        advert_id = _int(block.get("advertId") or block.get("advert_id"))
+        daily = block.get("dailyStats") or block.get("daily_stats") or []
+        if not isinstance(daily, list):
+            continue
+        for day in daily:
+            if not isinstance(day, dict):
+                continue
+            st = day.get("stat") if isinstance(day.get("stat"), dict) else day
+            phrase = str(st.get("normQuery") or st.get("norm_query") or "").strip()
+            if not phrase:
+                continue
+            # nm may only be at block level in some payloads; try day too.
+            nm_id = _int(block.get("nmId") or block.get("nm_id") or st.get("nmId") or st.get("nm_id"))
+            key = (advert_id, nm_id, phrase)
+            row = bucket.get(key)
+            if row is None:
+                row = {
+                    "advert_id": advert_id,
+                    "nm_id": nm_id,
+                    "norm_query": phrase,
+                    "views": 0,
+                    "clicks": 0,
+                    "orders": 0,
+                    "atbs": 0,
+                    "spend": 0.0,
+                    "avg_pos_sum": 0.0,
+                    "avg_pos_n": 0,
+                    "cpc": 0.0,
+                    "cpm": 0.0,
+                    "ctr": 0.0,
+                }
+                bucket[key] = row
+            views = _int(st.get("views"))
+            clicks = _int(st.get("clicks"))
+            orders = _int(st.get("orders"))
+            spend = _num(st.get("spend") or st.get("sum"))
+            row["views"] += views
+            row["clicks"] += clicks
+            row["orders"] += orders
+            row["atbs"] += _int(st.get("atbs"))
+            row["spend"] += spend
+            avg_pos = st.get("avgPos", st.get("avg_pos"))
+            if avg_pos is not None:
+                row["avg_pos_sum"] += _num(avg_pos)
+                row["avg_pos_n"] += 1
+    out: list[dict[str, Any]] = []
+    for row in bucket.values():
+        views = int(row["views"])
+        clicks = int(row["clicks"])
+        spend = float(row["spend"])
+        out.append(
+            {
+                "advert_id": row["advert_id"],
+                "nm_id": row["nm_id"],
+                "norm_query": row["norm_query"],
+                "views": views,
+                "clicks": clicks,
+                "orders": int(row["orders"]),
+                "atbs": int(row["atbs"]),
+                "avg_pos": round(row["avg_pos_sum"] / row["avg_pos_n"], 2) if row["avg_pos_n"] else 0.0,
+                "cpc": round(spend / clicks, 2) if clicks else 0.0,
+                "cpm": round(spend / views * 1000, 2) if views else 0.0,
+                "ctr": round(clicks / views * 100, 2) if views else 0.0,
+                "spend": round(spend, 2),
+                "drr_pct": None,
+            }
+        )
+    out.sort(key=lambda r: (-float(r.get("spend") or 0), -int(r.get("orders") or 0)))
+    return out
+
+
+def get_campaign_detail(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    date_from: date,
+    date_to: date,
+    live: bool = True,
+) -> dict[str, Any]:
+    """Campaign card: DB metrics + optional live budget/clusters/minus (read-only)."""
+    validate_period(date_from, date_to)
+    ensure_ads_campaign_tables(repo)
+    advert_id = int(advert_id)
+    source_id = int(source_id)
+
+    with repo._connect() as conn:
+        row = conn.execute(
+            repo._sql(
+                """
+                SELECT c.*, s.account_name AS source_name, s.is_active AS source_is_active
+                FROM ads_campaigns c
+                INNER JOIN ads_sources s
+                  ON s.id = c.source_id AND s.user_id = c.user_id AND s.deleted_at IS NULL
+                WHERE c.user_id = ? AND c.source_id = ? AND c.advert_id = ?
+                  AND c.marketplace = 'wb'
+                LIMIT 1
+                """
+            ),
+            (user_id, source_id, advert_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Кампания не найдена")
+        camp = repo._row_to_dict(row)
+        day_rows = conn.execute(
+            repo._sql(
+                """
+                SELECT stat_date, views, clicks, atbs, orders, spend, sum_price, cpc, ctr, cr
+                FROM ads_stats_daily
+                WHERE user_id = ? AND source_id = ? AND advert_id = ?
+                  AND stat_date >= ? AND stat_date <= ?
+                ORDER BY stat_date ASC
+                """
+            ),
+            (user_id, source_id, advert_id, date_from.isoformat(), date_to.isoformat()),
+        ).fetchall()
+
+    daily = []
+    spend = 0.0
+    revenue = 0.0
+    orders = 0
+    views = 0
+    clicks = 0
+    for drow in day_rows:
+        d = repo._row_to_dict(drow)
+        day_spend = _num(d.get("spend"))
+        day_rev = _num(d.get("sum_price"))
+        day_orders = _int(d.get("orders"))
+        day_views = _int(d.get("views"))
+        day_clicks = _int(d.get("clicks"))
+        spend += day_spend
+        revenue += day_rev
+        orders += day_orders
+        views += day_views
+        clicks += day_clicks
+        daily.append(
+            {
+                "date": str(d.get("stat_date") or "")[:10],
+                "views": day_views,
+                "clicks": day_clicks,
+                "orders": day_orders,
+                "spend": round(day_spend, 2),
+                "sum_price": round(day_rev, 2),
+                "drr_pct": calc_drr_pct(day_spend, day_rev),
+            }
+        )
+
+    st = camp.get("status")
+    try:
+        st_i = int(st) if st is not None else None
+    except (TypeError, ValueError):
+        st_i = None
+
+    nm_settings = camp.get("nm_settings_json")
+    if isinstance(camp.get("nm_settings"), list):
+        nm_settings = camp.get("nm_settings")
+    # _row_to_dict converts *_json → without suffix? Check - it converts extra_json to extra,
+    # but nm_settings_json might stay as nm_settings_json unless there's special handling.
+    if "nm_settings_json" in camp and not isinstance(nm_settings, list):
+        raw = camp.get("nm_settings_json")
+        if isinstance(raw, list):
+            nm_settings = raw
+        elif isinstance(raw, str):
+            try:
+                nm_settings = json.loads(raw)
+            except json.JSONDecodeError:
+                nm_settings = []
+    nms = _normalize_nm_rows(nm_settings)
+    nm_ids = [int(x["nm_id"]) for x in nms]
+
+    campaign = {
+        "source_id": source_id,
+        "source_name": camp.get("source_name"),
+        "advert_id": advert_id,
+        "name": camp.get("name") or f"РК {advert_id}",
+        "status": st_i,
+        "status_label": status_label(st_i),
+        "bid_type": camp.get("bid_type") or "",
+        "payment_type": camp.get("payment_type") or "",
+        "placements": camp.get("placements_json")
+        if isinstance(camp.get("placements_json"), dict)
+        else (camp.get("placements") if isinstance(camp.get("placements"), dict) else {}),
+        "last_synced_at": camp.get("last_synced_at"),
+        "autopilot_enabled": False,
+        "spend": round(spend, 2),
+        "sum_price": round(revenue, 2),
+        "orders": orders,
+        "views": views,
+        "clicks": clicks,
+        "drr_pct": calc_drr_pct(spend, revenue),
+    }
+
+    live_errors: list[str] = []
+    budget: dict[str, Any] | None = None
+    clusters: list[dict[str, Any]] = []
+    minus: list[dict[str, Any]] = []
+    cluster_bids: list[dict[str, Any]] = []
+
+    if live:
+        source = ads_sources.get_source(
+            repo, user_id=user_id, source_id=source_id, include_secrets=True
+        )
+        if source is None or not source.get("is_active"):
+            live_errors.append("Источник недоступен для live-запросов")
+        else:
+            api_key = str(source.get("api_key") or "").strip()
+            if not api_key:
+                live_errors.append("Нет API-ключа у источника")
+            else:
+                client = WbAdsClient(api_key, api_url=str(source.get("api_url") or "") or None)
+                pairs = [(advert_id, nm_id) for nm_id in nm_ids] or [(advert_id, 0)]
+                pairs = [(a, n) for a, n in pairs if n > 0]
+                try:
+                    budgets = client.get_budgets([advert_id])
+                    if budgets:
+                        b0 = budgets[0]
+                        budget = {
+                            "advert_id": _int(b0.get("advertId") or b0.get("advert_id") or advert_id),
+                            "total": _num(b0.get("total")),
+                            "currency": str(b0.get("currency") or "RUB"),
+                        }
+                except Exception as exc:  # noqa: BLE001
+                    live_errors.append(f"Бюджет: {exc}")
+                if pairs:
+                    try:
+                        cluster_bids = client.get_normquery_bids(pairs)
+                    except Exception as exc:  # noqa: BLE001
+                        live_errors.append(f"Ставки кластеров: {exc}")
+                    try:
+                        minus = client.get_minus_phrases(pairs)
+                    except Exception as exc:  # noqa: BLE001
+                        live_errors.append(f"Минус-фразы: {exc}")
+                    # Prefer v0 aggregate; fall back to v1 for CPC campaigns.
+                    try:
+                        v0 = client.get_normquery_stats_v0(pairs, begin=date_from, end=date_to)
+                        clusters = _aggregate_v0_cluster_stats(v0)
+                    except Exception as exc:  # noqa: BLE001
+                        live_errors.append(f"Кластеры v0: {exc}")
+                        clusters = []
+                    if not clusters:
+                        try:
+                            v1 = client.get_normquery_stats_v1(pairs, begin=date_from, end=date_to)
+                            clusters = _aggregate_v1_cluster_stats(v1)
+                        except Exception as exc:  # noqa: BLE001
+                            live_errors.append(f"Кластеры v1: {exc}")
+
+    return {
+        "campaign": campaign,
+        "nms": nms,
+        "daily": daily,
+        "budget": budget,
+        "clusters": clusters[:200],
+        "cluster_bids": cluster_bids[:200],
+        "minus_phrases": minus,
+        "live": bool(live),
+        "live_errors": live_errors,
+        "date_from": date_from.isoformat(),
+        "date_to": date_to.isoformat(),
+        "write_enabled": False,
+    }
+
+
+def build_campaigns_export_xlsx(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    date_from: date,
+    date_to: date,
+    source_id: int | None = None,
+) -> tuple[bytes, str]:
+    """Excel export of campaign list for the period (from local cache)."""
+    listing = list_campaigns_with_stats(
+        repo,
+        user_id=user_id,
+        date_from=date_from,
+        date_to=date_to,
+        source_id=source_id,
+    )
+    try:
+        from openpyxl import Workbook
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("Для экспорта Excel нужен пакет openpyxl") from exc
+
+    wb = Workbook()
+    sheet = wb.active
+    sheet.title = "Кампании"
+    sheet.append(
+        [
+            "Источник",
+            "ID РК",
+            "Название",
+            "Статус",
+            "Тип ставки",
+            "Оплата",
+            "Расход",
+            "Выручка рекламных заказов",
+            "Заказы",
+            "Показы",
+            "Клики",
+            "ДРР %",
+            "Автопилот",
+        ]
+    )
+    for item in listing.get("items") or []:
+        sheet.append(
+            [
+                item.get("source_name") or "",
+                item.get("advert_id"),
+                item.get("name") or "",
+                item.get("status_label") or "",
+                item.get("bid_type") or "",
+                item.get("payment_type") or "",
+                item.get("spend") or 0,
+                item.get("sum_price") or 0,
+                item.get("orders") or 0,
+                item.get("views") or 0,
+                item.get("clicks") or 0,
+                item.get("drr_pct") if item.get("drr_pct") is not None else "",
+                "Выкл",
+            ]
+        )
+    buf = io.BytesIO()
+    wb.save(buf)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    name = f"ads-campaigns-{date_from.isoformat()}_{date_to.isoformat()}-{stamp}.xlsx"
+    return buf.getvalue(), name
 
 
 def default_period(today: date | None = None) -> tuple[date, date]:

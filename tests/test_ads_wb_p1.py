@@ -32,12 +32,21 @@ def test_calc_drr_and_period_guards() -> None:
         ads_wb.validate_period(date(2025, 1, 1), date(2025, 2, 5))  # >31 days
 
 
-def test_client_is_get_only() -> None:
+def test_client_money_safe_methods() -> None:
     client = ads_wb.WbAdsClient("token-test", api_url="https://advert-api.wildberries.ru")
     with pytest.raises(RuntimeError, match="read-only"):
         client._request("POST", "/adv/v0/start")
     with pytest.raises(RuntimeError, match="read-only"):
+        client._request("POST", "/adv/v1/budget/deposit")
+    with pytest.raises(RuntimeError, match="read-only"):
+        client._request("POST", "/adv/v0/normquery/set-minus")
+    with pytest.raises(RuntimeError, match="read-only"):
         client._request("PATCH", "/adv/v0/bids")
+    # Whitelisted read POST is allowed past the method guard (network not called here
+    # because we only assert forbidden paths). Deposit must stay out of whitelist.
+    assert "/api/advert/v2/budget" in ads_wb.READ_ONLY_POST_PATHS
+    assert "/adv/v1/budget/deposit" not in ads_wb.READ_ONLY_POST_PATHS
+    assert "/adv/v0/normquery/get-bids" in ads_wb.READ_ONLY_POST_PATHS
 
 
 def test_extract_advert_ids() -> None:

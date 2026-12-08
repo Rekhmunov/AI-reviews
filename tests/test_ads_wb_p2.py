@@ -1,0 +1,108 @@
+"""P2 Реклама WB: карточка РК, кластеры/бюджет (read-only), экспорт."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from review_processor import ads_wb
+
+ROOT = Path(__file__).resolve().parents[1]
+APP_JS = (ROOT / "web_static" / "app.js").read_text(encoding="utf-8")
+APP_HTML = (ROOT / "web_templates" / "app.html").read_text(encoding="utf-8")
+WEB_PY = (ROOT / "review_processor" / "web.py").read_text(encoding="utf-8")
+ADS_WB = (ROOT / "review_processor" / "ads_wb.py").read_text(encoding="utf-8")
+REPO_PY = (ROOT / "review_processor" / "repository.py").read_text(encoding="utf-8")
+
+
+def test_cluster_aggregators() -> None:
+    v0 = ads_wb._aggregate_v0_cluster_stats(
+        [
+            {
+                "advert_id": 1,
+                "nm_id": 10,
+                "stats": [
+                    {
+                        "norm_query": "фраза а",
+                        "views": 100,
+                        "clicks": 10,
+                        "orders": 1,
+                        "cpc": 5,
+                        "avg_pos": 2.5,
+                    }
+                ],
+            }
+        ]
+    )
+    assert len(v0) == 1
+    assert v0[0]["norm_query"] == "фраза а"
+    assert v0[0]["spend"] == 50.0
+
+    v1 = ads_wb._aggregate_v1_cluster_stats(
+        [
+            {
+                "advertId": 1,
+                "nmId": 10,
+                "dailyStats": [
+                    {
+                        "date": "2026-01-01",
+                        "stat": {
+                            "normQuery": "фраза б",
+                            "views": 50,
+                            "clicks": 5,
+                            "orders": 2,
+                            "spend": 20,
+                            "avgPos": 3,
+                        },
+                    },
+                    {
+                        "date": "2026-01-02",
+                        "stat": {
+                            "normQuery": "фраза б",
+                            "views": 50,
+                            "clicks": 5,
+                            "orders": 0,
+                            "spend": 10,
+                            "avgPos": 5,
+                        },
+                    },
+                ],
+            }
+        ]
+    )
+    assert len(v1) == 1
+    assert v1[0]["views"] == 100
+    assert v1[0]["spend"] == 30.0
+    assert v1[0]["avg_pos"] == 4.0
+
+
+def test_nm_normalize() -> None:
+    rows = ads_wb._normalize_nm_rows(
+        [
+            {
+                "nm_id": 111,
+                "bids_kopecks": {"search": 1500, "recommendations": 0},
+                "subject": {"id": 1, "name": "тест"},
+            }
+        ]
+    )
+    assert rows[0]["nm_id"] == 111
+    assert rows[0]["bid_search_kopecks"] == 1500
+    assert rows[0]["subject_name"] == "тест"
+
+
+def test_p2_wiring() -> None:
+    assert "def get_campaign_detail(" in ADS_WB
+    assert "def build_campaigns_export_xlsx(" in ADS_WB
+    assert "READ_ONLY_POST_PATHS" in ADS_WB
+    assert "/adv/v1/budget/deposit" not in ads_wb.READ_ONLY_POST_PATHS
+    assert '@app.get("/api/ads/campaigns/export")' in WEB_PY
+    assert '@app.get("/api/ads/campaigns/{advert_id}")' in WEB_PY
+    assert "from .ads_wb import" not in REPO_PY
+    assert "from .ads_sources import ensure_ads_tables" not in REPO_PY
+
+    assert "openAdsCampaignDetail" in APP_JS
+    assert "exportAdsCampaigns" in APP_JS
+    assert "/api/ads/campaigns/export" in APP_JS
+    assert 'id="adsCampaignDetailModal"' in APP_HTML
+    assert "Excel" in APP_HTML
+    assert "Минус-фразы" in APP_HTML
