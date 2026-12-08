@@ -47482,11 +47482,7 @@ async function loadAdsSources() {
     );
     for (const source of items) {
       const tr = document.createElement("tr");
-      const rawApiKey = String(source.api_key || "").trim();
-      const apiKeyPreview = String(source.api_key_preview || "-");
-      const maskedApiKey = rawApiKey && typeof smartMaskSecret === "function"
-        ? smartMaskSecret(rawApiKey)
-        : apiKeyPreview;
+      const apiKeyPreview = String(source.api_key_preview || (source.has_api_key ? "••••" : "-"));
       const extra = source.extra || {};
       const cabinetId = String(source.marketplace || "").toLowerCase() === "yandex"
         ? (source.external_account_id || extra.business_id || "-")
@@ -47497,7 +47493,7 @@ async function loadAdsSources() {
         <td>${esc(labelFromMap(marketplaceLabels, source.marketplace))}</td>
         <td>${esc(source.account_name)}</td>
         <td>${esc(cabinetId)}</td>
-        <td title="${esc(rawApiKey || apiKeyPreview)}">${esc(maskedApiKey || "-")}</td>
+        <td title="${esc(apiKeyPreview)}">${esc(apiKeyPreview)}</td>
         <td>${esc(source.is_active ? "Да" : "Нет")}</td>
         <td title="Запись ставок/бюджета. По умолчанию выключена">${esc(writeLabel)}</td>
         <td>

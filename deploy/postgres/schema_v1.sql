@@ -223,6 +223,12 @@ CREATE INDEX IF NOT EXISTS idx_ads_sources_user_active
 CREATE INDEX IF NOT EXISTS idx_ads_sources_user_ext
     ON ads_sources(user_id, marketplace, external_account_id);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ads_sources_active_cabinet
+    ON ads_sources (user_id, marketplace, external_account_id)
+    WHERE deleted_at IS NULL
+      AND external_account_id IS NOT NULL
+      AND TRIM(external_account_id) <> '';
+
 CREATE INDEX IF NOT EXISTS idx_template_variants_user_group_sub
     ON response_template_variants(user_id, group_id, subgroup, is_active);
 

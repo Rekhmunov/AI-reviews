@@ -1124,15 +1124,10 @@ class ReviewRepository:
         self._migrate_review_send_error_columns(conn)
         # Salary rates
         self._migrate_salary_tables(conn)
-        # Ads sources (Реклама → Источники); lazy ensure also runs on API calls.
-        try:
-            from .ads_sources import ensure_ads_tables
-
-            ensure_ads_tables(self)
-        except Exception:
-            pass
         # Tariff plans are not auto-created by migration to avoid restoring
         # plans that were intentionally removed by super-admin.
+        # Ads tables (Реклама) are created lazily in ads_sources.ensure_ads_tables —
+        # kept out of shared migrate so ads cannot affect boot of other modules.
         return
 
         user_columns = self._table_columns(conn, "users")

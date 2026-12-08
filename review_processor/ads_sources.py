@@ -58,6 +58,16 @@ def ensure_ads_tables(repo: ReviewRepository) -> None:
             ON ads_sources(user_id, marketplace, external_account_id)
             """
         )
+        # One active source per cabinet id (soft-deleted rows excluded).
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_ads_sources_active_cabinet
+            ON ads_sources (user_id, marketplace, external_account_id)
+            WHERE deleted_at IS NULL
+              AND external_account_id IS NOT NULL
+              AND TRIM(external_account_id) <> ''
+            """
+        )
 
 
 def _row_to_dict(repo: ReviewRepository, row: Any, *, include_secrets: bool) -> dict[str, Any]:

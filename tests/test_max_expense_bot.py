@@ -171,8 +171,9 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "Порядок" in html
     assert "Название категории" in html
     assert 'id="expenseBotCategoryShortName"' in html
-    assert "app.js?v=742" in html
-    assert "style.css?v=458" in html
+    assert 'src="/static/app.js?v=' in html
+    assert 'href="/static/style.css?v=' in html
+    # Cache busters change often; pin only that assets are still wired.
     assert '["Дата", "Категория затрат", "Сумма затрат", "Комментарий"]' in web
     assert 'id="expenseBotEntriesPageSizeSelect"' in html
     assert 'id="expenseBotEntriesPrevBtn"' in html

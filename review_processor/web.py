@@ -5499,8 +5499,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     def list_ads_sources(request: Request) -> dict[str, object]:
         owner = _require_tenant_owner(request)
         owner_id = _tenant_owner_id(owner)
+        # Preview only — full token is never returned to the browser in P0.
         items = ads_sources_mod.list_sources(
-            repository, user_id=owner_id, include_secrets=True
+            repository, user_id=owner_id, include_secrets=False
         )
         return {"items": items, "count": len(items)}
 
