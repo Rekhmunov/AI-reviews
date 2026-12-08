@@ -44,6 +44,7 @@ from . import ozon_fbs as ozon_fbs_mod
 from . import supply_source_identity as supply_identity
 from . import max_expense_bot as expense_bot_mod
 from . import ads_sources as ads_sources_mod
+from . import ads_wb as ads_wb_mod
 
 try:  # pragma: no cover - optional in sqlite-only environments
     import psycopg  # type: ignore
@@ -376,6 +377,14 @@ class AdsSourceUpdateRequest(BaseModel):
 
 class AdsSourceStatusRequest(BaseModel):
     is_active: bool
+
+
+class AdsSyncRequest(BaseModel):
+    """Read-only WB Promotion sync for a period (max 31 days)."""
+
+    date_from: str = Field(min_length=10, max_length=10, description="YYYY-MM-DD")
+    date_to: str = Field(min_length=10, max_length=10, description="YYYY-MM-DD")
+    source_id: int | None = Field(default=None, description="Optional ads_sources.id")
 
 
 class ConversationStatusRequest(BaseModel):
@@ -5628,15 +5637,63 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         }
 
     @app.get("/api/ads/campaigns")
-    def list_ads_campaigns(request: Request) -> dict[str, object]:
-        """P0 stub: campaigns sync arrives in P1. Always empty, never writes to MP."""
-        _require_tenant_owner(request)
+    def list_ads_campaigns(
+        request: Request,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        source_id: int | None = None,
+    ) -> dict[str, object]:
+        """List cached WB campaigns + period aggregates. Never writes to WB."""
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            if date_from or date_to:
+                d_from = ads_wb_mod.parse_iso_date(date_from, field="date_from")
+                d_to = ads_wb_mod.parse_iso_date(date_to, field="date_to")
+            else:
+                d_from, d_to = ads_wb_mod.default_period()
+            payload = ads_wb_mod.list_campaigns_with_stats(
+                repository,
+                user_id=owner_id,
+                date_from=d_from,
+                date_to=d_to,
+                source_id=source_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return payload
+
+    @app.post("/api/ads/sync")
+    def sync_ads_campaigns(
+        request: Request, payload: AdsSyncRequest
+    ) -> dict[str, object]:
+        """Pull WB campaigns + fullstats into local DB. Read-only against Promotion API."""
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            d_from = ads_wb_mod.parse_iso_date(payload.date_from, field="date_from")
+            d_to = ads_wb_mod.parse_iso_date(payload.date_to, field="date_to")
+            result = ads_wb_mod.sync_wb_sources(
+                repository,
+                user_id=owner_id,
+                date_from=d_from,
+                date_to=d_to,
+                source_id=payload.source_id,
+            )
+            listing = ads_wb_mod.list_campaigns_with_stats(
+                repository,
+                user_id=owner_id,
+                date_from=d_from,
+                date_to=d_to,
+                source_id=payload.source_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
-            "items": [],
-            "count": 0,
-            "sync_supported": False,
+            "ok": bool(result.get("ok")),
+            "sync": result,
+            "campaigns": listing,
             "write_enabled": False,
-            "detail": "Синхронизация кампаний появится на следующем этапе. Сейчас доступны только источники.",
         }
 
     @app.get("/api/templates")

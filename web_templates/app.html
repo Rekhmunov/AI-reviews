@@ -7549,24 +7549,30 @@
           <h3 class="section-title">Реклама — Кампании</h3>
         </div>
         <p class="small" style="margin:0 0 16px;color:#64748b;max-width:640px">
-          Сначала подключите источники во вкладке «Источники». Выгрузка кампаний WB и метрик
-          появится на следующем этапе. Сейчас раздел только для наблюдения — ставки и бюджет
-          через сервис не меняются.
+          Выгрузка кампаний WB и статистики за период (до 31 дня). Только чтение Promotion API —
+          ставки и бюджет через сервис не меняются. Автопилот на этом этапе выключен.
         </p>
         <div class="panel">
           <div class="row row-between" style="gap:12px;flex-wrap:wrap">
             <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
               <div>
+                <label class="small" for="adsCampaignsSourceFilter" style="display:block;margin-bottom:4px">Источник</label>
+                <select id="adsCampaignsSourceFilter" style="min-width:180px">
+                  <option value="">Все WB</option>
+                </select>
+              </div>
+              <div>
                 <label class="small" for="adsCampaignsPeriodFrom" style="display:block;margin-bottom:4px">С даты</label>
-                <input id="adsCampaignsPeriodFrom" type="date" disabled title="Доступно после синхронизации" />
+                <input id="adsCampaignsPeriodFrom" type="date" />
               </div>
               <div>
                 <label class="small" for="adsCampaignsPeriodTo" style="display:block;margin-bottom:4px">По дату</label>
-                <input id="adsCampaignsPeriodTo" type="date" disabled title="Доступно после синхронизации" />
+                <input id="adsCampaignsPeriodTo" type="date" />
               </div>
-              <button type="button" class="secondary" id="adsCampaignsRefreshBtn" disabled title="Синхронизация появится на следующем этапе">Обновить</button>
+              <button type="button" class="secondary" id="adsCampaignsLoadBtn" onclick="loadAdsCampaignsFromCache()">Показать</button>
+              <button type="button" id="adsCampaignsRefreshBtn" onclick="syncAdsCampaigns()">Обновить из WB</button>
             </div>
-            <span id="adsCampaignsInfo" class="small" style="color:#64748b">Синхронизация ещё не подключена</span>
+            <span id="adsCampaignsInfo" class="small" style="color:#64748b">Выберите период и нажмите «Обновить из WB»</span>
           </div>
           <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:16px">
             <div class="bots-expense-kpi-card" style="min-width:120px">
@@ -7601,7 +7607,7 @@
               <tbody id="adsCampaignsTbody">
                 <tr>
                   <td colspan="6" class="small" style="color:#64748b;padding:16px 8px">
-                    Нет данных. Подключите WB-источник с токеном категории Promotion, затем дождитесь этапа синхронизации.
+                    Нет данных. Подключите WB-источник с токеном категории Promotion и нажмите «Обновить из WB».
                   </td>
                 </tr>
               </tbody>
@@ -9431,7 +9437,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=744"></script>
+  <script src="/static/app.js?v=745"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

@@ -1,0 +1,110 @@
+"""P1 Реклама WB: read-only sync wiring + money-safe helpers."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from review_processor import ads_wb
+
+ROOT = Path(__file__).resolve().parents[1]
+APP_JS = (ROOT / "web_static" / "app.js").read_text(encoding="utf-8")
+APP_HTML = (ROOT / "web_templates" / "app.html").read_text(encoding="utf-8")
+WEB_PY = (ROOT / "review_processor" / "web.py").read_text(encoding="utf-8")
+ADS_WB = (ROOT / "review_processor" / "ads_wb.py").read_text(encoding="utf-8")
+SCHEMA_SQL = (ROOT / "deploy" / "postgres" / "schema_v1.sql").read_text(encoding="utf-8")
+REPO_PY = (ROOT / "review_processor" / "repository.py").read_text(encoding="utf-8")
+
+
+def test_calc_drr_and_period_guards() -> None:
+    assert ads_wb.calc_drr_pct(100, 1000) == 10.0
+    assert ads_wb.calc_drr_pct(0, 1000) == 0.0
+    assert ads_wb.calc_drr_pct(50, 0) is None
+    assert ads_wb.status_label(9) == "Активна"
+    assert ads_wb.status_label(11) == "Пауза"
+
+    ads_wb.validate_period(date(2025, 1, 1), date(2025, 1, 31))
+    with pytest.raises(ValueError):
+        ads_wb.validate_period(date(2025, 2, 1), date(2025, 1, 1))
+    with pytest.raises(ValueError):
+        ads_wb.validate_period(date(2025, 1, 1), date(2025, 2, 5))  # >31 days
+
+
+def test_client_is_get_only() -> None:
+    client = ads_wb.WbAdsClient("token-test", api_url="https://advert-api.wildberries.ru")
+    with pytest.raises(RuntimeError, match="read-only"):
+        client._request("POST", "/adv/v0/start")
+    with pytest.raises(RuntimeError, match="read-only"):
+        client._request("PATCH", "/adv/v0/bids")
+
+
+def test_extract_advert_ids() -> None:
+    payload = {
+        "adverts": [
+            {
+                "type": 9,
+                "status": 9,
+                "advert_list": [
+                    {"advertId": 11, "changeTime": "2025-01-01T00:00:00+03:00"},
+                    {"advertId": 22, "changeTime": "2025-01-02T00:00:00+03:00"},
+                ],
+            },
+            {
+                "type": 9,
+                "status": 11,
+                "advert_list": [
+                    {"advertId": 11, "changeTime": "dup"},
+                    {"advertId": 33},
+                ],
+            },
+        ]
+    }
+    pairs = ads_wb._extract_advert_ids_from_count(payload)
+    assert [a for a, _ in pairs] == [11, 22, 33]
+
+
+def test_day_metrics_aggregate_apps() -> None:
+    item = {
+        "advertId": 1,
+        "days": [
+            {
+                "date": "2025-09-07",
+                "apps": [
+                    {"views": 10, "clicks": 2, "orders": 0, "sum": 5.5, "sum_price": 0},
+                    {"views": 5, "clicks": 1, "orders": 1, "sum": 2.0, "sum_price": 100},
+                ],
+            }
+        ],
+    }
+    days = ads_wb._day_metrics_from_fullstats_item(item)
+    assert len(days) == 1
+    assert days[0]["views"] == 15
+    assert days[0]["clicks"] == 3
+    assert days[0]["orders"] == 1
+    assert days[0]["sum"] == 7.5
+    assert days[0]["sum_price"] == 100
+
+
+def test_p1_wiring_money_safe() -> None:
+    assert "from . import ads_wb as ads_wb_mod" in WEB_PY
+    assert '@app.post("/api/ads/sync")' in WEB_PY
+    assert "class AdsSyncRequest" in WEB_PY
+    assert "write_enabled\": False" in WEB_PY or '"write_enabled": False' in WEB_PY
+    assert "forbids" in ADS_WB or "read-only" in ADS_WB
+    assert "CREATE TABLE IF NOT EXISTS ads_campaigns" in ADS_WB
+    assert "CREATE TABLE IF NOT EXISTS ads_stats_daily" in ADS_WB
+    assert "CREATE TABLE IF NOT EXISTS ads_campaigns" in SCHEMA_SQL
+    assert "CREATE TABLE IF NOT EXISTS ads_stats_daily" in SCHEMA_SQL
+    # Still out of shared migrate.
+    assert "from .ads_wb import" not in REPO_PY
+    assert "from .ads_sources import ensure_ads_tables" not in REPO_PY
+
+    assert "syncAdsCampaigns" in APP_JS
+    assert "loadAdsCampaignsFromCache" in APP_JS
+    assert "/api/ads/sync" in APP_JS
+    assert 'id="adsCampaignsSourceFilter"' in APP_HTML
+    assert "Обновить из WB" in APP_HTML
+    assert "autopilot_enabled" in ADS_WB
+    assert "False,  # P1: never on" in ADS_WB or "autopilot_enabled\": False" in ADS_WB

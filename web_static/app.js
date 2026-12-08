@@ -47401,9 +47401,9 @@ async function downloadExpenseBotExcel() {
 }
 window.downloadExpenseBotExcel = downloadExpenseBotExcel;
 
-// ── Реклама (P0: sources + campaigns stub) ───────────────────────────────────
+// ── Реклама (P1: WB campaigns sync, read-only) ───────────────────────────────
 
-const adsState = { sources: [] };
+const adsState = { sources: [], campaigns: [], syncing: false };
 let _editAdsSourceId = null;
 let _editAdsSourceMarketplace = "";
 
@@ -47414,29 +47414,215 @@ function _adsSetInfo(elId, text, kind) {
   el.style.color = kind === "err" ? "#b91c1c" : kind === "ok" ? "#15803d" : "";
 }
 
-async function loadAdsCampaignsSection() {
-  const info = document.getElementById("adsCampaignsInfo");
+function _adsFormatMoney(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " ₽";
+}
+
+function _adsFormatDrr(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + "%";
+}
+
+function _adsTodayIso() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function _adsDaysAgoIso(days) {
+  const d = new Date();
+  d.setDate(d.getDate() - Number(days || 0));
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function _adsEnsureDefaultPeriod() {
+  const fromEl = document.getElementById("adsCampaignsPeriodFrom");
+  const toEl = document.getElementById("adsCampaignsPeriodTo");
+  if (fromEl && !fromEl.value) fromEl.value = _adsDaysAgoIso(6);
+  if (toEl && !toEl.value) toEl.value = _adsTodayIso();
+}
+
+function _adsReadPeriod() {
+  _adsEnsureDefaultPeriod();
+  const dateFrom = document.getElementById("adsCampaignsPeriodFrom")?.value || "";
+  const dateTo = document.getElementById("adsCampaignsPeriodTo")?.value || "";
+  const sourceRaw = document.getElementById("adsCampaignsSourceFilter")?.value || "";
+  const sourceId = sourceRaw ? Number(sourceRaw) : null;
+  return { dateFrom, dateTo, sourceId: Number.isFinite(sourceId) && sourceId > 0 ? sourceId : null };
+}
+
+function _adsRenderCampaigns(data) {
   const tbody = document.getElementById("adsCampaignsTbody");
+  const items = Array.isArray(data?.items) ? data.items : [];
+  adsState.campaigns = items;
+  const kpi = data?.kpi || {};
+  const spendEl = document.getElementById("adsKpiSpend");
+  const drrEl = document.getElementById("adsKpiDrr");
+  const ordersEl = document.getElementById("adsKpiOrders");
+  const campsEl = document.getElementById("adsKpiCampaigns");
+  if (spendEl) spendEl.textContent = _adsFormatMoney(kpi.spend);
+  if (drrEl) drrEl.textContent = _adsFormatDrr(kpi.drr_pct);
+  if (ordersEl) ordersEl.textContent = String(Number(kpi.orders || 0));
+  if (campsEl) campsEl.textContent = String(Number(kpi.campaigns || items.length || 0));
+  if (!tbody) return;
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#64748b;padding:16px 8px">
+      Нет данных за период. Подключите WB-источник (токен Promotion) и нажмите «Обновить из WB».
+    </td></tr>`;
+    return;
+  }
+  tbody.innerHTML = "";
+  for (const row of items) {
+    const tr = document.createElement("tr");
+    const bidBits = [row.bid_type, row.payment_type].filter(Boolean).join(" · ") || "—";
+    const title = `${row.name || "РК"} · ${row.advert_id || ""}`;
+    const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
+    tr.innerHTML = `
+      <td>
+        <div>${esc(row.name || "—")}</div>
+        <div class="small" style="color:#64748b">ID ${esc(row.advert_id)}${esc(sourceHint)}</div>
+      </td>
+      <td>${esc(row.status_label || "—")}</td>
+      <td>${esc(bidBits)}</td>
+      <td>${esc(_adsFormatMoney(row.spend))}</td>
+      <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
+      <td title="Автопилот появится позже, сейчас всегда выключен">Выкл</td>
+    `;
+    tr.title = title;
+    tbody.appendChild(tr);
+  }
+}
+
+async function _adsFillSourceFilter() {
+  const select = document.getElementById("adsCampaignsSourceFilter");
+  if (!select) return;
+  const prev = select.value;
   try {
-    const res = await fetch("/api/ads/campaigns", { credentials: "same-origin" });
+    const res = await fetch("/api/ads/sources", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    const items = Array.isArray(data.items) ? data.items : [];
+    adsState.sources = items;
+    const wb = items.filter((s) => String(s.marketplace || "").toLowerCase() === "wb" && s.is_active);
+    select.innerHTML = `<option value="">Все WB</option>`;
+    for (const src of wb) {
+      const opt = document.createElement("option");
+      opt.value = String(src.id);
+      opt.textContent = src.account_name || `Источник ${src.id}`;
+      select.appendChild(opt);
+    }
+    if (prev && [...select.options].some((o) => o.value === prev)) {
+      select.value = prev;
+    }
+  } catch (_err) {
+    // keep existing options
+  }
+}
+
+async function loadAdsCampaignsFromCache() {
+  const { dateFrom, dateTo, sourceId } = _adsReadPeriod();
+  if (!(dateFrom && dateTo)) {
+    _adsSetInfo("adsCampaignsInfo", "Укажите обе даты периода", "err");
+    return;
+  }
+  if (dateFrom > dateTo) {
+    _adsSetInfo("adsCampaignsInfo", "Дата «с» не может быть позже даты «по»", "err");
+    return;
+  }
+  const q = new URLSearchParams({ date_from: dateFrom, date_to: dateTo });
+  if (sourceId) q.set("source_id", String(sourceId));
+  try {
+    const res = await fetch(`/api/ads/campaigns?${q.toString()}`, { credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (info) info.textContent = data.detail || "Не удалось загрузить кампании";
+      _adsSetInfo("adsCampaignsInfo", data.detail || "Не удалось загрузить кампании", "err");
       return;
     }
-    if (info) {
-      info.textContent = data.detail || "Синхронизация ещё не подключена";
-    }
-    if (tbody && (!data.items || !data.items.length)) {
-      tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#64748b;padding:16px 8px">
-        Нет данных. Подключите WB-источник с токеном категории Promotion, затем дождитесь этапа синхронизации.
-      </td></tr>`;
-    }
-    const kpi = document.getElementById("adsKpiCampaigns");
-    if (kpi) kpi.textContent = String(Number(data.count || 0));
+    _adsRenderCampaigns(data);
+    _adsSetInfo(
+      "adsCampaignsInfo",
+      data.count
+        ? `Показано кампаний: ${data.count} (кэш за ${dateFrom} — ${dateTo})`
+        : `Нет сохранённых данных за ${dateFrom} — ${dateTo}. Нажмите «Обновить из WB».`,
+      data.count ? "ok" : ""
+    );
   } catch (err) {
-    if (info) info.textContent = err.message || String(err);
+    _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
   }
+}
+window.loadAdsCampaignsFromCache = loadAdsCampaignsFromCache;
+
+async function syncAdsCampaigns() {
+  if (adsState.syncing) return;
+  const { dateFrom, dateTo, sourceId } = _adsReadPeriod();
+  if (!(dateFrom && dateTo)) {
+    _adsSetInfo("adsCampaignsInfo", "Укажите обе даты периода", "err");
+    return;
+  }
+  if (dateFrom > dateTo) {
+    _adsSetInfo("adsCampaignsInfo", "Дата «с» не может быть позже даты «по»", "err");
+    return;
+  }
+  const btn = document.getElementById("adsCampaignsRefreshBtn");
+  const loadBtn = document.getElementById("adsCampaignsLoadBtn");
+  adsState.syncing = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Обновление…";
+  }
+  if (loadBtn) loadBtn.disabled = true;
+  _adsSetInfo("adsCampaignsInfo", "Читаем кампании и статистику из WB…", "");
+  try {
+    const payload = { date_from: dateFrom, date_to: dateTo };
+    if (sourceId) payload.source_id = sourceId;
+    const res = await fetch("/api/ads/sync", {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsCampaignsInfo", data.detail || "Синхронизация не удалась", "err");
+      return;
+    }
+    const listing = data.campaigns || {};
+    _adsRenderCampaigns(listing);
+    const sync = data.sync || {};
+    const errCount = Array.isArray(sync.errors) ? sync.errors.length : 0;
+    const okCount = Array.isArray(sync.results) ? sync.results.length : 0;
+    let msg = `Синхронизировано источников: ${okCount}. Кампаний в списке: ${listing.count || 0}.`;
+    if (errCount) {
+      const first = sync.errors[0]?.error || "ошибка";
+      msg += ` Ошибок: ${errCount} (${first}).`;
+    }
+    msg += " Запись ставок выключена.";
+    _adsSetInfo("adsCampaignsInfo", msg, errCount && !okCount ? "err" : "ok");
+  } catch (err) {
+    _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
+  } finally {
+    adsState.syncing = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Обновить из WB";
+    }
+    if (loadBtn) loadBtn.disabled = false;
+  }
+}
+window.syncAdsCampaigns = syncAdsCampaigns;
+
+async function loadAdsCampaignsSection() {
+  _adsEnsureDefaultPeriod();
+  await _adsFillSourceFilter();
+  await loadAdsCampaignsFromCache();
 }
 window.loadAdsCampaignsSection = loadAdsCampaignsSection;
 
