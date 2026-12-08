@@ -43,6 +43,7 @@ from . import wb_fbs as wb_fbs_mod
 from . import ozon_fbs as ozon_fbs_mod
 from . import supply_source_identity as supply_identity
 from . import max_expense_bot as expense_bot_mod
+from . import ads_sources as ads_sources_mod
 
 try:  # pragma: no cover - optional in sqlite-only environments
     import psycopg  # type: ignore
@@ -352,6 +353,28 @@ class AccountUpdateRequest(BaseModel):
 
 
 class AccountStatusRequest(BaseModel):
+    is_active: bool
+
+
+class AdsSourceCreateRequest(BaseModel):
+    marketplace: str = Field(description="wb|ozon|yandex")
+    account_name: str = Field(min_length=2, max_length=120)
+    api_url: str | None = Field(default=None, max_length=2000)
+    api_key: str = Field(min_length=1, max_length=4000)
+    client_id: str | None = Field(default=None, max_length=200)
+    business_id: str | None = Field(default=None, max_length=200)
+
+
+class AdsSourceUpdateRequest(BaseModel):
+    """Edit ads source. Empty api_key keeps the current token."""
+
+    account_name: str | None = Field(default=None, min_length=2, max_length=120)
+    api_key: str | None = Field(default=None, max_length=4000)
+    client_id: str | None = Field(default=None, max_length=200)
+    business_id: str | None = Field(default=None, max_length=200)
+
+
+class AdsSourceStatusRequest(BaseModel):
     is_active: bool
 
 
@@ -5468,6 +5491,151 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 "Источник скрыт. История сохранена и восстановится при повторном "
                 f"добавлении с тем же ID кабинета{f' ({cabinet})' if cabinet else ''}."
             ),
+        }
+
+    # ── Реклама: источники (owner-only, read-first / write_enabled=false) ──
+
+    @app.get("/api/ads/sources")
+    def list_ads_sources(request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        items = ads_sources_mod.list_sources(
+            repository, user_id=owner_id, include_secrets=True
+        )
+        return {"items": items, "count": len(items)}
+
+    @app.post("/api/ads/sources")
+    def create_ads_source(
+        request: Request, payload: AdsSourceCreateRequest
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        marketplace = payload.marketplace.strip().lower()
+        if marketplace not in {"wb", "ozon", "yandex"}:
+            raise HTTPException(status_code=400, detail="Некорректный маркетплейс")
+        if marketplace == "ozon" and not (payload.client_id or "").strip():
+            raise HTTPException(status_code=400, detail="Для OZON требуется Client-Id")
+        if marketplace == "wb" and not (payload.client_id or "").strip():
+            raise HTTPException(status_code=400, detail="Для WB требуется ID кабинета")
+        if marketplace == "yandex" and not (payload.business_id or "").strip():
+            raise HTTPException(
+                status_code=400, detail="Для Яндекс Маркета требуется Business ID"
+            )
+        try:
+            item = ads_sources_mod.create_source(
+                repository,
+                user_id=owner_id,
+                marketplace=marketplace,
+                account_name=payload.account_name.strip(),
+                api_key=payload.api_key.strip(),
+                api_url=payload.api_url,
+                client_id=(payload.client_id or "").strip() or None,
+                business_id=(payload.business_id or "").strip() or None,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": item, "revived": bool(item.get("revived"))}
+
+    @app.patch("/api/ads/sources/{source_id}")
+    def update_ads_source(
+        source_id: int, request: Request, payload: AdsSourceUpdateRequest
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        existing = ads_sources_mod.get_source(
+            repository, user_id=owner_id, source_id=source_id, include_secrets=False
+        )
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Источник рекламы не найден")
+        marketplace = str(existing.get("marketplace") or "").strip().lower()
+        api_key_value: str | None = None
+        if payload.api_key is not None:
+            cleaned = payload.api_key.strip()
+            api_key_value = cleaned or None
+        client_id_value = payload.client_id
+        business_id_value = payload.business_id
+        if marketplace in {"ozon", "wb"} and client_id_value is not None and not client_id_value.strip():
+            detail = (
+                "Для OZON требуется Client-Id"
+                if marketplace == "ozon"
+                else "Для WB требуется ID кабинета"
+            )
+            raise HTTPException(status_code=400, detail=detail)
+        if marketplace == "yandex" and business_id_value is not None and not business_id_value.strip():
+            raise HTTPException(
+                status_code=400, detail="Для Яндекс Маркета требуется Business ID"
+            )
+        try:
+            updated = ads_sources_mod.update_source(
+                repository,
+                user_id=owner_id,
+                source_id=source_id,
+                account_name=payload.account_name,
+                api_key=api_key_value,
+                client_id=client_id_value if marketplace in {"ozon", "wb"} else None,
+                business_id=business_id_value if marketplace == "yandex" else None,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Источник рекламы не найден")
+        return {"ok": True, "item": updated}
+
+    @app.post("/api/ads/sources/{source_id}/status")
+    def update_ads_source_status(
+        source_id: int, request: Request, payload: AdsSourceStatusRequest
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        existing = ads_sources_mod.get_source(
+            repository, user_id=owner_id, source_id=source_id, include_secrets=False
+        )
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Источник рекламы не найден")
+        updated = ads_sources_mod.update_source_status(
+            repository,
+            user_id=owner_id,
+            source_id=source_id,
+            is_active=payload.is_active,
+        )
+        if not updated:
+            raise HTTPException(status_code=404, detail="Источник рекламы не найден")
+        return {"ok": True}
+
+    @app.delete("/api/ads/sources/{source_id}")
+    def delete_ads_source(source_id: int, request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        existing = ads_sources_mod.get_source(
+            repository, user_id=owner_id, source_id=source_id, include_secrets=False
+        )
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Источник рекламы не найден")
+        deleted = ads_sources_mod.delete_source(
+            repository, user_id=owner_id, source_id=source_id
+        )
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Источник рекламы не найден")
+        cabinet = str(existing.get("external_account_id") or "").strip()
+        return {
+            "ok": True,
+            "soft_deleted": True,
+            "detail": (
+                "Источник скрыт. При повторном добавлении с тем же ID кабинета"
+                f"{f' ({cabinet})' if cabinet else ''} данные восстановятся."
+            ),
+        }
+
+    @app.get("/api/ads/campaigns")
+    def list_ads_campaigns(request: Request) -> dict[str, object]:
+        """P0 stub: campaigns sync arrives in P1. Always empty, never writes to MP."""
+        _require_tenant_owner(request)
+        return {
+            "items": [],
+            "count": 0,
+            "sync_supported": False,
+            "write_enabled": False,
+            "detail": "Синхронизация кампаний появится на следующем этапе. Сейчас доступны только источники.",
         }
 
     @app.get("/api/templates")

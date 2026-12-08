@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=458" />
+  <link rel="stylesheet" href="/static/style.css?v=459" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -85,6 +85,18 @@
           <div id="nav-group-bots" style="overflow:hidden;transition:max-height 0.3s ease,margin-bottom 0.3s ease">
             <a id="nav-bots-expense" class="nav-item" href="#" onclick="showSection('bots-expense')" style="display:none">
               <span class="nav-item-icon">⊕</span> Бот затрат
+            </a>
+          </div>
+
+          <div id="nav-group-ads-header" class="nav-section-label nav-collapsible" style="margin-top:8px;display:none;cursor:pointer;user-select:none" onclick="toggleNavGroup('ads')">
+            Реклама &nbsp;&nbsp;<span id="nav-group-ads-arrow" class="nav-collapse-arrow">▾</span>
+          </div>
+          <div id="nav-group-ads" style="overflow:hidden;transition:max-height 0.3s ease,margin-bottom 0.3s ease">
+            <a id="nav-ads-campaigns" class="nav-item" href="#" onclick="showSection('ads-campaigns')" style="display:none">
+              <span class="nav-item-icon">▣</span> Кампании
+            </a>
+            <a id="nav-ads-sources" class="nav-item" href="#" onclick="showSection('ads-sources')" style="display:none">
+              <span class="nav-item-icon">≡</span> Источники
             </a>
           </div>
 
@@ -7532,6 +7544,162 @@
     </div>
   </div>
 
+      <section id="section-ads-campaigns" class="hidden">
+        <div class="row row-between">
+          <h3 class="section-title">Реклама — Кампании</h3>
+        </div>
+        <p class="small" style="margin:0 0 16px;color:#64748b;max-width:640px">
+          Сначала подключите источники во вкладке «Источники». Выгрузка кампаний WB и метрик
+          появится на следующем этапе. Сейчас раздел только для наблюдения — ставки и бюджет
+          через сервис не меняются.
+        </p>
+        <div class="panel">
+          <div class="row row-between" style="gap:12px;flex-wrap:wrap">
+            <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+              <div>
+                <label class="small" for="adsCampaignsPeriodFrom" style="display:block;margin-bottom:4px">С даты</label>
+                <input id="adsCampaignsPeriodFrom" type="date" disabled title="Доступно после синхронизации" />
+              </div>
+              <div>
+                <label class="small" for="adsCampaignsPeriodTo" style="display:block;margin-bottom:4px">По дату</label>
+                <input id="adsCampaignsPeriodTo" type="date" disabled title="Доступно после синхронизации" />
+              </div>
+              <button type="button" class="secondary" id="adsCampaignsRefreshBtn" disabled title="Синхронизация появится на следующем этапе">Обновить</button>
+            </div>
+            <span id="adsCampaignsInfo" class="small" style="color:#64748b">Синхронизация ещё не подключена</span>
+          </div>
+          <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:16px">
+            <div class="bots-expense-kpi-card" style="min-width:120px">
+              <div class="bots-expense-kpi-value" id="adsKpiSpend">—</div>
+              <div class="bots-expense-kpi-label">Расход</div>
+            </div>
+            <div class="bots-expense-kpi-card" style="min-width:120px">
+              <div class="bots-expense-kpi-value" id="adsKpiDrr">—</div>
+              <div class="bots-expense-kpi-label">ДРР %</div>
+            </div>
+            <div class="bots-expense-kpi-card" style="min-width:120px">
+              <div class="bots-expense-kpi-value" id="adsKpiOrders">—</div>
+              <div class="bots-expense-kpi-label">Заказы</div>
+            </div>
+            <div class="bots-expense-kpi-card" style="min-width:120px">
+              <div class="bots-expense-kpi-value" id="adsKpiCampaigns">—</div>
+              <div class="bots-expense-kpi-label">Кампании</div>
+            </div>
+          </div>
+          <div class="table-wrap" style="margin-top:16px">
+            <table>
+              <thead>
+                <tr>
+                  <th>Кампания</th>
+                  <th>Статус</th>
+                  <th>Тип ставки</th>
+                  <th>Расход</th>
+                  <th>ДРР %</th>
+                  <th>Автопилот</th>
+                </tr>
+              </thead>
+              <tbody id="adsCampaignsTbody">
+                <tr>
+                  <td colspan="6" class="small" style="color:#64748b;padding:16px 8px">
+                    Нет данных. Подключите WB-источник с токеном категории Promotion, затем дождитесь этапа синхронизации.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="section-ads-sources" class="hidden">
+        <div class="row row-between">
+          <h3 class="section-title">Реклама — Источники</h3>
+          <button type="button" onclick="toggleAdsSourceForm(true)">+ Добавить источник</button>
+        </div>
+        <p class="small" style="margin:0 0 16px;color:#64748b;max-width:640px">
+          Отдельные кабинеты для рекламы (не путать с отзывами и поставками). Для WB нужен токен
+          категории <strong>Promotion</strong>. Запись ставок по умолчанию выключена —
+          автопилот подключается отдельно на каждую РК.
+        </p>
+        <div id="adsSourcesInfo" class="small" style="margin-bottom:12px"></div>
+
+        <div id="adsAddSourceForm" class="source-form panel hidden" style="margin-bottom:16px">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <select id="adsNewSourceMarketplace" onchange="onAdsSourceMarketplaceChange()">
+              <option value="wb">Wildberries</option>
+              <option value="ozon">Ozon</option>
+              <option value="yandex">Яндекс Маркет</option>
+            </select>
+            <input id="adsNewSourceName" type="text" placeholder="Название кабинета" />
+          </div>
+          <div id="adsCabinetIdField" class="row" style="margin-top:8px">
+            <input id="adsNewSourceClientId" type="text" placeholder="ID кабинета WB" style="min-width:240px" />
+          </div>
+          <div id="adsYandexBusinessIdField" class="row hidden" style="margin-top:8px">
+            <input id="adsNewSourceBusinessId" type="text" placeholder="Business ID (ЯМ)" style="min-width:240px" />
+          </div>
+          <div class="row" style="margin-top:8px">
+            <textarea id="adsNewSourceApiToken" class="textarea-compact" placeholder="Токен / ключ API (для WB — категория Promotion)" rows="3" style="width:100%;max-width:560px"></textarea>
+          </div>
+          <div class="row" style="margin-top:12px;gap:8px">
+            <button type="button" onclick="createAdsSource()">Сохранить источник</button>
+            <button type="button" class="secondary" onclick="toggleAdsSourceForm(false)">Отмена</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>№</th>
+                  <th>Маркетплейс</th>
+                  <th>Название</th>
+                  <th>ID кабинета</th>
+                  <th>Ключ</th>
+                  <th>Активен</th>
+                  <th>Запись</th>
+                  <th>Действия</th>
+                </tr>
+              </thead>
+              <tbody id="adsSourcesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="editAdsSourceModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="editAdsSourceTitle" onclick="if(event.target===this)closeEditAdsSourceModal()">
+          <div class="modal-card" style="max-width:480px">
+            <div class="modal-card-header">
+              <h4 class="no-margin" id="editAdsSourceTitle">Редактировать источник рекламы</h4>
+              <button type="button" class="modal-close-btn" onclick="closeEditAdsSourceModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div style="padding:20px;display:flex;flex-direction:column;gap:16px">
+              <div class="small" id="editAdsSourceMarketplaceLabel" style="color:#64748b"></div>
+              <div>
+                <label class="small" for="editAdsSourceName" style="display:block;margin-bottom:6px">Название кабинета</label>
+                <input id="editAdsSourceName" type="text" placeholder="Название кабинета" style="width:100%" />
+              </div>
+              <div id="editAdsSourceCabinetField">
+                <label class="small" for="editAdsSourceClientId" id="editAdsSourceCabinetLabel" style="display:block;margin-bottom:6px">ID кабинета</label>
+                <input id="editAdsSourceClientId" type="text" placeholder="ID кабинета" style="width:100%" />
+              </div>
+              <div id="editAdsSourceYandexBusinessField" class="hidden">
+                <label class="small" for="editAdsSourceBusinessId" style="display:block;margin-bottom:6px">Business ID</label>
+                <input id="editAdsSourceBusinessId" type="text" placeholder="Business ID" style="width:100%" />
+              </div>
+              <div>
+                <label class="small" for="editAdsSourceApiToken" style="display:block;margin-bottom:6px">Токен / ключ API</label>
+                <textarea id="editAdsSourceApiToken" class="textarea-compact" placeholder="Оставьте пустым, чтобы не менять текущий ключ" rows="3" style="width:100%"></textarea>
+              </div>
+              <div id="editAdsSourceInfo" class="small"></div>
+              <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button type="button" class="secondary" onclick="closeEditAdsSourceModal()">Отмена</button>
+                <button type="button" id="editAdsSourceSaveBtn" onclick="saveEditAdsSource()">Сохранить</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="section-bots-expense" class="hidden">
         <div class="row row-between bots-expense-header">
           <h3 class="section-title bots-expense-title">Бот затрат</h3>
@@ -9263,7 +9431,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=742"></script>
+  <script src="/static/app.js?v=743"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

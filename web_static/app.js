@@ -120,7 +120,7 @@ const UI_REFRESH_MS = 60000;        // refresh chat list from DB every 60s (afte
 const CHANNEL_ICONS = { "Отзывы": "⭐", "Вопросы": "❓", "Чаты": "💬" };
 const ACTIVE_SECTION_STORAGE_KEY = "feedpilot_active_section";
 const ACTIVE_SETTINGS_TAB_STORAGE_KEY = "feedpilot_active_settings_tab";
-const SECTION_IDS = ["reviews", "conversations", "chats", "analytics", "settings", "stock-settings", "stock-work", "supplies-wb", "supplies-wb-fbs", "supplies-ozon", "supplies-ozon-fbs", "supplies-balances", "supplies-poa", "supplies-certificates", "supplies-settings", "supply-planning", "salary", "salary-settings", "bots-expense", "team", "profile"];
+const SECTION_IDS = ["reviews", "conversations", "chats", "analytics", "settings", "stock-settings", "stock-work", "supplies-wb", "supplies-wb-fbs", "supplies-ozon", "supplies-ozon-fbs", "supplies-balances", "supplies-poa", "supplies-certificates", "supplies-settings", "supply-planning", "salary", "salary-settings", "bots-expense", "ads-campaigns", "ads-sources", "team", "profile"];
 const SETTINGS_TAB_IDS = ["sources", "rules", "templates", "recommendations", "products", "materials", "template-variables"];
 const APP_BOOT_HIDE_CLASS = "app-boot-hidden";
 const MOBILE_NAV_BREAKPOINT_PX = 900;
@@ -560,6 +560,7 @@ function canViewSection(section) {
   if (section === "salary")         return permissions.can_view_salary || isTenantOwner();
   if (section === "salary-settings") return isTenantOwner() || permissions.can_view_salary_settings;
   if (section === "bots-expense") return isTenantOwner();
+  if (section === "ads-campaigns" || section === "ads-sources") return isTenantOwner();
   if (section === "supplies-wb")  return permissions.can_view_wb_supplies || (permissions.can_view_supplies && isTenantOwner());
   if (section === "supplies-wb-fbs") return permissions.can_view_wb_fbs_supplies || (permissions.can_view_supplies && isTenantOwner());
   if (section === "supplies-ozon") return permissions.can_view_ozon_supplies || (permissions.can_view_supplies && isTenantOwner());
@@ -726,6 +727,24 @@ function initNavGroups() {
     if (botsHeader) botsHeader.style.display = "none";
     if (botsWrapper) { botsWrapper.style.maxHeight = "0px"; botsWrapper.style.overflow = "hidden"; }
   }
+
+  // Ads section: tenant owner only (below Боты)
+  const adsHeader = document.getElementById("nav-group-ads-header");
+  const adsWrapper = document.getElementById("nav-group-ads");
+  if (isTenantOwner()) {
+    if (adsHeader) adsHeader.style.display = "";
+    const adsCampaignsNav = document.getElementById("nav-ads-campaigns");
+    const adsSourcesNav = document.getElementById("nav-ads-sources");
+    if (adsCampaignsNav) adsCampaignsNav.style.display = "";
+    if (adsSourcesNav) adsSourcesNav.style.display = "";
+    if (adsWrapper) {
+      const collapsed = Boolean(states["ads"]);
+      _applyNavGroup("ads", collapsed, false);
+    }
+  } else {
+    if (adsHeader) adsHeader.style.display = "none";
+    if (adsWrapper) { adsWrapper.style.maxHeight = "0px"; adsWrapper.style.overflow = "hidden"; }
+  }
 }
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -785,6 +804,12 @@ function showSection(section, options = {}) {
   }
   if (section === "bots-expense") {
     loadExpenseBotSection();
+  }
+  if (section === "ads-campaigns") {
+    loadAdsCampaignsSection();
+  }
+  if (section === "ads-sources") {
+    loadAdsSources();
   }
   // Refresh chat list when navigating back to chats so Dmitry's message
   // doesn't disappear due to stale background-timer data.
@@ -847,6 +872,8 @@ function sectionLabel(section) {
     salary: "Моя зарплата",
     "salary-settings": "Зарплата — Настройки",
     "bots-expense": "Бот затрат",
+    "ads-campaigns": "Реклама — Кампании",
+    "ads-sources": "Реклама — Источники",
     team: "Команда",
     "supplies-wb": "Поставки — ВБ",
     "supplies-wb-fbs": "Поставки — ВБ ФБС",
@@ -47373,3 +47400,327 @@ async function downloadExpenseBotExcel() {
   }
 }
 window.downloadExpenseBotExcel = downloadExpenseBotExcel;
+
+// ── Реклама (P0: sources + campaigns stub) ───────────────────────────────────
+
+const adsState = { sources: [] };
+let _editAdsSourceId = null;
+let _editAdsSourceMarketplace = "";
+
+function _adsSetInfo(elId, text, kind) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  el.textContent = text || "";
+  el.style.color = kind === "err" ? "#b91c1c" : kind === "ok" ? "#15803d" : "";
+}
+
+async function loadAdsCampaignsSection() {
+  const info = document.getElementById("adsCampaignsInfo");
+  const tbody = document.getElementById("adsCampaignsTbody");
+  try {
+    const res = await fetch("/api/ads/campaigns", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (info) info.textContent = data.detail || "Не удалось загрузить кампании";
+      return;
+    }
+    if (info) {
+      info.textContent = data.detail || "Синхронизация ещё не подключена";
+    }
+    if (tbody && (!data.items || !data.items.length)) {
+      tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#64748b;padding:16px 8px">
+        Нет данных. Подключите WB-источник с токеном категории Promotion, затем дождитесь этапа синхронизации.
+      </td></tr>`;
+    }
+    const kpi = document.getElementById("adsKpiCampaigns");
+    if (kpi) kpi.textContent = String(Number(data.count || 0));
+  } catch (err) {
+    if (info) info.textContent = err.message || String(err);
+  }
+}
+window.loadAdsCampaignsSection = loadAdsCampaignsSection;
+
+function toggleAdsSourceForm(show) {
+  const form = document.getElementById("adsAddSourceForm");
+  if (!form) return;
+  form.classList.toggle("hidden", !show);
+  if (show) onAdsSourceMarketplaceChange();
+}
+window.toggleAdsSourceForm = toggleAdsSourceForm;
+
+function onAdsSourceMarketplaceChange() {
+  const mp = document.getElementById("adsNewSourceMarketplace")?.value || "wb";
+  const cabinet = document.getElementById("adsCabinetIdField");
+  const yandex = document.getElementById("adsYandexBusinessIdField");
+  const clientInput = document.getElementById("adsNewSourceClientId");
+  if (cabinet) cabinet.classList.toggle("hidden", mp === "yandex");
+  if (yandex) yandex.classList.toggle("hidden", mp !== "yandex");
+  if (clientInput) {
+    clientInput.placeholder = mp === "ozon" ? "Client-Id" : "ID кабинета WB";
+  }
+}
+window.onAdsSourceMarketplaceChange = onAdsSourceMarketplaceChange;
+
+async function loadAdsSources() {
+  const tbody = document.getElementById("adsSourcesTbody");
+  const info = document.getElementById("adsSourcesInfo");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+  try {
+    const res = await fetch("/api/ads/sources", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsSourcesInfo", data.detail || "Ошибка загрузки источников", "err");
+      return;
+    }
+    const items = Array.isArray(data.items) ? data.items : [];
+    adsState.sources = items;
+    _adsSetInfo(
+      "adsSourcesInfo",
+      items.length ? `Подключено источников: ${items.length}` : "Источники пока не подключены",
+      ""
+    );
+    for (const source of items) {
+      const tr = document.createElement("tr");
+      const rawApiKey = String(source.api_key || "").trim();
+      const apiKeyPreview = String(source.api_key_preview || "-");
+      const maskedApiKey = rawApiKey && typeof smartMaskSecret === "function"
+        ? smartMaskSecret(rawApiKey)
+        : apiKeyPreview;
+      const extra = source.extra || {};
+      const cabinetId = String(source.marketplace || "").toLowerCase() === "yandex"
+        ? (source.external_account_id || extra.business_id || "-")
+        : (source.external_account_id || extra.client_id || "-");
+      const writeLabel = source.write_enabled ? "Вкл" : "Выкл";
+      tr.innerHTML = `
+        <td>${esc(source.id)}</td>
+        <td>${esc(labelFromMap(marketplaceLabels, source.marketplace))}</td>
+        <td>${esc(source.account_name)}</td>
+        <td>${esc(cabinetId)}</td>
+        <td title="${esc(rawApiKey || apiKeyPreview)}">${esc(maskedApiKey || "-")}</td>
+        <td>${esc(source.is_active ? "Да" : "Нет")}</td>
+        <td title="Запись ставок/бюджета. По умолчанию выключена">${esc(writeLabel)}</td>
+        <td>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button type="button" class="secondary" onclick="openEditAdsSourceModal(${Number(source.id)})">Изменить</button>
+            <button type="button" class="secondary" onclick="toggleAdsSource(${Number(source.id)}, ${source.is_active ? "false" : "true"})">
+              ${source.is_active ? "Отключить" : "Включить"}
+            </button>
+            <button type="button" class="icon-btn danger" title="Удалить источник" onclick="deleteAdsSource(${Number(source.id)})">🗑</button>
+          </div>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    }
+  } catch (err) {
+    _adsSetInfo("adsSourcesInfo", err.message || String(err), "err");
+  }
+}
+window.loadAdsSources = loadAdsSources;
+
+async function createAdsSource() {
+  const marketplace = document.getElementById("adsNewSourceMarketplace")?.value || "wb";
+  const accountName = document.getElementById("adsNewSourceName")?.value.trim() || "";
+  const apiToken = document.getElementById("adsNewSourceApiToken")?.value.trim() || "";
+  const clientId = document.getElementById("adsNewSourceClientId")?.value.trim() || "";
+  const businessId = document.getElementById("adsNewSourceBusinessId")?.value.trim() || "";
+
+  if (!accountName) {
+    _adsSetInfo("adsSourcesInfo", "Укажите название кабинета", "err");
+    return;
+  }
+  if (!apiToken) {
+    _adsSetInfo("adsSourcesInfo", "Укажите токен доступа", "err");
+    return;
+  }
+  if ((marketplace === "ozon" || marketplace === "wb") && !clientId) {
+    _adsSetInfo(
+      "adsSourcesInfo",
+      marketplace === "ozon" ? "Укажите Client-Id для OZON" : "Укажите ID кабинета для WB",
+      "err"
+    );
+    return;
+  }
+  if (marketplace === "yandex" && !businessId) {
+    _adsSetInfo("adsSourcesInfo", "Укажите Business ID для Яндекс Маркета", "err");
+    return;
+  }
+
+  const payload = {
+    marketplace,
+    account_name: accountName,
+    api_key: apiToken,
+    client_id: (marketplace === "ozon" || marketplace === "wb") ? clientId : null,
+    business_id: marketplace === "yandex" ? businessId : null,
+  };
+  try {
+    const res = await fetch("/api/ads/sources", {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsSourcesInfo", data.detail || "Не удалось сохранить источник", "err");
+      return;
+    }
+    _adsSetInfo(
+      "adsSourcesInfo",
+      data.revived ? "Источник восстановлен." : "Источник добавлен. Запись в API выключена.",
+      "ok"
+    );
+    const nameEl = document.getElementById("adsNewSourceName");
+    const tokenEl = document.getElementById("adsNewSourceApiToken");
+    const clientEl = document.getElementById("adsNewSourceClientId");
+    const bizEl = document.getElementById("adsNewSourceBusinessId");
+    if (nameEl) nameEl.value = "";
+    if (tokenEl) tokenEl.value = "";
+    if (clientEl) clientEl.value = "";
+    if (bizEl) bizEl.value = "";
+    toggleAdsSourceForm(false);
+    await loadAdsSources();
+  } catch (err) {
+    _adsSetInfo("adsSourcesInfo", err.message || String(err), "err");
+  }
+}
+window.createAdsSource = createAdsSource;
+
+window.openEditAdsSourceModal = function(sourceId) {
+  const source = (adsState.sources || []).find((item) => Number(item.id) === Number(sourceId));
+  if (!source) {
+    _adsSetInfo("adsSourcesInfo", "Источник не найден. Обновите список.", "err");
+    return;
+  }
+  _editAdsSourceId = Number(source.id);
+  _editAdsSourceMarketplace = String(source.marketplace || "").toLowerCase();
+  const mpLabel = labelFromMap(marketplaceLabels, source.marketplace);
+  const mpEl = document.getElementById("editAdsSourceMarketplaceLabel");
+  if (mpEl) mpEl.textContent = `Маркетплейс: ${mpLabel} · №${source.id}`;
+  const nameEl = document.getElementById("editAdsSourceName");
+  if (nameEl) nameEl.value = String(source.account_name || "");
+  const extra = source.extra || {};
+  const clientEl = document.getElementById("editAdsSourceClientId");
+  if (clientEl) clientEl.value = String(source.external_account_id || extra.client_id || "");
+  const businessEl = document.getElementById("editAdsSourceBusinessId");
+  if (businessEl) businessEl.value = String(source.external_account_id || extra.business_id || "");
+  const tokenEl = document.getElementById("editAdsSourceApiToken");
+  if (tokenEl) tokenEl.value = "";
+  const showCabinet = _editAdsSourceMarketplace === "ozon" || _editAdsSourceMarketplace === "wb";
+  document.getElementById("editAdsSourceCabinetField")?.classList.toggle("hidden", !showCabinet);
+  document.getElementById("editAdsSourceYandexBusinessField")?.classList.toggle(
+    "hidden",
+    _editAdsSourceMarketplace !== "yandex"
+  );
+  const cabinetLabel = document.getElementById("editAdsSourceCabinetLabel");
+  if (cabinetLabel) {
+    cabinetLabel.textContent = _editAdsSourceMarketplace === "ozon" ? "Client-Id" : "ID кабинета WB";
+  }
+  _adsSetInfo("editAdsSourceInfo", "", "");
+  document.getElementById("editAdsSourceModal")?.classList.remove("hidden");
+};
+
+window.closeEditAdsSourceModal = function() {
+  document.getElementById("editAdsSourceModal")?.classList.add("hidden");
+  _editAdsSourceId = null;
+  _editAdsSourceMarketplace = "";
+};
+
+window.saveEditAdsSource = async function() {
+  if (!_editAdsSourceId) return;
+  const accountName = document.getElementById("editAdsSourceName")?.value.trim() || "";
+  const apiToken = document.getElementById("editAdsSourceApiToken")?.value.trim() || "";
+  const clientId = document.getElementById("editAdsSourceClientId")?.value.trim() || "";
+  const businessId = document.getElementById("editAdsSourceBusinessId")?.value.trim() || "";
+  if (!accountName) {
+    _adsSetInfo("editAdsSourceInfo", "Укажите название кабинета", "err");
+    return;
+  }
+  if ((_editAdsSourceMarketplace === "ozon" || _editAdsSourceMarketplace === "wb") && !clientId) {
+    _adsSetInfo(
+      "editAdsSourceInfo",
+      _editAdsSourceMarketplace === "ozon" ? "Для OZON укажите Client-Id" : "Для WB укажите ID кабинета",
+      "err"
+    );
+    return;
+  }
+  if (_editAdsSourceMarketplace === "yandex" && !businessId) {
+    _adsSetInfo("editAdsSourceInfo", "Для Яндекс Маркета укажите Business ID", "err");
+    return;
+  }
+  const payload = { account_name: accountName };
+  if (apiToken) payload.api_key = apiToken;
+  if (_editAdsSourceMarketplace === "ozon" || _editAdsSourceMarketplace === "wb") {
+    payload.client_id = clientId;
+  }
+  if (_editAdsSourceMarketplace === "yandex") payload.business_id = businessId;
+
+  const btn = document.getElementById("editAdsSourceSaveBtn");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Сохранение…";
+  }
+  try {
+    const res = await fetch(`/api/ads/sources/${_editAdsSourceId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("editAdsSourceInfo", data.detail || "Не удалось сохранить", "err");
+      return;
+    }
+    closeEditAdsSourceModal();
+    _adsSetInfo("adsSourcesInfo", "Источник обновлён.", "ok");
+    await loadAdsSources();
+  } catch (err) {
+    _adsSetInfo("editAdsSourceInfo", err.message || String(err), "err");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Сохранить";
+    }
+  }
+};
+
+window.toggleAdsSource = async function(sourceId, isActive) {
+  try {
+    const res = await fetch(`/api/ads/sources/${sourceId}/status`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify({ is_active: Boolean(isActive) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsSourcesInfo", data.detail || "Не удалось изменить статус", "err");
+      return;
+    }
+    await loadAdsSources();
+  } catch (err) {
+    _adsSetInfo("adsSourcesInfo", err.message || String(err), "err");
+  }
+};
+
+window.deleteAdsSource = async function(sourceId) {
+  if (!window.confirm("Скрыть источник рекламы? При повторном добавлении с тем же ID данные восстановятся.")) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/ads/sources/${sourceId}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsSourcesInfo", data.detail || "Не удалось удалить", "err");
+      return;
+    }
+    _adsSetInfo("adsSourcesInfo", data.detail || "Источник скрыт.", "ok");
+    await loadAdsSources();
+  } catch (err) {
+    _adsSetInfo("adsSourcesInfo", err.message || String(err), "err");
+  }
+};
