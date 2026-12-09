@@ -28,6 +28,19 @@ def test_suggest_minus_heuristic() -> None:
     assert rows[0]["norm_query"] == "плохо"
 
 
+def test_merge_minus_keeps_existing() -> None:
+    merged = ads_minus.merge_minus_items(
+        existing={10: ["старая"]},
+        suggestions=[
+            {"nm_id": 10, "norm_query": "новая"},
+            {"nm_id": 11, "norm_query": "ещё"},
+        ],
+    )
+    by_nm = {row["nm_id"]: row["norm_queries"] for row in merged}
+    assert by_nm[10] == ["старая", "новая"]
+    assert by_nm[11] == ["ещё"]
+
+
 def test_set_minus_in_write_paths() -> None:
     assert "/adv/v0/normquery/set-minus" in ads_wb.WRITE_POST_PATHS
     assert "/adv/v1/budget/deposit" not in ads_wb.WRITE_POST_PATHS

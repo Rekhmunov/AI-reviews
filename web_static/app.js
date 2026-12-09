@@ -47745,14 +47745,23 @@ async function suggestAdsMinusFromDetail() {
       box.textContent = "Подходящих кластеров нет (нужны клики без заказов).";
       return;
     }
-    const byNm = new Map();
-    for (const row of items) {
-      const nm = Number(row.nm_id || 0);
-      if (!byNm.has(nm)) byNm.set(nm, []);
-      byNm.get(nm).push(row);
-    }
+    // WB set-minus replaces the whole list — always send merged (existing ∪ suggestions).
+    const payloadItems = Array.isArray(data.merged_items) && data.merged_items.length
+      ? data.merged_items
+      : (() => {
+          const byNm = new Map();
+          for (const row of items) {
+            const nm = Number(row.nm_id || 0);
+            if (!byNm.has(nm)) byNm.set(nm, []);
+            byNm.get(nm).push(row.norm_query);
+          }
+          return [...byNm.entries()].map(([nm_id, phrases]) => ({
+            nm_id,
+            norm_queries: phrases,
+          }));
+        })();
     box.innerHTML = `
-      <div style="margin-bottom:8px">Кандидаты (${items.length}). Dry-run по умолчанию — в WB не пишем.</div>
+      <div style="margin-bottom:8px">Кандидаты (${items.length}). Apply = текущие ∪ новые (без потери старых).</div>
       <ul style="margin:0;padding-left:18px">
         ${items.slice(0, 30).map((r) => `<li>${esc(r.norm_query)} · NM ${esc(r.nm_id)} · ${esc(r.reason)} · клики ${esc(r.clicks)}</li>`).join("")}
       </ul>
@@ -47762,16 +47771,12 @@ async function suggestAdsMinusFromDetail() {
       </div>
       <div id="adsMinusApplyInfo" class="small" style="margin-top:8px;color:#64748b"></div>
     `;
-    const payloadItems = [...byNm.entries()].map(([nm_id, rows]) => ({
-      nm_id,
-      norm_queries: rows.map((r) => r.norm_query),
-    }));
     document.getElementById("adsMinusDryRunBtn")?.addEventListener("click", () => {
       applyAdsMinusSuggested(payloadItems, true);
     });
     document.getElementById("adsMinusLiveBtn")?.addEventListener("click", () => {
       const ok = window.confirm(
-        "Отправить минус-фразы в WB?\nНужен write_enabled у источника. Пустой список на NM очищает минус."
+        "Отправить минус-фразы в WB?\nНужен write_enabled у источника.\nБудет отправлен объединённый список (текущие + новые)."
       );
       if (!ok) return;
       applyAdsMinusSuggested(payloadItems, false);

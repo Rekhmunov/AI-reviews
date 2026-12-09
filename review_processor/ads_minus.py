@@ -148,6 +148,53 @@ def apply_minus_phrases(
     }
 
 
+def _existing_minus_map(minus_blocks: object) -> dict[int, list[str]]:
+    out: dict[int, list[str]] = {}
+    if not isinstance(minus_blocks, list):
+        return out
+    for block in minus_blocks:
+        if not isinstance(block, dict):
+            continue
+        nm_id = int(block.get("nm_id") or block.get("nmId") or 0)
+        if nm_id <= 0:
+            continue
+        phrases = block.get("norm_queries") or block.get("normQueries") or []
+        if not isinstance(phrases, list):
+            continue
+        cleaned = [str(x).strip() for x in phrases if str(x).strip()]
+        if not cleaned:
+            continue
+        bucket = out.setdefault(nm_id, [])
+        for p in cleaned:
+            if p not in bucket:
+                bucket.append(p)
+    return out
+
+
+def merge_minus_items(
+    *,
+    existing: dict[int, list[str]],
+    suggestions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Union existing minus phrases with suggestions (never drop current minuses)."""
+    merged: dict[int, list[str]] = {nm: list(phrases) for nm, phrases in existing.items()}
+    for row in suggestions:
+        if not isinstance(row, dict):
+            continue
+        nm_id = int(row.get("nm_id") or 0)
+        phrase = str(row.get("norm_query") or "").strip()
+        if nm_id <= 0 or not phrase:
+            continue
+        bucket = merged.setdefault(nm_id, [])
+        if phrase not in bucket:
+            bucket.append(phrase)
+    return [
+        {"nm_id": nm_id, "norm_queries": phrases}
+        for nm_id, phrases in sorted(merged.items())
+        if phrases
+    ]
+
+
 def suggest_for_campaign(
     repo: Any,
     *,
@@ -169,12 +216,20 @@ def suggest_for_campaign(
     )
     clusters = list(detail.get("clusters") or [])
     suggestions = suggest_minus_phrases(clusters)
+    existing = _existing_minus_map(detail.get("minus_phrases"))
+    merged_items = merge_minus_items(existing=existing, suggestions=suggestions)
     return {
         "suggestions": suggestions,
         "count": len(suggestions),
+        "existing_minus": existing,
+        "merged_items": merged_items,
         "campaign": detail.get("campaign"),
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
         "write_enabled": False,
         "dry_run_default": True,
+        "detail": (
+            "Apply использует merged_items = текущие минус-фразы ∪ suggestions, "
+            "чтобы не стереть уже заданные."
+        ),
     }
