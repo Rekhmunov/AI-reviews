@@ -52,10 +52,11 @@ MUTATING_GET_PATHS: frozenset[str] = frozenset(
 )
 
 # Write POSTs allowed only when client is constructed with allow_write=True.
-# Deposit / set-minus / create campaign stay forbidden even then.
+# Deposit / start / create campaign stay forbidden even then.
 WRITE_POST_PATHS: frozenset[str] = frozenset(
     {
         "/api/advert/v1/bids",
+        "/adv/v0/normquery/set-minus",
     }
 )
 
@@ -192,7 +193,7 @@ class WbAdsClient:
 
     Read: GET (non-mutating) + whitelisted read-only POST.
     Write: only when ``allow_write=True`` and path is in WRITE_* sets.
-    Deposit / start / set-minus are never allowed.
+    Deposit / start are never allowed.
     """
 
     def __init__(
@@ -443,6 +444,27 @@ class WbAdsClient:
         if not self.allow_write:
             raise RuntimeError("WB Ads client forbids pause_campaign (read-only)")
         return self._request("GET", "/adv/v0/pause", params={"id": int(advert_id)})
+
+    def set_minus_phrases(
+        self,
+        *,
+        advert_id: int,
+        nm_id: int,
+        norm_queries: list[str],
+    ) -> Any:
+        """Set minus phrases for advert+nm. Empty list clears all. Needs allow_write."""
+        if not self.allow_write:
+            raise RuntimeError("WB Ads client forbids set_minus_phrases (read-only)")
+        phrases = [str(x).strip() for x in norm_queries if str(x).strip()][:1000]
+        return self._request(
+            "POST",
+            "/adv/v0/normquery/set-minus",
+            body={
+                "advert_id": int(advert_id),
+                "nm_id": int(nm_id),
+                "norm_queries": phrases,
+            },
+        )
 
 
 def _extract_advert_ids_from_count(payload: dict[str, Any]) -> list[tuple[int, str | None]]:
@@ -905,6 +927,21 @@ def sync_wb_sources(
         except Exception as exc:  # noqa: BLE001 — collect per-source, don't abort others
             _log.exception("WB ads sync failed source=%s", sid)
             errors.append({"source_id": sid, "error": str(exc)})
+            try:
+                from . import ads_alerts
+
+                ads_alerts.emit_alert(
+                    repo,
+                    user_id=user_id,
+                    source_id=sid,
+                    advert_id=None,
+                    kind=ads_alerts.KIND_SYNC_ERROR,
+                    severity="error",
+                    title="Ошибка синка WB",
+                    message=str(exc)[:500],
+                )
+            except Exception:  # noqa: BLE001
+                pass
 
     return {
         "ok": not errors or bool(results),

@@ -16,7 +16,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from . import ads_sources, ads_wb
+from . import ads_alerts, ads_sources, ads_wb
 from .repository import ReviewRepository
 
 _log = logging.getLogger(__name__)
@@ -1013,6 +1013,65 @@ def evaluate_campaign(
             "bid_type": bid_type,
         },
     )
+
+    # In-app alerts (cooldown inside emit_alert). Skip force-preview noise.
+    if not force:
+        if decision["action"] == "pause" and "лимит" in str(decision.get("reason") or "").lower():
+            ads_alerts.emit_alert(
+                repo,
+                user_id=user_id,
+                source_id=source_id,
+                advert_id=advert_id,
+                kind=ads_alerts.KIND_DAILY_CAP,
+                severity="warning",
+                title="Дневной лимит расхода",
+                message=str(decision.get("reason") or "Достигнут daily_spend_cap"),
+                details={"today_spend": today_spend, "dry_run": dry_run, "applied": applied},
+            )
+        drr_val = decision.get("drr_pct")
+        target = float(rule.get("target_drr_pct") or 0)
+        if (
+            drr_val is not None
+            and target > 0
+            and float(drr_val) >= target * 2
+            and float(metrics.get("clicks") or 0) >= 20
+        ):
+            ads_alerts.emit_alert(
+                repo,
+                user_id=user_id,
+                source_id=source_id,
+                advert_id=advert_id,
+                kind=ads_alerts.KIND_HIGH_DRR,
+                severity="warning",
+                title="Высокий ДРР",
+                message=f"ДРР {drr_val}% при цели {target}% (РК {advert_id})",
+                details={"drr_pct": drr_val, "target_drr_pct": target},
+            )
+        daily_cap = float(rule.get("daily_spend_cap") or 0)
+        if daily_cap > 0 and today_spend >= daily_cap * 0.8 and today_spend < daily_cap:
+            ads_alerts.emit_alert(
+                repo,
+                user_id=user_id,
+                source_id=source_id,
+                advert_id=advert_id,
+                kind=ads_alerts.KIND_ANOMALY_SPEND,
+                severity="info",
+                title="80% дневного лимита",
+                message=f"Расход сегодня {today_spend:.0f} ₽ из {daily_cap:.0f} ₽",
+                details={"today_spend": today_spend, "daily_spend_cap": daily_cap},
+            )
+        if apply_error and not dry_run:
+            ads_alerts.emit_alert(
+                repo,
+                user_id=user_id,
+                source_id=source_id,
+                advert_id=advert_id,
+                kind=ads_alerts.KIND_APPLY_ERROR,
+                severity="error",
+                title="Ошибка live-записи",
+                message=str(apply_error)[:500],
+                details={"action": decision.get("action")},
+            )
 
     # Cooldown / last_action only for real runs — force preview must not burn the window.
     if (

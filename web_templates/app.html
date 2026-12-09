@@ -7558,9 +7558,12 @@
               <input type="checkbox" id="adsGlobalAutopilotToggle" onchange="saveAdsGlobalAutopilot()" />
               <span>Автоуправление рекламой (глобально)</span>
             </label>
-            <div class="row" style="gap:8px;flex-wrap:wrap">
+            <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
               <button type="button" class="secondary" onclick="runAdsAutopilotNow()">Прогнать автопилот</button>
               <button type="button" class="secondary" onclick="loadAdsAutopilotLog()">Журнал решений</button>
+              <button type="button" class="secondary" id="adsAlertsBtn" onclick="loadAdsAlerts()">
+                Алерты <span id="adsAlertsBadge" class="small" style="margin-left:4px;color:#b45309"></span>
+              </button>
             </div>
           </div>
           <div class="row row-between" style="gap:12px;flex-wrap:wrap">
@@ -7680,8 +7683,34 @@
                 </div>
               </div>
               <div>
-                <h4 class="no-margin" style="margin-bottom:8px">Минус-фразы</h4>
+                <div class="row row-between" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+                  <h4 class="no-margin">Минус-фразы</h4>
+                  <button type="button" class="secondary" id="adsDetailMinusSuggestBtn" onclick="suggestAdsMinusFromDetail()">Предложить минус</button>
+                </div>
                 <div id="adsDetailMinusList" class="small" style="color:#334155"></div>
+                <div id="adsDetailMinusSuggest" class="small" style="margin-top:8px;color:#334155"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="adsAlertsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" onclick="if(event.target===this)closeAdsAlerts()">
+          <div class="modal-card" style="max-width:720px;width:95%;max-height:90vh;display:flex;flex-direction:column">
+            <div class="modal-card-header">
+              <h4 class="no-margin">Алерты рекламы</h4>
+              <button type="button" class="modal-close-btn" onclick="closeAdsAlerts()" aria-label="Закрыть">✕</button>
+            </div>
+            <div class="row" style="padding:12px 20px;gap:8px">
+              <button type="button" class="secondary" onclick="markAllAdsAlertsRead()">Прочитать все</button>
+            </div>
+            <div style="padding:0 20px 16px;overflow:auto">
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Время</th><th>Тип</th><th>РК</th><th>Сообщение</th></tr>
+                  </thead>
+                  <tbody id="adsAlertsTbody"></tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -7793,8 +7822,8 @@
         </div>
         <p class="small" style="margin:0 0 16px;color:#64748b;max-width:640px">
           Отдельные кабинеты для рекламы (не путать с отзывами и поставками). Для WB нужен токен
-          категории <strong>Promotion</strong>. Запись ставок по умолчанию выключена —
-          автопилот подключается отдельно на каждую РК.
+          категории <strong>Promotion</strong>. Ozon / Яндекс Маркет — источники можно сохранить,
+          выгрузка кампаний пока stub. Запись ставок по умолчанию выключена.
         </p>
         <div id="adsSourcesInfo" class="small" style="margin-bottom:12px"></div>
 
@@ -9607,7 +9636,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=748"></script>
+  <script src="/static/app.js?v=749"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

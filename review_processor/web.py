@@ -46,6 +46,9 @@ from . import max_expense_bot as expense_bot_mod
 from . import ads_sources as ads_sources_mod
 from . import ads_wb as ads_wb_mod
 from . import ads_autopilot as ads_autopilot_mod
+from . import ads_alerts as ads_alerts_mod
+from . import ads_minus as ads_minus_mod
+from . import ads_marketplace_stubs as ads_stubs_mod
 
 try:  # pragma: no cover - optional in sqlite-only environments
     import psycopg  # type: ignore
@@ -388,11 +391,26 @@ class AdsSourceWriteRequest(BaseModel):
 
 
 class AdsSyncRequest(BaseModel):
-    """Read-only WB Promotion sync for a period (max 31 days)."""
+    """Sync campaigns for a period. WB = real; ozon/yandex = stub (P4)."""
 
     date_from: str = Field(min_length=10, max_length=10, description="YYYY-MM-DD")
     date_to: str = Field(min_length=10, max_length=10, description="YYYY-MM-DD")
     source_id: int | None = Field(default=None, description="Optional ads_sources.id")
+    marketplace: str | None = Field(
+        default="wb", description="wb|ozon|yandex — ozon/yandex stub only"
+    )
+
+
+class AdsAlertsMarkRequest(BaseModel):
+    alert_ids: list[int] | None = None
+    all_unread: bool = False
+
+
+class AdsMinusApplyRequest(BaseModel):
+    source_id: int
+    items: list[dict[str, object]] = Field(default_factory=list)
+    dry_run: bool = True
+    confirm: bool = False
 
 
 class AdsAutopilotSettingsRequest(BaseModel):
@@ -5738,26 +5756,45 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     def sync_ads_campaigns(
         request: Request, payload: AdsSyncRequest
     ) -> dict[str, object]:
-        """Pull WB campaigns + fullstats into local DB. Read-only against Promotion API."""
+        """WB: pull campaigns + fullstats. Ozon/Yandex: P4 stub (no external calls)."""
         owner = _require_tenant_owner(request)
         owner_id = _tenant_owner_id(owner)
+        mp = str(payload.marketplace or "wb").strip().lower()
         try:
             d_from = ads_wb_mod.parse_iso_date(payload.date_from, field="date_from")
             d_to = ads_wb_mod.parse_iso_date(payload.date_to, field="date_to")
-            result = ads_wb_mod.sync_wb_sources(
-                repository,
-                user_id=owner_id,
-                date_from=d_from,
-                date_to=d_to,
-                source_id=payload.source_id,
-            )
-            listing = ads_wb_mod.list_campaigns_with_stats(
-                repository,
-                user_id=owner_id,
-                date_from=d_from,
-                date_to=d_to,
-                source_id=payload.source_id,
-            )
+            if mp in ("ozon", "yandex"):
+                result = ads_stubs_mod.sync_stub_sources(
+                    repository,
+                    user_id=owner_id,
+                    marketplace=mp,
+                    date_from=d_from,
+                    date_to=d_to,
+                    source_id=payload.source_id,
+                )
+                listing = {
+                    "items": [],
+                    "count": 0,
+                    "kpi": {},
+                    "sync_supported": False,
+                    "marketplace": mp,
+                    "detail": result.get("detail"),
+                }
+            else:
+                result = ads_wb_mod.sync_wb_sources(
+                    repository,
+                    user_id=owner_id,
+                    date_from=d_from,
+                    date_to=d_to,
+                    source_id=payload.source_id,
+                )
+                listing = ads_wb_mod.list_campaigns_with_stats(
+                    repository,
+                    user_id=owner_id,
+                    date_from=d_from,
+                    date_to=d_to,
+                    source_id=payload.source_id,
+                )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
@@ -5765,6 +5802,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "sync": result,
             "campaigns": listing,
             "write_enabled": False,
+            "marketplace": mp,
         }
 
     @app.get("/api/ads/campaigns/export")
@@ -5953,6 +5991,87 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             limit=limit,
         )
         return {"items": items, "count": len(items), "write_enabled": False}
+
+    @app.get("/api/ads/alerts")
+    def list_ads_alerts(
+        request: Request,
+        unread_only: bool = False,
+        limit: int = 50,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        items = ads_alerts_mod.list_alerts(
+            repository, user_id=owner_id, unread_only=unread_only, limit=limit
+        )
+        return {
+            "items": items,
+            "count": len(items),
+            "unread_count": ads_alerts_mod.unread_count(repository, user_id=owner_id),
+        }
+
+    @app.post("/api/ads/alerts/read")
+    def mark_ads_alerts_read(
+        request: Request, payload: AdsAlertsMarkRequest
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        updated = ads_alerts_mod.mark_read(
+            repository,
+            user_id=owner_id,
+            alert_ids=payload.alert_ids,
+            all_unread=bool(payload.all_unread),
+        )
+        return {
+            "ok": True,
+            "updated": updated,
+            "unread_count": ads_alerts_mod.unread_count(repository, user_id=owner_id),
+        }
+
+    @app.get("/api/ads/campaigns/{advert_id}/minus/suggest")
+    def suggest_ads_minus(
+        advert_id: int,
+        request: Request,
+        source_id: int,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            if date_from or date_to:
+                d_from = ads_wb_mod.parse_iso_date(date_from, field="date_from")
+                d_to = ads_wb_mod.parse_iso_date(date_to, field="date_to")
+            else:
+                d_from, d_to = ads_wb_mod.default_period()
+            return ads_minus_mod.suggest_for_campaign(
+                repository,
+                user_id=owner_id,
+                source_id=int(source_id),
+                advert_id=int(advert_id),
+                date_from=d_from,
+                date_to=d_to,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/ads/campaigns/{advert_id}/minus")
+    def apply_ads_minus(
+        advert_id: int, request: Request, payload: AdsMinusApplyRequest
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            return ads_minus_mod.apply_minus_phrases(
+                repository,
+                user_id=owner_id,
+                source_id=int(payload.source_id),
+                advert_id=int(advert_id),
+                items=list(payload.items or []),
+                dry_run=bool(payload.dry_run),
+                confirm=bool(payload.confirm),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/templates")
     def list_templates(request: Request) -> dict[str, object]:

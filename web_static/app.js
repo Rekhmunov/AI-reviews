@@ -47639,9 +47639,179 @@ async function loadAdsCampaignsSection() {
   _adsEnsureDefaultPeriod();
   await _adsFillSourceFilter();
   await loadAdsGlobalAutopilot();
+  await refreshAdsAlertsBadge();
   await loadAdsCampaignsFromCache();
 }
 window.loadAdsCampaignsSection = loadAdsCampaignsSection;
+
+async function refreshAdsAlertsBadge() {
+  const badge = document.getElementById("adsAlertsBadge");
+  try {
+    const res = await fetch("/api/ads/alerts?unread_only=true&limit=1", {
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    const n = Number(data.unread_count || 0);
+    if (badge) badge.textContent = n > 0 ? `(${n})` : "";
+  } catch (_err) {
+    if (badge) badge.textContent = "";
+  }
+}
+window.refreshAdsAlertsBadge = refreshAdsAlertsBadge;
+
+async function loadAdsAlerts() {
+  const modal = document.getElementById("adsAlertsModal");
+  const tbody = document.getElementById("adsAlertsTbody");
+  modal?.classList.remove("hidden");
+  if (tbody) tbody.innerHTML = `<tr><td colspan="4" class="small">Загрузка…</td></tr>`;
+  try {
+    const res = await fetch("/api/ads/alerts?limit=80", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="4" class="small" style="color:#b91c1c">${esc(data.detail || "Ошибка")}</td></tr>`;
+      }
+      return;
+    }
+    const items = Array.isArray(data.items) ? data.items : [];
+    const badge = document.getElementById("adsAlertsBadge");
+    if (badge) badge.textContent = data.unread_count ? `(${data.unread_count})` : "";
+    if (!tbody) return;
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="4" class="small" style="color:#64748b">Алертов пока нет</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map((row) => {
+      const ts = row.created_at ? String(row.created_at).replace("T", " ").slice(0, 19) : "—";
+      const unread = !row.read_at;
+      return `<tr style="${unread ? "font-weight:600" : ""}">
+        <td class="small">${esc(ts)}</td>
+        <td>${esc(row.kind || "—")}</td>
+        <td>${esc(row.advert_id || "—")}</td>
+        <td class="small"><div>${esc(row.title || "")}</div><div style="color:#64748b">${esc(row.message || "")}</div></td>
+      </tr>`;
+    }).join("");
+  } catch (err) {
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="4" class="small" style="color:#b91c1c">${esc(err.message || String(err))}</td></tr>`;
+    }
+  }
+}
+window.loadAdsAlerts = loadAdsAlerts;
+
+function closeAdsAlerts() {
+  document.getElementById("adsAlertsModal")?.classList.add("hidden");
+}
+window.closeAdsAlerts = closeAdsAlerts;
+
+async function markAllAdsAlertsRead() {
+  try {
+    await fetch("/api/ads/alerts/read", {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify({ all_unread: true }),
+    });
+    await loadAdsAlerts();
+  } catch (_err) {
+    /* ignore */
+  }
+}
+window.markAllAdsAlertsRead = markAllAdsAlertsRead;
+
+async function suggestAdsMinusFromDetail() {
+  const { sourceId, advertId } = adsDetailState;
+  if (!(sourceId > 0 && advertId > 0)) return;
+  const box = document.getElementById("adsDetailMinusSuggest");
+  const { dateFrom, dateTo } = _adsReadPeriod();
+  if (box) box.textContent = "Подбираем кандидатов…";
+  try {
+    const q = new URLSearchParams({
+      source_id: String(sourceId),
+      date_from: dateFrom,
+      date_to: dateTo,
+    });
+    const res = await fetch(`/api/ads/campaigns/${advertId}/minus/suggest?${q}`, {
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (box) box.textContent = data.detail || "Не удалось подобрать минус-фразы";
+      return;
+    }
+    const items = Array.isArray(data.suggestions) ? data.suggestions : [];
+    if (!box) return;
+    if (!items.length) {
+      box.textContent = "Подходящих кластеров нет (нужны клики без заказов).";
+      return;
+    }
+    const byNm = new Map();
+    for (const row of items) {
+      const nm = Number(row.nm_id || 0);
+      if (!byNm.has(nm)) byNm.set(nm, []);
+      byNm.get(nm).push(row);
+    }
+    box.innerHTML = `
+      <div style="margin-bottom:8px">Кандидаты (${items.length}). Dry-run по умолчанию — в WB не пишем.</div>
+      <ul style="margin:0;padding-left:18px">
+        ${items.slice(0, 30).map((r) => `<li>${esc(r.norm_query)} · NM ${esc(r.nm_id)} · ${esc(r.reason)} · клики ${esc(r.clicks)}</li>`).join("")}
+      </ul>
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button type="button" class="secondary" id="adsMinusDryRunBtn">Dry-run применить</button>
+        <button type="button" id="adsMinusLiveBtn">Live set-minus</button>
+      </div>
+      <div id="adsMinusApplyInfo" class="small" style="margin-top:8px;color:#64748b"></div>
+    `;
+    const payloadItems = [...byNm.entries()].map(([nm_id, rows]) => ({
+      nm_id,
+      norm_queries: rows.map((r) => r.norm_query),
+    }));
+    document.getElementById("adsMinusDryRunBtn")?.addEventListener("click", () => {
+      applyAdsMinusSuggested(payloadItems, true);
+    });
+    document.getElementById("adsMinusLiveBtn")?.addEventListener("click", () => {
+      const ok = window.confirm(
+        "Отправить минус-фразы в WB?\nНужен write_enabled у источника. Пустой список на NM очищает минус."
+      );
+      if (!ok) return;
+      applyAdsMinusSuggested(payloadItems, false);
+    });
+  } catch (err) {
+    if (box) box.textContent = err.message || String(err);
+  }
+}
+window.suggestAdsMinusFromDetail = suggestAdsMinusFromDetail;
+
+async function applyAdsMinusSuggested(items, dryRun) {
+  const { sourceId, advertId } = adsDetailState;
+  const info = document.getElementById("adsMinusApplyInfo");
+  try {
+    const res = await fetch(`/api/ads/campaigns/${advertId}/minus`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify({
+        source_id: sourceId,
+        items,
+        dry_run: !!dryRun,
+        confirm: !dryRun,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (info) info.textContent = data.detail || "Ошибка";
+      return;
+    }
+    if (info) {
+      info.textContent = dryRun
+        ? `Dry-run OK: ${JSON.stringify(data.would_apply || []).slice(0, 180)}…`
+        : `Live: applied=${data.applied}, errors=${(data.errors || []).length}`;
+    }
+  } catch (err) {
+    if (info) info.textContent = err.message || String(err);
+  }
+}
+window.applyAdsMinusSuggested = applyAdsMinusSuggested;
 
 async function loadAdsGlobalAutopilot() {
   const el = document.getElementById("adsGlobalAutopilotToggle");
@@ -48062,13 +48232,19 @@ function _adsRenderCampaignDetail(data) {
   }
 }
 
+const adsDetailState = { sourceId: null, advertId: null };
+
 async function openAdsCampaignDetail(sourceId, advertId, nameHint) {
   if (!(sourceId > 0 && advertId > 0)) return;
+  adsDetailState.sourceId = sourceId;
+  adsDetailState.advertId = advertId;
   const { dateFrom, dateTo } = _adsReadPeriod();
   const modal = document.getElementById("adsCampaignDetailModal");
   const title = document.getElementById("adsCampaignDetailTitle");
   if (title) title.textContent = nameHint ? `${nameHint} · ${advertId}` : `Кампания ${advertId}`;
   _adsSetInfo("adsCampaignDetailInfo", "Загрузка карточки…", "");
+  const suggestEl = document.getElementById("adsDetailMinusSuggest");
+  if (suggestEl) suggestEl.innerHTML = "";
   modal?.classList.remove("hidden");
   const q = new URLSearchParams({
     source_id: String(sourceId),
