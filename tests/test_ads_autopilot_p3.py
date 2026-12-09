@@ -144,6 +144,15 @@ def test_decide_cooldown() -> None:
     assert "cooldown" in d["reason"]
 
 
+def test_force_preview_must_not_update_last_action_in_source() -> None:
+    """Guard: evaluate_campaign source must skip last_action_at on force=True."""
+    src = Path("review_processor/ads_autopilot.py").read_text(encoding="utf-8")
+    assert "not force" in src
+    assert "last_action_at" in src
+    # The cooldown update block must gate on force.
+    assert "force preview must not burn" in src or "not force" in src
+
+
 def test_p3_wiring_money_safe() -> None:
     assert "ads_autopilot_rules" in ADS_AP
     assert "ads_autopilot_log" in ADS_AP

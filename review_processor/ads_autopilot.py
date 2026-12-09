@@ -858,7 +858,12 @@ def evaluate_campaign(
         },
     )
 
-    if decision["action"] in ("lower", "raise", "pause"):
+    # Cooldown / last_action only for real runs — force preview must not burn the window.
+    if (
+        decision["action"] in ("lower", "raise", "pause")
+        and not force
+        and bool(rule.get("enabled"))
+    ):
         with repo._connect() as conn:
             conn.execute(
                 repo._sql(
