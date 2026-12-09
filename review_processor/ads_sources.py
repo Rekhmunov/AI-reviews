@@ -367,6 +367,34 @@ def update_source_status(
     return result.rowcount > 0
 
 
+def set_write_enabled(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    write_enabled: bool,
+) -> dict[str, Any] | None:
+    """Opt-in marketplace write for this ads source. Default remains false."""
+    ensure_ads_tables(repo)
+    existing = get_source(repo, user_id=user_id, source_id=source_id, include_secrets=False)
+    if existing is None:
+        return None
+    with repo._connect() as conn:
+        result = conn.execute(
+            repo._sql(
+                """
+                UPDATE ads_sources
+                SET write_enabled = ?, updated_at = ?
+                WHERE user_id = ? AND id = ? AND deleted_at IS NULL
+                """
+            ),
+            (repo._bool_db(bool(write_enabled)), _utc_now(), user_id, source_id),
+        )
+        if result.rowcount <= 0:
+            return None
+    return get_source(repo, user_id=user_id, source_id=source_id, include_secrets=False)
+
+
 def delete_source(repo: ReviewRepository, *, user_id: int, source_id: int) -> bool:
     """Soft-delete. Also forces write_enabled=false."""
     ensure_ads_tables(repo)

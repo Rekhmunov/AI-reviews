@@ -47739,7 +47739,7 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
     setChk("adsApConfirm", !!rule.confirm_ack_at);
     _adsSetInfo(
       "adsAutopilotFormInfo",
-      "Live-запись ставок в WB отключена. Сохранение правил и dry-run безопасны.",
+      "Снимите Dry-run и включите «Запись в WB» у источника, чтобы автопилот менял ставки/паузу.",
       ""
     );
   } catch (err) {
@@ -48144,7 +48144,7 @@ async function loadAdsSources() {
       const cabinetId = String(source.marketplace || "").toLowerCase() === "yandex"
         ? (source.external_account_id || extra.business_id || "-")
         : (source.external_account_id || extra.client_id || "-");
-      const writeLabel = source.write_enabled ? "Вкл" : "Выкл";
+      const writeOn = !!source.write_enabled;
       tr.innerHTML = `
         <td>${esc(source.id)}</td>
         <td>${esc(labelFromMap(marketplaceLabels, source.marketplace))}</td>
@@ -48152,7 +48152,12 @@ async function loadAdsSources() {
         <td>${esc(cabinetId)}</td>
         <td title="${esc(apiKeyPreview)}">${esc(apiKeyPreview)}</td>
         <td>${esc(source.is_active ? "Да" : "Нет")}</td>
-        <td title="Запись ставок/бюджета. По умолчанию выключена">${esc(writeLabel)}</td>
+        <td title="Запись ставок/паузы в WB. Deposit запрещён">
+          <button type="button" class="secondary" style="padding:4px 8px;font-size:13px"
+            onclick="toggleAdsSourceWrite(${Number(source.id)}, ${writeOn ? "false" : "true"})">
+            ${writeOn ? "Запись: Вкл" : "Запись: Выкл"}
+          </button>
+        </td>
         <td>
           <div class="row" style="gap:6px;flex-wrap:wrap">
             <button type="button" class="secondary" onclick="openEditAdsSourceModal(${Number(source.id)})">Изменить</button>
@@ -48335,6 +48340,34 @@ window.saveEditAdsSource = async function() {
       btn.disabled = false;
       btn.textContent = "Сохранить";
     }
+  }
+};
+
+window.toggleAdsSourceWrite = async function(sourceId, writeEnabled) {
+  if (writeEnabled) {
+    const ok = window.confirm(
+      "Включить запись ставок/паузы в WB для этого источника?\n\n" +
+        "Автопилот всё равно требует: глобальный switch, dry-run Off, caps и confirm на РК.\n" +
+        "Пополнение бюджета (deposit) через сервис запрещено."
+    );
+    if (!ok) return;
+  }
+  try {
+    const res = await fetch(`/api/ads/sources/${sourceId}/write`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify({ write_enabled: !!writeEnabled, confirm: !!writeEnabled }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsSourcesInfo", data.detail || "Не удалось изменить запись", "err");
+      return;
+    }
+    _adsSetInfo("adsSourcesInfo", data.detail || "Сохранено", "ok");
+    await loadAdsSources();
+  } catch (err) {
+    _adsSetInfo("adsSourcesInfo", err.message || String(err), "err");
   }
 };
 

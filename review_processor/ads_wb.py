@@ -30,7 +30,6 @@ ADVERTS_BATCH = 50
 FULLSTATS_SLEEP_SEC = 21.0
 
 # POST bodies that only *read* data (WB uses POST for several getters).
-# Deposit / set-bids / set-minus / start / pause are intentionally absent.
 READ_ONLY_POST_PATHS: frozenset[str] = frozenset(
     {
         "/api/advert/v2/budget",
@@ -39,6 +38,31 @@ READ_ONLY_POST_PATHS: frozenset[str] = frozenset(
         "/adv/v0/normquery/stats",
         "/adv/v1/normquery/stats",
         "/adv/v0/normquery/list",
+    }
+)
+
+# Mutating GETs (WB uses GET for start/pause/stop). Blocked unless allow_write.
+MUTATING_GET_PATHS: frozenset[str] = frozenset(
+    {
+        "/adv/v0/start",
+        "/adv/v0/pause",
+        "/adv/v0/stop",
+        "/adv/v0/rename",
+    }
+)
+
+# Write POSTs allowed only when client is constructed with allow_write=True.
+# Deposit / set-minus / create campaign stay forbidden even then.
+WRITE_POST_PATHS: frozenset[str] = frozenset(
+    {
+        "/api/advert/v1/bids",
+    }
+)
+
+# Write GETs allowed only with allow_write=True (money-safe: pause only, never start).
+WRITE_GET_PATHS: frozenset[str] = frozenset(
+    {
+        "/adv/v0/pause",
     }
 )
 
@@ -164,15 +188,28 @@ def ensure_ads_campaign_tables(repo: ReviewRepository) -> None:
 
 
 class WbAdsClient:
-    """Promotion API client — money-safe (GET + whitelisted read-only POST)."""
+    """Promotion API client — money-safe by default.
 
-    def __init__(self, api_key: str, *, api_url: str | None = None, timeout: int = 45) -> None:
+    Read: GET (non-mutating) + whitelisted read-only POST.
+    Write: only when ``allow_write=True`` and path is in WRITE_* sets.
+    Deposit / start / set-minus are never allowed.
+    """
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        api_url: str | None = None,
+        timeout: int = 45,
+        allow_write: bool = False,
+    ) -> None:
         self.api_key = str(api_key or "").strip()
         if not self.api_key:
             raise ValueError("Пустой API-ключ Promotion")
         base = str(api_url or WB_ADS_API_DEFAULT).strip().rstrip("/")
         self.api_url = base or WB_ADS_API_DEFAULT
         self.timeout = timeout
+        self.allow_write = bool(allow_write)
 
     def _request(
         self,
@@ -187,8 +224,15 @@ class WbAdsClient:
         if method_u == "GET":
             if body is not None:
                 raise RuntimeError("WB Ads GET cannot carry a body")
+            if clean_path in MUTATING_GET_PATHS:
+                if not self.allow_write or clean_path not in WRITE_GET_PATHS:
+                    raise RuntimeError(f"WB Ads client forbids GET {clean_path} (read-only)")
         elif method_u == "POST":
-            if clean_path not in READ_ONLY_POST_PATHS:
+            if clean_path in READ_ONLY_POST_PATHS:
+                pass
+            elif self.allow_write and clean_path in WRITE_POST_PATHS:
+                pass
+            else:
                 raise RuntimeError(f"WB Ads client forbids POST {clean_path} (read-only)")
         else:
             raise RuntimeError(f"WB Ads client forbids {method_u} (read-only)")
@@ -362,6 +406,43 @@ class WbAdsClient:
             if isinstance(rows, list):
                 return [x for x in rows if isinstance(x, dict)]
         return []
+
+    def set_nm_bids(
+        self,
+        advert_id: int,
+        nm_bids: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Change listing bids. Requires allow_write=True. Never deposits."""
+        if not self.allow_write:
+            raise RuntimeError("WB Ads client forbids set_nm_bids (read-only)")
+        clean: list[dict[str, Any]] = []
+        for row in nm_bids[:100]:
+            if not isinstance(row, dict):
+                continue
+            nm_id = int(row.get("nm_id") or 0)
+            bid = int(row.get("bid_kopecks") or 0)
+            placement = str(row.get("placement") or "search").strip() or "search"
+            if nm_id <= 0 or bid <= 0:
+                continue
+            if placement not in ("search", "recommendations", "combined"):
+                raise ValueError(f"Некорректный placement: {placement}")
+            clean.append(
+                {"nm_id": nm_id, "bid_kopecks": bid, "placement": placement}
+            )
+        if not clean:
+            raise ValueError("Нет ставок для отправки")
+        data = self._request(
+            "POST",
+            "/api/advert/v1/bids",
+            body={"bids": [{"advert_id": int(advert_id), "nm_bids": clean}]},
+        )
+        return data if isinstance(data, dict) else {"raw": data}
+
+    def pause_campaign(self, advert_id: int) -> Any:
+        """Pause active campaign. Requires allow_write=True. Never starts/deposits."""
+        if not self.allow_write:
+            raise RuntimeError("WB Ads client forbids pause_campaign (read-only)")
+        return self._request("GET", "/adv/v0/pause", params={"id": int(advert_id)})
 
 
 def _extract_advert_ids_from_count(payload: dict[str, Any]) -> list[tuple[int, str | None]]:

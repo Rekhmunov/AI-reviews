@@ -380,6 +380,13 @@ class AdsSourceStatusRequest(BaseModel):
     is_active: bool
 
 
+class AdsSourceWriteRequest(BaseModel):
+    """Opt-in marketplace write (bids/pause). Deposit remains forbidden."""
+
+    write_enabled: bool
+    confirm: bool = False
+
+
 class AdsSyncRequest(BaseModel):
     """Read-only WB Promotion sync for a period (max 31 days)."""
 
@@ -5640,6 +5647,41 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         if not updated:
             raise HTTPException(status_code=404, detail="Источник рекламы не найден")
         return {"ok": True}
+
+    @app.post("/api/ads/sources/{source_id}/write")
+    def update_ads_source_write(
+        source_id: int, request: Request, payload: AdsSourceWriteRequest
+    ) -> dict[str, object]:
+        """Enable/disable live WB writes for an ads source. Owner-only."""
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        existing = ads_sources_mod.get_source(
+            repository, user_id=owner_id, source_id=source_id, include_secrets=False
+        )
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Источник рекламы не найден")
+        if payload.write_enabled and not payload.confirm:
+            raise HTTPException(
+                status_code=400,
+                detail="Чтобы включить запись ставок, передайте confirm=true",
+            )
+        updated = ads_sources_mod.set_write_enabled(
+            repository,
+            user_id=owner_id,
+            source_id=source_id,
+            write_enabled=bool(payload.write_enabled),
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Источник рекламы не найден")
+        return {
+            "ok": True,
+            "item": updated,
+            "detail": (
+                "Запись ставок/паузы включена. Deposit по-прежнему запрещён."
+                if updated.get("write_enabled")
+                else "Запись в WB выключена."
+            ),
+        }
 
     @app.delete("/api/ads/sources/{source_id}")
     def delete_ads_source(source_id: int, request: Request) -> dict[str, object]:

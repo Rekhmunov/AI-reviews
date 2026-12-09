@@ -42,11 +42,26 @@ def test_client_money_safe_methods() -> None:
         client._request("POST", "/adv/v0/normquery/set-minus")
     with pytest.raises(RuntimeError, match="read-only"):
         client._request("PATCH", "/adv/v0/bids")
+    with pytest.raises(RuntimeError, match="read-only"):
+        client._request("GET", "/adv/v0/pause", params={"id": 1})
+    with pytest.raises(RuntimeError, match="read-only"):
+        client._request("GET", "/adv/v0/start", params={"id": 1})
+    with pytest.raises(RuntimeError, match="read-only"):
+        client._request("POST", "/api/advert/v1/bids", body={"bids": []})
     # Whitelisted read POST is allowed past the method guard (network not called here
     # because we only assert forbidden paths). Deposit must stay out of whitelist.
     assert "/api/advert/v2/budget" in ads_wb.READ_ONLY_POST_PATHS
     assert "/adv/v1/budget/deposit" not in ads_wb.READ_ONLY_POST_PATHS
     assert "/adv/v0/normquery/get-bids" in ads_wb.READ_ONLY_POST_PATHS
+    assert "/api/advert/v1/bids" in ads_wb.WRITE_POST_PATHS
+    assert "/adv/v0/pause" in ads_wb.WRITE_GET_PATHS
+    assert "/adv/v0/start" not in ads_wb.WRITE_GET_PATHS
+    writer = ads_wb.WbAdsClient("token-test", allow_write=True)
+    # start still forbidden even with allow_write
+    with pytest.raises(RuntimeError, match="read-only"):
+        writer._request("GET", "/adv/v0/start", params={"id": 1})
+    with pytest.raises(RuntimeError, match="read-only"):
+        writer._request("POST", "/adv/v1/budget/deposit", body={})
 
 
 def test_extract_advert_ids() -> None:

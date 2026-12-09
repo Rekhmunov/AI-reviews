@@ -1,13 +1,13 @@
-"""Реклама P3 — автопилот ДРР (opt-in, dry-run по умолчанию).
+"""Реклама P3/P3.1 — автопилот ДРР (opt-in, dry-run по умолчанию).
 
 Money-safe:
 - глобальный kill-switch Off → никаких автодействий;
 - per-RK enabled Off по умолчанию;
 - dry_run=True по умолчанию (только лог);
 - live-запись ставок только если dry_run=False + source.write_enabled
-  + caps заполнены + confirm_ack;
+  + caps заполнены + confirm_ack + allow_write client;
 - raise запрещён, пока allow_raise=False;
-- deposit / start никогда не вызываются.
+- pause разрешён только через /adv/v0/pause (start/deposit — никогда).
 """
 from __future__ import annotations
 
@@ -559,7 +559,7 @@ def _actions_today(
     return int(repo._row_to_dict(row).get("cnt") or 0) if row else 0
 
 
-def _primary_search_bid_kopecks(camp: dict[str, Any]) -> int | None:
+def _nm_settings_list(camp: dict[str, Any]) -> list[dict[str, Any]]:
     raw = camp.get("nm_settings_json")
     if raw is None:
         raw = camp.get("nm_settings")
@@ -568,17 +568,162 @@ def _primary_search_bid_kopecks(camp: dict[str, Any]) -> int | None:
             raw = json.loads(raw)
         except json.JSONDecodeError:
             raw = []
-    if not isinstance(raw, list) or not raw:
+    return [x for x in raw if isinstance(x, dict)] if isinstance(raw, list) else []
+
+
+def _primary_search_bid_kopecks(camp: dict[str, Any]) -> int | None:
+    rows = _nm_settings_list(camp)
+    if not rows:
         return None
-    first = raw[0]
-    if not isinstance(first, dict):
-        return None
+    first = rows[0]
     bids = first.get("bids_kopecks") if isinstance(first.get("bids_kopecks"), dict) else {}
     val = bids.get("search")
     try:
         return int(val) if val is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def _placements_for_bid_change(camp: dict[str, Any]) -> list[str]:
+    """Which placement keys to send to /api/advert/v1/bids."""
+    placements = camp.get("placements_json")
+    if placements is None:
+        placements = camp.get("placements")
+    if isinstance(placements, str):
+        try:
+            placements = json.loads(placements)
+        except json.JSONDecodeError:
+            placements = {}
+    if not isinstance(placements, dict):
+        placements = {}
+    # Custom bid: search / recommendations independently.
+    out: list[str] = []
+    if placements.get("search"):
+        out.append("search")
+    if placements.get("recommendations"):
+        out.append("recommendations")
+    if out:
+        return out
+    # Standard / unknown — combined covers both.
+    return ["combined"]
+
+
+def _build_nm_bid_payload(
+    camp: dict[str, Any], *, new_bid_kopecks: int
+) -> list[dict[str, Any]]:
+    placements = _placements_for_bid_change(camp)
+    payload: list[dict[str, Any]] = []
+    for row in _nm_settings_list(camp):
+        nm_id = int(row.get("nm_id") or row.get("nmId") or 0)
+        if nm_id <= 0:
+            continue
+        for placement in placements:
+            payload.append(
+                {
+                    "nm_id": nm_id,
+                    "bid_kopecks": int(new_bid_kopecks),
+                    "placement": placement,
+                }
+            )
+    return payload
+
+
+def _persist_local_bids(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    camp: dict[str, Any],
+    new_bid_kopecks: int,
+) -> None:
+    """Keep local nm_settings_json in sync after a successful live bid change."""
+    rows = _nm_settings_list(camp)
+    if not rows:
+        return
+    placements = set(_placements_for_bid_change(camp))
+    updated: list[dict[str, Any]] = []
+    for row in rows:
+        copy = dict(row)
+        bids = dict(copy.get("bids_kopecks") or {}) if isinstance(copy.get("bids_kopecks"), dict) else {}
+        if "combined" in placements or "search" in placements:
+            bids["search"] = int(new_bid_kopecks)
+        if "combined" in placements or "recommendations" in placements:
+            if "recommendations" in bids or "recommendations" in placements:
+                bids["recommendations"] = int(new_bid_kopecks)
+        copy["bids_kopecks"] = bids
+        updated.append(copy)
+    now = _utc_now()
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql(
+                """
+                UPDATE ads_campaigns
+                SET nm_settings_json = ?, updated_at = ?
+                WHERE user_id = ? AND source_id = ? AND advert_id = ?
+                """
+            ),
+            (repo._json_param(updated), now, user_id, source_id, advert_id),
+        )
+
+
+def apply_live_decision(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source: dict[str, Any],
+    camp: dict[str, Any],
+    decision: dict[str, Any],
+) -> tuple[bool, str | None]:
+    """Execute WB write for a gated decision. Returns (applied, error)."""
+    action = str(decision.get("action") or "")
+    advert_id = int(camp.get("advert_id") or 0)
+    api_key = str(source.get("api_key") or "").strip()
+    if not api_key:
+        return False, "Нет API-ключа"
+    if action == "hold":
+        return False, None
+    client = ads_wb.WbAdsClient(
+        api_key,
+        api_url=str(source.get("api_url") or "") or None,
+        allow_write=True,
+    )
+    try:
+        if action == "pause":
+            client.pause_campaign(advert_id)
+            with repo._connect() as conn:
+                conn.execute(
+                    repo._sql(
+                        """
+                        UPDATE ads_campaigns
+                        SET status = 11, updated_at = ?
+                        WHERE user_id = ? AND source_id = ? AND advert_id = ?
+                        """
+                    ),
+                    (_utc_now(), user_id, int(source["id"]), advert_id),
+                )
+            return True, None
+        if action in ("lower", "raise"):
+            new_bid = int(decision.get("new_bid_kopecks") or 0)
+            if new_bid <= 0:
+                return False, "Новая ставка не задана"
+            nm_bids = _build_nm_bid_payload(camp, new_bid_kopecks=new_bid)
+            if not nm_bids:
+                return False, "Нет NM для смены ставки"
+            client.set_nm_bids(advert_id, nm_bids)
+            _persist_local_bids(
+                repo,
+                user_id=user_id,
+                source_id=int(source["id"]),
+                advert_id=advert_id,
+                camp=camp,
+                new_bid_kopecks=new_bid,
+            )
+            return True, None
+        return False, f"Неизвестное действие: {action}"
+    except Exception as exc:  # noqa: BLE001
+        _log.exception("live apply failed advert=%s action=%s", advert_id, action)
+        return False, str(exc)
 
 
 def decide_action(
@@ -814,29 +959,40 @@ def evaluate_campaign(
     applied = False
     apply_error = None
 
-    # Live apply: only lower/pause (raise needs allow_raise already in decision),
-    # and only when dry_run is off + source.write_enabled. Client still blocks
-    # writes unless allow_write=True — kept for future; P3 defaults never reach it.
+    # Live apply gates (all required). force-preview never writes.
     can_live = (
-        not dry_run
+        (not force)
+        and (not dry_run)
         and source_write
         and bool(rule.get("enabled"))
         and bool(account.get("global_autopilot_enabled"))
         and bool(rule.get("confirm_ack_at"))
         and decision["action"] in ("lower", "raise", "pause")
     )
+    if can_live and decision["action"] in ("lower", "raise") and str(bid_type).lower() == "unified":
+        can_live = False
+        apply_error = "unified: ставки не меняем"
     if can_live and decision["action"] == "raise" and not rule.get("allow_raise"):
         can_live = False
         apply_error = "raise запрещён правилом"
-    if can_live:
-        # Intentionally NOT calling WB write APIs in P3 default path:
-        # keep allow_write=False forever here until a follow-up enables it.
-        # Log as would-apply so ops can verify before turning live writes on.
-        apply_error = (
-            "live-запись в WB отложена (P3: dry-run/лог готов; "
-            "API change-bids включается отдельным релизом)"
+    if can_live and source is not None:
+        applied, apply_error = apply_live_decision(
+            repo,
+            user_id=user_id,
+            source=source,
+            camp=camp,
+            decision=decision,
         )
-        can_live = False
+    elif decision["action"] in ("lower", "raise", "pause") and not dry_run and not force:
+        if apply_error is None:
+            if not source_write:
+                apply_error = "у источника выключен write_enabled"
+            elif not account.get("global_autopilot_enabled"):
+                apply_error = "глобальный kill-switch выключен"
+            elif not rule.get("confirm_ack_at"):
+                apply_error = "нет confirm_ack"
+            else:
+                apply_error = "live-запись не выполнена (гейты)"
 
     _append_log(
         repo,
@@ -876,6 +1032,13 @@ def evaluate_campaign(
                 (_utc_now(), _utc_now(), user_id, source_id, advert_id),
             )
 
+    live_possible = bool(
+        (not dry_run)
+        and source_write
+        and bool(rule.get("enabled"))
+        and bool(account.get("global_autopilot_enabled"))
+        and bool(rule.get("confirm_ack_at"))
+    )
     return {
         "ok": True,
         "skipped": False,
@@ -885,8 +1048,8 @@ def evaluate_campaign(
         "apply_error": apply_error,
         "rule": get_rule(repo, user_id=user_id, source_id=source_id, advert_id=advert_id),
         "metrics": metrics,
-        "write_enabled": False,
-        "live_writes_enabled": False,
+        "write_enabled": source_write,
+        "live_writes_enabled": live_possible,
     }
 
 
@@ -907,6 +1070,7 @@ def run_enabled_campaigns(
             "reason": "глобальный kill-switch выключен",
             "results": [],
             "write_enabled": False,
+            "live_writes_enabled": False,
         }
     rules = [
         r
@@ -914,19 +1078,21 @@ def run_enabled_campaigns(
         if r.get("enabled")
     ]
     results = []
+    any_live = False
     for rule in rules:
         try:
-            results.append(
-                evaluate_campaign(
-                    repo,
-                    user_id=user_id,
-                    source_id=int(rule["source_id"]),
-                    advert_id=int(rule["advert_id"]),
-                    date_from=date_from,
-                    date_to=date_to,
-                    actor="autopilot",
-                )
+            item = evaluate_campaign(
+                repo,
+                user_id=user_id,
+                source_id=int(rule["source_id"]),
+                advert_id=int(rule["advert_id"]),
+                date_from=date_from,
+                date_to=date_to,
+                actor="autopilot",
             )
+            results.append(item)
+            if item.get("applied"):
+                any_live = True
         except Exception as exc:  # noqa: BLE001
             _log.exception("autopilot evaluate failed")
             results.append(
@@ -942,6 +1108,7 @@ def run_enabled_campaigns(
         "skipped": False,
         "count": len(results),
         "results": results,
-        "write_enabled": False,
-        "live_writes_enabled": False,
+        "applied_count": sum(1 for r in results if r.get("applied")),
+        "write_enabled": any_live,
+        "live_writes_enabled": any_live,
     }

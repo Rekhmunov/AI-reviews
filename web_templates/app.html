@@ -7550,7 +7550,7 @@
         </div>
         <p class="small" style="margin:0 0 16px;color:#64748b;max-width:640px">
           Выгрузка кампаний WB и статистики за период (до 31 дня). Автопилот — opt-in на каждую РК,
-          по умолчанию dry-run (только лог). Live-запись ставок в WB пока отключена.
+          по умолчанию dry-run. Live (ставки/пауза) только после явных гейтов; deposit запрещён.
         </p>
         <div class="panel">
           <div class="row row-between" style="gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
@@ -7695,7 +7695,8 @@
             </div>
             <div style="padding:16px 20px;display:flex;flex-direction:column;gap:12px">
               <p class="small" id="adsAutopilotHint" style="margin:0;color:#64748b">
-                Без caps автопилот не включится. Dry-run пишет только в журнал. Live-запись ставок в WB пока выключена.
+                Без caps автопилот не включится. Live в WB только если: глобальный switch On,
+                dry-run Off, у источника включена «Запись в WB», и есть confirm. Deposit запрещён.
               </p>
               <label class="row" style="gap:8px;align-items:center">
                 <input type="checkbox" id="adsApEnabled" />
@@ -9606,7 +9607,7 @@
 
   <script src="/static/ozon_fbs.js?v=230"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=747"></script>
+  <script src="/static/app.js?v=748"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

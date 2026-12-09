@@ -153,25 +153,45 @@ def test_force_preview_must_not_update_last_action_in_source() -> None:
     assert "force preview must not burn" in src or "not force" in src
 
 
+def test_build_nm_bid_payload() -> None:
+    camp = {
+        "placements": {"search": True, "recommendations": False},
+        "nm_settings_json": [
+            {"nm_id": 11, "bids_kopecks": {"search": 100, "recommendations": 0}},
+            {"nm_id": 22, "bids_kopecks": {"search": 200, "recommendations": 0}},
+        ],
+    }
+    rows = ap._build_nm_bid_payload(camp, new_bid_kopecks=150)
+    assert rows == [
+        {"nm_id": 11, "bid_kopecks": 150, "placement": "search"},
+        {"nm_id": 22, "bid_kopecks": 150, "placement": "search"},
+    ]
+
+
 def test_p3_wiring_money_safe() -> None:
     assert "ads_autopilot_rules" in ADS_AP
     assert "ads_autopilot_log" in ADS_AP
     assert "live_writes_enabled" in ADS_AP
+    assert "def apply_live_decision(" in ADS_AP
     assert "budget/deposit" not in ADS_AP
-    assert "live-запись в WB отложена" in ADS_AP
     assert "from .ads_autopilot" not in REPO_PY
     assert "ensure_ads_tables" not in REPO_PY or "lazily" in REPO_PY
 
     assert '@app.get("/api/ads/autopilot/settings")' in WEB_PY
     assert '@app.put("/api/ads/campaigns/{advert_id}/autopilot")' in WEB_PY
     assert '@app.post("/api/ads/autopilot/run")' in WEB_PY
+    assert '@app.post("/api/ads/sources/{source_id}/write")' in WEB_PY
     assert "ads_autopilot_mod" in WEB_PY
 
     assert "openAdsAutopilotModal" in APP_JS
     assert "saveAdsGlobalAutopilot" in APP_JS
+    assert "toggleAdsSourceWrite" in APP_JS
     assert "adsGlobalAutopilotToggle" in APP_HTML
     assert "adsAutopilotModal" in APP_HTML
     assert "Журнал автопилота" in APP_HTML
 
-    # List still reports write_enabled false
-    assert '"live_writes_enabled": False' in ADS_WB or "live_writes_enabled" in ADS_WB
+    assert "WRITE_POST_PATHS" in ADS_WB
+    assert "MUTATING_GET_PATHS" in ADS_WB
+    assert "/adv/v0/start" not in __import__(
+        "review_processor.ads_wb", fromlist=["WRITE_GET_PATHS"]
+    ).WRITE_GET_PATHS
