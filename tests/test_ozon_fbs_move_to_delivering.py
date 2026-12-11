@@ -7,8 +7,14 @@ from review_processor import ozon_fbs_supplies as oz_sup
 
 
 class _FakeRepo:
-    def __init__(self, awaiting_rows: list[dict], delivering_count: int = 0):
+    def __init__(
+        self,
+        awaiting_rows: list[dict],
+        delivering_count: int = 0,
+        cancelled_rows: list[dict] | None = None,
+    ):
         self.awaiting_rows = list(awaiting_rows)
+        self.cancelled_rows = list(cancelled_rows or [])
         self.delivering_count = delivering_count
         self.updated: list[tuple] = []
         self.reconcile_calls: list[dict] = []
@@ -74,6 +80,9 @@ class _FakeRepo:
                 if "CREATE TABLE" in sql_s or "ALTER TABLE" in sql_s or "CREATE INDEX" in sql_s:
                     return _Cur()
                 if "SELECT posting_number, tab" in sql_s:
+                    tab = params[-1] if params else ""
+                    if tab == oz.TAB_CANCELLED:
+                        return _Cur(repo.cancelled_rows)
                     return _Cur(repo.awaiting_rows)
                 if "SELECT COUNT(*)" in sql_s:
                     return _Cur(n=repo.delivering_count)
@@ -113,12 +122,14 @@ def test_move_supply_to_delivering_updates_tab_and_reconciles_stock(monkeypatch)
         "get_supply",
         lambda r, **kw: {"supply_id": "OZ-FBS-1", "name": "Test"},
     )
+    monkeypatch.setattr(oz_sup, "set_supply_delivering_listed", lambda *a, **k: None)
 
     out = oz_sup.move_supply_to_delivering(
         repo, user_id=1, source_id=5, supply_id="OZ-FBS-1"
     )
     assert out["ok"] is True
     assert out["moved"] == 2
+    assert out["cancelled_stocked"] == 0
     assert len(repo.updated) == 1
     assert oz.TAB_DELIVERING in repo.updated[0][1]
     assert len(repo.reconcile_calls) == 1
@@ -126,6 +137,89 @@ def test_move_supply_to_delivering_updates_tab_and_reconciles_stock(monkeypatch)
     assert call["production_id"] == 10
     assert all(p["tab"] == "delivering" for p in call["postings"])
     assert call["postings"][0]["posting_number"] == "P-1"
+
+
+def test_move_supply_to_delivering_stocks_left_behind_cancelled(monkeypatch) -> None:
+    repo = _FakeRepo(
+        [
+            {
+                "posting_number": "P-1",
+                "tab": "awaiting_deliver",
+                "offer_id": "ART",
+                "sku": "1",
+                "quantity": 1,
+                "products_json": '[{"offer_id":"ART","sku":1,"quantity":1}]',
+            }
+        ],
+        cancelled_rows=[
+            {
+                "posting_number": "P-CX",
+                "tab": "cancelled",
+                "offer_id": "ART",
+                "sku": "1",
+                "quantity": 1,
+                "products_json": '[{"offer_id":"ART","sku":1,"quantity":1}]',
+            }
+        ],
+    )
+    monkeypatch.setattr(oz_sup, "ensure_ozon_fbs_supply_schema", lambda r: None)
+    monkeypatch.setattr(oz, "ensure_ozon_fbs_tables", lambda r: None)
+    monkeypatch.setattr(
+        oz_sup,
+        "get_supply",
+        lambda r, **kw: {"supply_id": "OZ-FBS-1", "name": "Test"},
+    )
+    monkeypatch.setattr(oz_sup, "set_supply_delivering_listed", lambda *a, **k: None)
+
+    out = oz_sup.move_supply_to_delivering(
+        repo, user_id=1, source_id=5, supply_id="OZ-FBS-1"
+    )
+    assert out["ok"] is True
+    assert out["moved"] == 1
+    assert out["cancelled_stocked"] == 1
+    pns = {p["posting_number"] for p in repo.reconcile_calls[0]["postings"]}
+    assert pns == {"P-1", "P-CX"}
+
+
+def test_move_supply_deduct_stock_false_skips_cancelled_too(monkeypatch) -> None:
+    repo = _FakeRepo(
+        [
+            {
+                "posting_number": "P-1",
+                "tab": "awaiting_deliver",
+                "offer_id": "ART",
+                "sku": "1",
+                "quantity": 1,
+                "products_json": "[]",
+            }
+        ],
+        cancelled_rows=[
+            {
+                "posting_number": "P-CX",
+                "tab": "cancelled",
+                "offer_id": "ART",
+                "sku": "1",
+                "quantity": 1,
+                "products_json": "[]",
+            }
+        ],
+    )
+    monkeypatch.setattr(oz_sup, "ensure_ozon_fbs_supply_schema", lambda r: None)
+    monkeypatch.setattr(oz, "ensure_ozon_fbs_tables", lambda r: None)
+    monkeypatch.setattr(
+        oz_sup,
+        "get_supply",
+        lambda r, **kw: {"supply_id": "OZ-FBS-1", "name": "Test"},
+    )
+    monkeypatch.setattr(oz_sup, "set_supply_delivering_listed", lambda *a, **k: None)
+
+    out = oz_sup.move_supply_to_delivering(
+        repo, user_id=1, source_id=5, supply_id="OZ-FBS-1", deduct_stock=False
+    )
+    assert out["ok"] is True
+    assert out["moved"] == 1
+    assert out["cancelled_stocked"] == 0
+    assert repo.reconcile_calls == []
 
 
 def test_move_supply_to_delivering_idempotent_when_already_moved(monkeypatch) -> None:
@@ -137,6 +231,7 @@ def test_move_supply_to_delivering_idempotent_when_already_moved(monkeypatch) ->
         "get_supply",
         lambda r, **kw: {"supply_id": "OZ-FBS-1", "name": "Test"},
     )
+    monkeypatch.setattr(oz_sup, "set_supply_delivering_listed", lambda *a, **k: None)
 
     out = oz_sup.move_supply_to_delivering(
         repo, user_id=1, source_id=5, supply_id="OZ-FBS-1"
@@ -144,8 +239,44 @@ def test_move_supply_to_delivering_idempotent_when_already_moved(monkeypatch) ->
     assert out["ok"] is True
     assert out["moved"] == 0
     assert out["already_delivering"] == 3
+    assert out["cancelled_stocked"] == 0
     assert repo.reconcile_calls == []
     assert repo.updated == []
+
+
+def test_move_already_delivering_still_stocks_left_cancelled(monkeypatch) -> None:
+    repo = _FakeRepo(
+        [],
+        delivering_count=2,
+        cancelled_rows=[
+            {
+                "posting_number": "P-CX",
+                "tab": "cancelled",
+                "offer_id": "ART",
+                "sku": "1",
+                "quantity": 1,
+                "products_json": "[]",
+            }
+        ],
+    )
+    monkeypatch.setattr(oz_sup, "ensure_ozon_fbs_supply_schema", lambda r: None)
+    monkeypatch.setattr(oz, "ensure_ozon_fbs_tables", lambda r: None)
+    monkeypatch.setattr(
+        oz_sup,
+        "get_supply",
+        lambda r, **kw: {"supply_id": "OZ-FBS-1", "name": "Test"},
+    )
+    monkeypatch.setattr(oz_sup, "set_supply_delivering_listed", lambda *a, **k: None)
+
+    out = oz_sup.move_supply_to_delivering(
+        repo, user_id=1, source_id=5, supply_id="OZ-FBS-1"
+    )
+    assert out["ok"] is True
+    assert out["moved"] == 0
+    assert out["already_delivering"] == 2
+    assert out["cancelled_stocked"] == 1
+    assert len(repo.reconcile_calls) == 1
+    assert repo.reconcile_calls[0]["postings"][0]["posting_number"] == "P-CX"
 
 
 def test_move_supply_to_delivering_without_stock(monkeypatch) -> None:
@@ -168,6 +299,7 @@ def test_move_supply_to_delivering_without_stock(monkeypatch) -> None:
         "get_supply",
         lambda r, **kw: {"supply_id": "OZ-FBS-1", "name": "Test"},
     )
+    monkeypatch.setattr(oz_sup, "set_supply_delivering_listed", lambda *a, **k: None)
 
     out = oz_sup.move_supply_to_delivering(
         repo, user_id=1, source_id=5, supply_id="OZ-FBS-1", deduct_stock=False

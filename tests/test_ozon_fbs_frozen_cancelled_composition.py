@@ -229,11 +229,14 @@ def test_move_to_delivering_ships_stock_for_frozen_cancelled(monkeypatch) -> Non
     )
     assert out["ok"] is True
     assert out["moved"] == 1
-    assert out["cancelled_stocked"] == 0
+    assert out["cancelled_stocked"] == 1
     assert len(reconcile_calls) == 1
     pns = {p["posting_number"] for p in reconcile_calls[0]}
-    assert pns == {"P-1"}
+    assert pns == {"P-1", "P-CX"}
     assert all(p["tab"] == oz.TAB_DELIVERING for p in reconcile_calls[0])
+    # DB tab for cancelled stays cancelled; only the reconcile payload is faked.
+    cx = next(p for p in reconcile_calls[0] if p["posting_number"] == "P-CX")
+    assert cx["offer_id"] == "ART"
 
 
 def test_status_refresh_ui_keeps_cancelled_in_modals() -> None:
@@ -246,4 +249,4 @@ def test_status_refresh_ui_keeps_cancelled_in_modals() -> None:
     # Cancelled stay in KIZ/pick modals until pick-list+stickers reset / ⋮ remove.
     assert "будет удалён из модалки" not in js
     assert "function _ozonFbsApplyCancelledQuiet" in js
-    assert "ozon_fbs.js?v=230" in html
+    assert "ozon_fbs.js?v=231" in html

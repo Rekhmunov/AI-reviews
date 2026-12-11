@@ -7595,8 +7595,9 @@ def remove_cancelled_posting_from_supply(
 
     Only cancelled postings still linked to ``supply_id`` may be removed.
     Clears ``supply_id`` and drops the number from ``posting_numbers_json``.
-    Does **not** touch Остатки — cancelled goods were never shipped; stock
-    is written only on local «Перенести в доставку» for active postings.
+    Does **not** touch Остатки — operator chose not to ship; goods stay in
+    the warehouse. Left-behind cancelled (never deleted) are written off
+    later on local «Перенести в доставку».
     """
     ensure_ozon_fbs_supply_schema(repo)
     oz.ensure_ozon_fbs_tables(repo)
@@ -7684,9 +7685,11 @@ def move_supply_to_delivering(
     """Locally move a supply from «Ожидают отгрузки» to «Доставляются».
 
     No Ozon API calls. Sets non-cancelled awaiting postings ``status``/``tab``
-    to ``delivering``. By default reconciles stock (списание с Остатки).
+    to ``delivering``. By default reconciles stock (списание с Остатки) for
+    those rows **and** for cancelled still linked to the supply (operator did
+    not ⋮-delete them — goods leave with the shipment / ledger). Manually
+    removed cancelled are already unlinked and are not stocked here.
     ``deduct_stock=False`` (owner-only API) moves the tab without ledger writes.
-    Cancelled rows (linked or already removed) are never stocked here.
     Sync later will not regress moved rows while Ozon is still
     ``awaiting_deliver``; when Ozon advances to delivering/delivered, status
     moves forward as usual.
@@ -7723,8 +7726,21 @@ def move_supply_to_delivering(
             (user_id, source_id, sid, oz.TAB_AWAITING_DELIVER),
         ).fetchall()
         to_move = [repo._row_to_dict(r) for r in rows]
+        cancelled_rows = conn.execute(
+            repo._sql(
+                """
+                SELECT posting_number, tab, offer_id, sku, quantity, products_json
+                FROM ozon_fbs_postings
+                WHERE user_id = ? AND source_id = ? AND supply_id = ?
+                  AND tab = ?
+                ORDER BY posting_number
+                """
+            ),
+            (user_id, source_id, sid, oz.TAB_CANCELLED),
+        ).fetchall()
+        cancelled_for_stock = [repo._row_to_dict(r) for r in cancelled_rows]
         if not to_move:
-            # Already moved / empty on awaiting. Cancelled rows stay unstocked.
+            # Already moved / empty on awaiting — still ship left-behind cancelled.
             already = conn.execute(
                 repo._sql(
                     """
@@ -7740,6 +7756,7 @@ def move_supply_to_delivering(
                 or 0
             )
             stock_stats = {"shipped": 0, "reversed": 0, "skipped": 0, "ok": 0, "settled": 0}
+            cancelled_n = 0
             if already_n:
                 try:
                     set_supply_delivering_listed(
@@ -7751,13 +7768,26 @@ def move_supply_to_delivering(
                     )
                 except Exception:
                     pass
+            if bool(deduct_stock) and cancelled_for_stock:
+                stock_postings: list[dict[str, Any]] = []
+                for row in cancelled_for_stock:
+                    ship = dict(row)
+                    # Reconcile as delivering for stock only; keep tab=cancelled in DB.
+                    ship["tab"] = oz.TAB_DELIVERING
+                    ship["status"] = oz.TAB_DELIVERING
+                    stock_postings.append(ship)
+                stock_stats = _reconcile_ozon_fbs_stock_after_local_move(
+                    repo, user_id=user_id, postings=stock_postings
+                )
+                cancelled_n = len(cancelled_for_stock)
             return {
                 "ok": True,
                 "supply_id": sid,
                 "moved": 0,
                 "already_delivering": already_n,
                 "stock": stock_stats,
-                "cancelled_stocked": 0,
+                "deduct_stock": bool(deduct_stock),
+                "cancelled_stocked": cancelled_n,
                 "message": (
                     "Поставка уже в «Доставляются»"
                     if already_n
@@ -7809,9 +7839,17 @@ def move_supply_to_delivering(
         )
 
     do_stock = bool(deduct_stock)
+    cancelled_n = 0
     if do_stock:
+        stock_postings = list(to_move)
+        for row in cancelled_for_stock:
+            ship = dict(row)
+            ship["tab"] = oz.TAB_DELIVERING
+            ship["status"] = oz.TAB_DELIVERING
+            stock_postings.append(ship)
+        cancelled_n = len(cancelled_for_stock)
         stock_stats = _reconcile_ozon_fbs_stock_after_local_move(
-            repo, user_id=user_id, postings=list(to_move)
+            repo, user_id=user_id, postings=stock_postings
         )
     else:
         stock_stats = {
@@ -7828,7 +7866,7 @@ def move_supply_to_delivering(
         source_id,
         sid,
         len(to_move),
-        0,
+        cancelled_n,
         do_stock,
         stock_stats,
     )
@@ -7842,7 +7880,7 @@ def move_supply_to_delivering(
         "already_delivering": 0,
         "stock": stock_stats,
         "deduct_stock": do_stock,
-        "cancelled_stocked": 0,
+        "cancelled_stocked": cancelled_n,
         "message": msg,
     }
 
