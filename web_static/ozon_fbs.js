@@ -14094,6 +14094,20 @@
       if (input) input.select();
       return;
     }
+    // Cancelled stay visible in the modal, but must not accept pick-verify via scan
+    // (same blocking ack as KIZ; ШК cell already shows «Отменено»).
+    if (_ozonFbsRowIsCancelled(found.row)) {
+      const pnCancelled = String(found.row.posting_number || "").trim();
+      const msg =
+        `Отправление ${pnCancelled || rawTyped} отменено — ШК менять нельзя`;
+      _ozonFbsPickSetInfo(msg);
+      if (typeof showFbsScanAck === "function") showFbsScanAck(msg, input);
+      if (input) {
+        input.value = "";
+        input.select?.();
+      }
+      return;
+    }
     ozonFbsPickState.pendingPosting = String(found.row.posting_number || "");
     _ozonFbsPersistStickerForRow(found.row, scan);
     _ozonFbsPickSetInfo("");
@@ -14141,6 +14155,15 @@
     const row = ozonFbsPickState.rows.find((r) => String(r.posting_number) === pn);
     if (!row) {
       cancelOzonFbsPickSkuScan();
+      return;
+    }
+    if (_ozonFbsRowIsCancelled(row)) {
+      const msg = `Отправление ${pn} отменено — ШК менять нельзя`;
+      _ozonFbsPickSetInfo(msg);
+      // Prompt closes — refocus sticker after «Хорошо», not the hidden SKU field.
+      const sticker = document.getElementById("ozonFbsPickStickerScan");
+      cancelOzonFbsPickSkuScan();
+      if (typeof showFbsScanAck === "function") showFbsScanAck(msg, sticker || input);
       return;
     }
     const check = _ozonFbsPickValidateEanForOrder(scan, row);

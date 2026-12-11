@@ -46,6 +46,19 @@ def test_ozon_scan_error_ack_call_sites() -> None:
     assert "_fbsScanAckModalOpen()" in oz
     # Cancelled / ambiguous / mismatch / dup / qty + pick paths
     assert "отменено — КИЗ менять нельзя" in oz
+    assert "отменено — ШК менять нельзя" in oz
+    # Pick sticker/SKU: same blocking ack gate as KIZ (modal open → return).
+    pick_sticker = oz.find("async function processOzonFbsPickStickerScan")
+    pick_sku = oz.find("function processOzonFbsPickSkuScan")
+    assert pick_sticker >= 0 and pick_sku > pick_sticker
+    pick_sticker_fn = oz[pick_sticker:pick_sku]
+    assert "_ozonFbsRowIsCancelled(found.row)" in pick_sticker_fn
+    assert "отменено — ШК менять нельзя" in pick_sticker_fn
+    assert "showFbsScanAck(msg, input)" in pick_sticker_fn
+    pick_sku_end = oz.find("function onOzonFbsPickSkuScanKey", pick_sku)
+    pick_sku_fn = oz[pick_sku : pick_sku_end if pick_sku_end > 0 else pick_sku + 2000]
+    assert "_ozonFbsRowIsCancelled(row)" in pick_sku_fn
+    assert "отменено — ШК менять нельзя" in pick_sku_fn
     # TSD/import must not gain this desktop ack family (TSD has showTsdScanAck).
     tsd = (ROOT / "web_static" / "wb_fbs_tsd.js").read_text(encoding="utf-8")
     assert "showFbsScanAck" not in tsd
@@ -56,8 +69,7 @@ def test_ozon_scan_error_ack_call_sites() -> None:
 
 def test_cache_bumps() -> None:
     html = HTML.read_text(encoding="utf-8")
-    assert "app.js?v=713" in html
-    assert "ozon_fbs.js?v=220" in html
+    assert "ozon_fbs.js?v=232" in html
 
 
 def test_ozon_ack_refocuses_sticker_after_closed_prompt() -> None:
