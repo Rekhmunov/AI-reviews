@@ -39,7 +39,7 @@ def test_supply_detail_gm_filter_ui_wiring() -> None:
     assert "gmFilter" in js
     assert "withKiz" in js
     assert "withoutKiz" in js
-    assert "ozon_fbs.js?v=230" in html
+    assert "ozon_fbs.js?v=232" in html
     assert "style.css?v=455" in html
 
 
