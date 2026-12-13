@@ -26,6 +26,15 @@ class SupplyGtdParseTests(unittest.TestCase):
         )
         self.assertEqual(gtd.normalize_gtd_number("bad"), "")
 
+    def test_parse_optional_weight(self) -> None:
+        self.assertEqual(gtd.parse_optional_weight(""), None)
+        self.assertEqual(gtd.parse_optional_weight("18896.320"), 18896.32)
+        self.assertEqual(gtd.parse_optional_weight("18896,320"), 18896.32)
+        with self.assertRaises(ValueError):
+            gtd.parse_optional_weight("abc")
+        with self.assertRaises(ValueError):
+            gtd.parse_optional_weight("-1")
+
     def test_release_date_from_gtd(self) -> None:
         self.assertEqual(
             gtd.release_date_from_gtd("10620010/091226/525132"),
@@ -236,6 +245,78 @@ class SupplyGtdImportTests(unittest.TestCase):
                     note="",
                 )
         self.assertIn("занят", str(ctx.exception).casefold())
+
+    def test_update_empty_form_weights_keep_current(self) -> None:
+        """Empty mass fields must not wipe DB values (sticker pack after DT)."""
+        repo = MagicMock()
+        conn = MagicMock()
+        conn.__enter__ = MagicMock(return_value=conn)
+        conn.__exit__ = MagicMock(return_value=False)
+        repo._connect.return_value = conn
+        repo._sql.side_effect = lambda q: q
+
+        current = {
+            "id": 7,
+            "gtd_number": "10323010/250826/5101277",
+            "kiz_count": 2,
+            "weight_net": 18896.32,
+            "weight_gross": 18896.32,
+        }
+        with patch.object(gtd, "ensure_supply_gtd_tables"), patch.object(
+            gtd, "get_gtd_by_id", side_effect=[current, current]
+        ), patch.object(gtd, "_recount_gtd_kiz", return_value=2):
+            gtd.update_gtd(
+                repo,
+                user_id=1,
+                gtd_id=7,
+                gtd_number="10323010/250826/5101277",
+                note="",
+                weight_net=None,
+                weight_gross=None,
+                set_weights=True,
+            )
+        args = conn.execute.call_args_list[0][0][1]
+        self.assertIn(18896.32, args)
+
+    def test_update_sets_manual_weights(self) -> None:
+        repo = MagicMock()
+        conn = MagicMock()
+        conn.__enter__ = MagicMock(return_value=conn)
+        conn.__exit__ = MagicMock(return_value=False)
+        repo._connect.return_value = conn
+        repo._sql.side_effect = lambda q: q
+        repo._row_to_dict.side_effect = lambda r: dict(r) if isinstance(r, dict) else r
+
+        current = {
+            "id": 7,
+            "gtd_number": "10323010/250826/5101277",
+            "kiz_count": 2,
+            "weight_net": None,
+            "weight_gross": None,
+        }
+        updated = {**current, "weight_net": 10.5, "weight_gross": 11.0, "note": "n"}
+
+        with patch.object(gtd, "ensure_supply_gtd_tables"), patch.object(
+            gtd,
+            "get_gtd_by_id",
+            side_effect=[current, updated],
+        ), patch.object(gtd, "_recount_gtd_kiz", return_value=2):
+            out = gtd.update_gtd(
+                repo,
+                user_id=1,
+                gtd_id=7,
+                gtd_number="10323010/250826/5101277",
+                note="n",
+                weight_net=10.5,
+                weight_gross=11.0,
+                set_weights=True,
+            )
+        self.assertTrue(out["ok"])
+        sql = str(conn.execute.call_args_list[0][0][0])
+        self.assertIn("weight_net", sql)
+        args = conn.execute.call_args_list[0][0][1]
+        self.assertIn(10.5, args)
+        self.assertIn(11.0, args)
 
     def test_delete_gtd_ok(self) -> None:
         repo = MagicMock()

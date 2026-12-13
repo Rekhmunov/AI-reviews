@@ -13253,6 +13253,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         gtd_id: int,
         gtd_number: str = Form(...),
         note: str = Form(""),
+        weight_net: str | None = Form(None),
+        weight_gross: str | None = Form(None),
         files: list[UploadFile] | None = File(None),
     ) -> dict[str, object]:
         from . import supply_gtd as gtd_mod
@@ -13272,6 +13274,18 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 raise HTTPException(status_code=400, detail=f"Нужен PDF: {name}")
             parsed_files.append((name, raw))
         try:
+            # Fields present in multipart (even empty) → write weights.
+            set_weights = weight_net is not None or weight_gross is not None
+            wn = (
+                gtd_mod.parse_optional_weight(weight_net, field="масса нетто")
+                if weight_net is not None
+                else None
+            )
+            wg = (
+                gtd_mod.parse_optional_weight(weight_gross, field="масса брутто")
+                if weight_gross is not None
+                else None
+            )
             return gtd_mod.start_gtd_update_job(
                 repository,
                 user_id=_supply_owner_id(user),
@@ -13279,6 +13293,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 gtd_number=str(gtd_number or ""),
                 note=str(note or ""),
                 files=parsed_files or None,
+                weight_net=wn,
+                weight_gross=wg,
+                set_weights=set_weights,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
