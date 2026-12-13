@@ -25340,7 +25340,11 @@ window.showSuppliesSettingsTab = function(tab) {
   if (pane) { pane.classList.remove("hidden"); pane.style.display = ""; }
   if (tab === "edo") loadSupplyEdoSettings();
   if (tab === "chz") loadSupplyChzSettings();
-  if (tab === "gtd") loadSupplyGtdList();
+  if (tab === "gtd") {
+    initSupplyGtdColumnResizer();
+    initSupplyGtdSortHeaders();
+    loadSupplyGtdList();
+  }
   // Init resizers after pane becomes visible
   requestAnimationFrame(initAllSettingResizers);
 };
@@ -28877,6 +28881,20 @@ let _supplyGtdState = {
   busy: false,
   editId: 0,
   deleteId: 0,
+  sortKey: "release",
+  sortDir: "desc",
+};
+
+const SUPPLY_GTD_COL_WIDTHS_KEY = "supply_gtd_col_widths_v1";
+const SUPPLY_GTD_DEFAULT_COL_WIDTHS = {
+  num: 56,
+  gtd: 200,
+  kiz: 88,
+  release: 140,
+  mass: 168,
+  note: 200,
+  file: 180,
+  acts: 220,
 };
 
 function _supplyGtdEsc(s) {
@@ -28892,6 +28910,214 @@ function _supplyGtdFmtDate(iso) {
   if (Number.isNaN(d.getTime())) return s;
   const pad = (n) => String(n).padStart(2, "0");
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function _supplyGtdFmtReleaseDate(iso) {
+  const s = String(iso || "").trim();
+  if (!s) return "—";
+  // YYYY-MM-DD or full ISO
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}.${m[2]}.${m[1]}`;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s;
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
+
+function _supplyGtdFmtMass(it) {
+  const net = it?.weight_net;
+  const gross = it?.weight_gross;
+  const fmt = (v) => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return n.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
+  };
+  const a = fmt(net);
+  const b = fmt(gross);
+  if (a == null && b == null) return "—";
+  return `${a ?? "—"} / ${b ?? "—"}`;
+}
+
+function _supplyGtdLoadColWidths() {
+  const defaults = { ...SUPPLY_GTD_DEFAULT_COL_WIDTHS };
+  try {
+    const raw = JSON.parse(localStorage.getItem(SUPPLY_GTD_COL_WIDTHS_KEY) || "null");
+    if (!raw || typeof raw !== "object") return defaults;
+    for (const [k, v] of Object.entries(raw)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 40) defaults[k] = Math.round(n);
+    }
+  } catch (_e) { /* ignore */ }
+  return defaults;
+}
+
+function _supplyGtdSaveColWidths(widths) {
+  try {
+    localStorage.setItem(SUPPLY_GTD_COL_WIDTHS_KEY, JSON.stringify(widths));
+  } catch (_e) { /* ignore */ }
+}
+
+function _supplyGtdApplyColWidths() {
+  const table = document.getElementById("supplyGtdTable");
+  const colgroup = document.getElementById("supplyGtdColgroup");
+  if (!table || !colgroup) return;
+  const widths = _supplyGtdLoadColWidths();
+  let total = 0;
+  Array.from(colgroup.querySelectorAll("col")).forEach((col) => {
+    const key = col.getAttribute("data-col") || "";
+    const w = Number(widths[key] || SUPPLY_GTD_DEFAULT_COL_WIDTHS[key] || 100);
+    col.style.width = `${w}px`;
+    total += w;
+  });
+  table.style.tableLayout = "fixed";
+  table.style.width = `${total}px`;
+  table.style.minWidth = `${total}px`;
+}
+
+let _supplyGtdColResizeInited = false;
+function initSupplyGtdColumnResizer() {
+  const table = document.getElementById("supplyGtdTable");
+  if (!table) return;
+  _supplyGtdApplyColWidths();
+  if (_supplyGtdColResizeInited) return;
+  _supplyGtdColResizeInited = true;
+
+  let dragging = null;
+  table.addEventListener("mousedown", (e) => {
+    const handle = e.target?.closest?.(".col-resize-handle");
+    if (!handle || !table.contains(handle)) return;
+    const th = handle.closest("th");
+    if (!th) return;
+    const key = th.getAttribute("data-col") || "";
+    if (!key) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const col = document.querySelector(`#supplyGtdColgroup col[data-col="${CSS.escape(key)}"]`);
+    const startX = e.clientX;
+    const startW = col ? (parseInt(col.style.width, 10) || th.offsetWidth || 100) : th.offsetWidth || 100;
+    dragging = { key, startX, startW, col, handle };
+    handle.classList.add("dragging");
+    document.body.style.cursor = "col-resize";
+    document.body.classList.add("is-col-resizing");
+    document.body.style.userSelect = "none";
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - dragging.startX;
+    const next = Math.max(48, Math.round(dragging.startW + dx));
+    if (dragging.col) dragging.col.style.width = `${next}px`;
+    const widths = _supplyGtdLoadColWidths();
+    widths[dragging.key] = next;
+    let total = 0;
+    document.querySelectorAll("#supplyGtdColgroup col").forEach((col) => {
+      total += parseInt(col.style.width, 10) || 100;
+    });
+    table.style.width = `${total}px`;
+    table.style.minWidth = `${total}px`;
+  });
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    const widths = _supplyGtdLoadColWidths();
+    const col = dragging.col;
+    if (col) widths[dragging.key] = parseInt(col.style.width, 10) || widths[dragging.key];
+    _supplyGtdSaveColWidths(widths);
+    if (dragging.handle) dragging.handle.classList.remove("dragging");
+    dragging = null;
+    document.body.style.cursor = "";
+    document.body.classList.remove("is-col-resizing");
+    document.body.style.userSelect = "";
+  });
+}
+
+function _supplyGtdSortValue(it, key, idx) {
+  switch (key) {
+    case "num":
+      return idx;
+    case "gtd":
+      return String(it.gtd_number || "").toLowerCase();
+    case "kiz":
+      return Number(it.kiz_count || it.kiz_inserted || 0) || 0;
+    case "release":
+      return String(it.release_date || "");
+    case "mass": {
+      const n = Number(it.weight_net);
+      const g = Number(it.weight_gross);
+      if (Number.isFinite(n)) return n;
+      if (Number.isFinite(g)) return g;
+      return null;
+    }
+    case "note":
+      return String(it.note || "").toLowerCase();
+    case "file":
+      return String(it.source_filename || "").toLowerCase();
+    default:
+      return "";
+  }
+}
+
+function _supplyGtdSortedItems(items) {
+  const list = Array.isArray(items) ? items.slice() : [];
+  const key = _supplyGtdState.sortKey || "release";
+  const dir = _supplyGtdState.sortDir === "asc" ? 1 : -1;
+  list.sort((a, b) => {
+    const va = _supplyGtdSortValue(a, key, 0);
+    const vb = _supplyGtdSortValue(b, key, 0);
+    const aNull = va == null || va === "";
+    const bNull = vb == null || vb === "";
+    if (aNull && bNull) return 0;
+    if (aNull) return 1;
+    if (bNull) return -1;
+    if (typeof va === "number" && typeof vb === "number") {
+      return va === vb ? 0 : (va < vb ? -1 : 1) * dir;
+    }
+    return String(va).localeCompare(String(vb), "ru", { numeric: true, sensitivity: "base" }) * dir;
+  });
+  return list;
+}
+
+function _supplyGtdUpdateSortHeaders() {
+  const thead = document.getElementById("supplyGtdThead");
+  if (!thead) return;
+  thead.querySelectorAll("th[data-sort]").forEach((th) => {
+    const key = th.getAttribute("data-sort") || "";
+    const ind = th.querySelector(".supply-gtd-sort-ind");
+    if (ind) ind.remove();
+    th.classList.remove("supply-gtd-sort-active");
+    th.removeAttribute("aria-sort");
+    if (key && key === _supplyGtdState.sortKey) {
+      th.classList.add("supply-gtd-sort-active");
+      th.setAttribute("aria-sort", _supplyGtdState.sortDir === "asc" ? "ascending" : "descending");
+      const span = document.createElement("span");
+      span.className = "supply-gtd-sort-ind";
+      span.textContent = _supplyGtdState.sortDir === "asc" ? "▲" : "▼";
+      th.appendChild(span);
+    }
+  });
+}
+
+let _supplyGtdSortInited = false;
+function initSupplyGtdSortHeaders() {
+  const thead = document.getElementById("supplyGtdThead");
+  if (!thead) return;
+  _supplyGtdUpdateSortHeaders();
+  if (_supplyGtdSortInited) return;
+  _supplyGtdSortInited = true;
+  thead.addEventListener("click", (e) => {
+    if (e.target?.closest?.(".col-resize-handle")) return;
+    const th = e.target?.closest?.("th[data-sort]");
+    if (!th || !thead.contains(th)) return;
+    const key = th.getAttribute("data-sort") || "";
+    if (!key) return;
+    if (_supplyGtdState.sortKey === key) {
+      _supplyGtdState.sortDir = _supplyGtdState.sortDir === "asc" ? "desc" : "asc";
+    } else {
+      _supplyGtdState.sortKey = key;
+      _supplyGtdState.sortDir = key === "gtd" || key === "note" || key === "file" ? "asc" : "desc";
+    }
+    _supplyGtdUpdateSortHeaders();
+    renderSupplyGtdTable(_supplyGtdState.items);
+  });
 }
 
 function _supplyGtdSetInfo(text, ok) {
@@ -28990,26 +29216,33 @@ function _supplyGtdRenderCabinetHit(hit) {
 function renderSupplyGtdTable(items) {
   const tbody = document.getElementById("supplyGtdTbody");
   if (!tbody) return;
-  const list = Array.isArray(items) ? items : [];
-  if (!list.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="wb-fbs-empty">${
+  initSupplyGtdColumnResizer();
+  initSupplyGtdSortHeaders();
+  const raw = Array.isArray(items) ? items : [];
+  if (!raw.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="wb-fbs-empty">${
       _supplyGtdState.kizQuery
         ? "По этому КИЗ ГТД не найдена"
         : "ГТД ещё не загружены. Нажмите «Добавить ГТД»."
     }</td></tr>`;
+    _supplyGtdApplyColWidths();
     return;
   }
+  const list = _supplyGtdSortedItems(raw);
   tbody.innerHTML = list.map((it, idx) => {
     const id = Number(it.id) || 0;
     const num = String(it.gtd_number || "");
     const note = String(it.note || "").trim() || "—";
     const file = String(it.source_filename || "").trim() || "—";
     const kizN = Number(it.kiz_count || it.kiz_inserted || 0) || 0;
+    const release = _supplyGtdFmtReleaseDate(it.release_date);
+    const mass = _supplyGtdFmtMass(it);
     return `<tr>
       <td>${idx + 1}</td>
       <td><strong title="Номер ГТД">${_supplyGtdEsc(num)}</strong></td>
       <td>${_supplyGtdEsc(String(kizN))}</td>
-      <td>${_supplyGtdEsc(_supplyGtdFmtDate(it.created_at))}</td>
+      <td title="${_supplyGtdEsc(release)}">${_supplyGtdEsc(release)}</td>
+      <td title="${_supplyGtdEsc(mass)}">${_supplyGtdEsc(mass)}</td>
       <td title="${_supplyGtdEsc(note)}">${_supplyGtdEsc(note)}</td>
       <td title="${_supplyGtdEsc(file)}">${_supplyGtdEsc(file)}</td>
       <td>
@@ -29024,6 +29257,8 @@ function renderSupplyGtdTable(items) {
       </td>
     </tr>`;
   }).join("");
+  _supplyGtdApplyColWidths();
+  _supplyGtdUpdateSortHeaders();
 }
 
 async function loadSupplyGtdList(kizQuery) {
