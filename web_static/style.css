@@ -6373,6 +6373,23 @@ button.certs-ik-line.is-due:focus-visible {
   background: #f8fafc;
   text-align: right;
 }
+#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-selection-summary {
+  color: #334155;
+  white-space: nowrap;
+}
+#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-footer {
+  margin-top: 0;
+  border-top: 1px solid #e2e8f0;
+}
+#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row {
+  cursor: pointer;
+}
+#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row.is-selected {
+  background: #eff6ff;
+}
+#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row.is-selected:hover {
+  background: #dbeafe;
+}
 #section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table-wrap {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;

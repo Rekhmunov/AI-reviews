@@ -181,6 +181,19 @@ def _parse_weight_number(raw: object) -> float | None:
         return None
 
 
+def parse_optional_weight(raw: object, *, field: str = "масса") -> float | None:
+    """Parse optional kg weight from form/API. Empty → None; invalid → ValueError."""
+    text = str(raw if raw is not None else "").strip()
+    if not text:
+        return None
+    n = _parse_weight_number(text)
+    if n is None:
+        raise ValueError(f"Некорректная {field}: укажите число (кг)")
+    if n < 0:
+        raise ValueError(f"Некорректная {field}: значение не может быть отрицательным")
+    return round(float(n), 3)
+
+
 def _extract_dt_weights_from_pdf(pdf_bytes: bytes) -> tuple[float | None, float | None]:
     """Sum DT boxes 35 (gross) and 38 (net) across goods items via PDF geometry.
 
@@ -1164,8 +1177,16 @@ def update_gtd(
     note: str = "",
     files: list[tuple[str, bytes]] | None = None,
     progress: Any | None = None,
+    weight_net: float | None = None,
+    weight_gross: float | None = None,
+    set_weights: bool = False,
 ) -> dict[str, Any]:
-    """Rename / change note / optionally append KIZ from extra PDFs."""
+    """Rename / change note / optionally append KIZ from extra PDFs.
+
+    When ``set_weights`` is True, ``weight_net`` / ``weight_gross`` are written
+    explicitly (None clears the column). Otherwise PDF-parsed masses are applied
+    via COALESCE only when present.
+    """
     ensure_supply_gtd_tables(repo)
     current = get_gtd_by_id(repo, user_id=user_id, gtd_id=gtd_id)
     if not current:
@@ -1191,9 +1212,9 @@ def update_gtd(
     kiz_list: list[str] = []
     page_extra = 0
     new_names: list[str] = []
-    weight_net = None
-    weight_gross = None
-    have_weights = False
+    pdf_weight_net = None
+    pdf_weight_gross = None
+    have_pdf_weights = False
     if files:
         parsed = parse_gtd_pdfs(files, progress=progress)
         warnings.extend(list(parsed.get("warnings") or []))
@@ -1205,16 +1226,45 @@ def update_gtd(
             if str(n or "").strip()
         ]
         if isinstance(parsed.get("weight_net"), (int, float)):
-            weight_net = float(parsed["weight_net"])
-            have_weights = True
+            pdf_weight_net = float(parsed["weight_net"])
+            have_pdf_weights = True
         if isinstance(parsed.get("weight_gross"), (int, float)):
-            weight_gross = float(parsed["weight_gross"])
-            have_weights = True
+            pdf_weight_gross = float(parsed["weight_gross"])
+            have_pdf_weights = True
         if not kiz_list:
             raise ValueError(
                 "В дополнительных файлах не найдено ни одного валидного КИЗ. "
                 "Номер и примечание не изменены — исправьте файлы или уберите их."
             )
+
+    def _as_weight(raw: object) -> float | None:
+        if raw is None or raw == "":
+            return None
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
+
+    cur_net_f = _as_weight(current.get("weight_net"))
+    cur_gross_f = _as_weight(current.get("weight_gross"))
+
+    # Manual form weights win; empty form field = leave current (don't wipe on
+    # multi-pack PDF uploads). PDF fills missing sides when present.
+    write_weights = False
+    final_net: float | None = None
+    final_gross: float | None = None
+    if set_weights or have_pdf_weights:
+        write_weights = True
+        final_net = cur_net_f
+        final_gross = cur_gross_f
+        if pdf_weight_net is not None:
+            final_net = float(pdf_weight_net)
+        if pdf_weight_gross is not None:
+            final_gross = float(pdf_weight_gross)
+        if set_weights and weight_net is not None:
+            final_net = float(weight_net)
+        if set_weights and weight_gross is not None:
+            final_gross = float(weight_gross)
 
     already_same: list[str] = []
     already_other: list[dict[str, str]] = []
@@ -1230,7 +1280,7 @@ def update_gtd(
 
     with repo._connect() as conn:
         try:
-            if have_weights:
+            if write_weights:
                 conn.execute(
                     repo._sql(
                         """
@@ -1242,8 +1292,8 @@ def update_gtd(
                               WHEN COALESCE(source_filename, '') = '' THEN ?
                               ELSE LEFT(source_filename || '; ' || ?, 255)
                             END,
-                            weight_net = COALESCE(?, weight_net),
-                            weight_gross = COALESCE(?, weight_gross)
+                            weight_net = ?,
+                            weight_gross = ?
                         WHERE id = ? AND user_id = ?
                         """
                     ),
@@ -1254,8 +1304,8 @@ def update_gtd(
                         "; ".join(new_names),
                         "; ".join(new_names)[:255],
                         "; ".join(new_names)[:200],
-                        weight_net,
-                        weight_gross,
+                        final_net,
+                        final_gross,
                         int(gtd_id),
                         user_id,
                     ),
@@ -1560,6 +1610,9 @@ def start_gtd_update_job(
     gtd_number: str,
     note: str = "",
     files: list[tuple[str, bytes]] | None = None,
+    weight_net: float | None = None,
+    weight_gross: float | None = None,
+    set_weights: bool = False,
 ) -> dict[str, Any]:
     """Background update when appending large sticker PDFs; else sync."""
     uid = int(user_id)
@@ -1581,6 +1634,12 @@ def start_gtd_update_job(
                 f"(id={clash.get('id')}). Укажите другой номер."
             )
 
+    update_kw = {
+        "weight_net": weight_net,
+        "weight_gross": weight_gross,
+        "set_weights": bool(set_weights),
+    }
+
     if not file_list:
         out = update_gtd(
             repo,
@@ -1589,6 +1648,7 @@ def start_gtd_update_job(
             gtd_number=gtd_number,
             note=note,
             files=None,
+            **update_kw,
         )
         return {"ok": True, "started": False, "async": False, "result": out}
 
@@ -1601,6 +1661,7 @@ def start_gtd_update_job(
             gtd_number=gtd_number,
             note=note,
             files=file_list,
+            **update_kw,
         )
         return {"ok": True, "started": False, "async": False, "result": out}
 
@@ -1639,6 +1700,9 @@ def start_gtd_update_job(
                 note=note,
                 files=file_list,
                 progress=_progress,
+                weight_net=weight_net,
+                weight_gross=weight_gross,
+                set_weights=bool(set_weights),
             )
             with _gtd_jobs_lock:
                 st = _gtd_jobs.get(uid) or {}

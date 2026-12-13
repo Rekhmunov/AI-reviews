@@ -25338,8 +25338,12 @@ window.showSuppliesSettingsTab = function(tab) {
   if (tab === "edo") loadSupplyEdoSettings();
   if (tab === "chz") loadSupplyChzSettings();
   if (tab === "gtd") {
+    _supplyGtdState.pageSize = _supplyGtdLoadPageSize();
+    const sel = document.getElementById("supplyGtdPageSizeSelect");
+    if (sel) sel.value = String(_supplyGtdState.pageSize);
     initSupplyGtdColumnResizer();
     initSupplyGtdSortHeaders();
+    initSupplyGtdRowSelection();
     loadSupplyGtdList();
   }
   // Init resizers after pane becomes visible
@@ -28880,9 +28884,14 @@ let _supplyGtdState = {
   deleteId: 0,
   sortKey: "release",
   sortDir: "desc",
+  page: 1,
+  pageSize: 50,
+  selectedIds: new Set(),
 };
 
 const SUPPLY_GTD_COL_WIDTHS_KEY = "supply_gtd_col_widths_v1";
+const SUPPLY_GTD_PAGE_SIZE_KEY = "supply_gtd_page_size_v1";
+const SUPPLY_GTD_PAGE_SIZES = [30, 50, 100];
 const SUPPLY_GTD_DEFAULT_COL_WIDTHS = {
   num: 56,
   gtd: 200,
@@ -28893,6 +28902,35 @@ const SUPPLY_GTD_DEFAULT_COL_WIDTHS = {
   file: 180,
   acts: 220,
 };
+
+function _supplyGtdLoadPageSize() {
+  try {
+    const n = Number(localStorage.getItem(SUPPLY_GTD_PAGE_SIZE_KEY) || 50);
+    if (SUPPLY_GTD_PAGE_SIZES.includes(n)) return n;
+  } catch (_e) { /* ignore */ }
+  return 50;
+}
+
+function _supplyGtdSavePageSize(n) {
+  try { localStorage.setItem(SUPPLY_GTD_PAGE_SIZE_KEY, String(n)); } catch (_e) { /* ignore */ }
+}
+
+function _supplyGtdFmtWeightInput(v) {
+  if (v == null || v === "") return "";
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "";
+  // Keep up to 3 decimals without trailing noise / locale spaces.
+  return String(Math.round(n * 1000) / 1000);
+}
+
+function _supplyGtdParseWeightInput(raw) {
+  const s = String(raw || "").trim().replace(/\s/g, "").replace(",", ".");
+  if (!s) return { ok: true, value: null };
+  if (!/^\d+(?:\.\d+)?$/.test(s)) return { ok: false, value: null };
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) return { ok: false, value: null };
+  return { ok: true, value: Math.round(n * 1000) / 1000 };
+}
 
 function _supplyGtdEsc(s) {
   const d = document.createElement("div");
@@ -29117,9 +29155,162 @@ function initSupplyGtdSortHeaders() {
       _supplyGtdState.sortKey = key;
       _supplyGtdState.sortDir = key === "gtd" || key === "note" || key === "file" ? "asc" : "desc";
     }
+    _supplyGtdState.page = 1;
     _supplyGtdUpdateSortHeaders();
     renderSupplyGtdTable(_supplyGtdState.items);
   });
+}
+
+function _supplyGtdPruneSelection() {
+  const alive = new Set(
+    (_supplyGtdState.items || []).map((it) => Number(it.id)).filter((id) => id > 0)
+  );
+  const next = new Set();
+  for (const id of _supplyGtdState.selectedIds || []) {
+    const n = Number(id);
+    if (alive.has(n)) next.add(n);
+  }
+  _supplyGtdState.selectedIds = next;
+}
+
+function _supplyGtdUpdateSelectionSummary() {
+  const el = document.getElementById("supplyGtdSelectionSummary");
+  if (!el) return;
+  const ids = _supplyGtdState.selectedIds || new Set();
+  if (!ids.size) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  let netSum = 0;
+  let grossSum = 0;
+  let netN = 0;
+  let grossN = 0;
+  for (const it of _supplyGtdState.items || []) {
+    const id = Number(it.id) || 0;
+    if (!ids.has(id)) continue;
+    if (it.weight_net != null && it.weight_net !== "") {
+      const n = Number(it.weight_net);
+      if (Number.isFinite(n)) { netSum += n; netN += 1; }
+    }
+    if (it.weight_gross != null && it.weight_gross !== "") {
+      const g = Number(it.weight_gross);
+      if (Number.isFinite(g)) { grossSum += g; grossN += 1; }
+    }
+  }
+  const fmt = (v) => v.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
+  const netTxt = netN ? fmt(Math.round(netSum * 1000) / 1000) : "—";
+  const grossTxt = grossN ? fmt(Math.round(grossSum * 1000) / 1000) : "—";
+  el.hidden = false;
+  el.textContent = `Выбрано: ${ids.size} · нетто ${netTxt} · брутто ${grossTxt}`;
+}
+
+function _supplyGtdToggleSelect(id, { additive }) {
+  const n = Number(id) || 0;
+  if (!n) return;
+  if (!(_supplyGtdState.selectedIds instanceof Set)) {
+    _supplyGtdState.selectedIds = new Set();
+  }
+  if (additive) {
+    if (_supplyGtdState.selectedIds.has(n)) _supplyGtdState.selectedIds.delete(n);
+    else _supplyGtdState.selectedIds.add(n);
+  } else {
+    _supplyGtdState.selectedIds = new Set([n]);
+  }
+  _supplyGtdSyncRowSelectionClasses();
+  _supplyGtdUpdateSelectionSummary();
+}
+
+function _supplyGtdClearSelection() {
+  _supplyGtdState.selectedIds = new Set();
+  _supplyGtdSyncRowSelectionClasses();
+  _supplyGtdUpdateSelectionSummary();
+}
+
+function _supplyGtdSyncRowSelectionClasses() {
+  const tbody = document.getElementById("supplyGtdTbody");
+  if (!tbody) return;
+  const selected = _supplyGtdState.selectedIds || new Set();
+  tbody.querySelectorAll("tr[data-gtd-id]").forEach((tr) => {
+    const id = Number(tr.getAttribute("data-gtd-id") || 0);
+    tr.classList.toggle("is-selected", selected.has(id));
+  });
+}
+
+let _supplyGtdRowClickInited = false;
+function initSupplyGtdRowSelection() {
+  const tbody = document.getElementById("supplyGtdTbody");
+  if (!tbody || _supplyGtdRowClickInited) return;
+  _supplyGtdRowClickInited = true;
+  tbody.addEventListener("click", (e) => {
+    if (e.target?.closest?.("button, a, input, label, .sst-edit-actions")) return;
+    const tr = e.target?.closest?.("tr[data-gtd-id]");
+    if (!tr || !tbody.contains(tr)) return;
+    const id = Number(tr.getAttribute("data-gtd-id") || 0);
+    if (!id) return;
+    const additive = Boolean(e.ctrlKey || e.metaKey);
+    if (!additive && !(_supplyGtdState.selectedIds?.size)) {
+      // Without Ctrl and empty selection — still allow single select on click.
+      _supplyGtdToggleSelect(id, { additive: false });
+      return;
+    }
+    if (!additive) {
+      // Plain click with an existing selection: replace with this row.
+      _supplyGtdToggleSelect(id, { additive: false });
+      return;
+    }
+    _supplyGtdToggleSelect(id, { additive: true });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const pane = document.getElementById("supplies-settings-pane-gtd");
+    if (!pane || pane.classList.contains("hidden")) return;
+    if (_supplyGtdState.selectedIds?.size) _supplyGtdClearSelection();
+  });
+}
+
+function _supplyGtdUpdatePager(totalSorted) {
+  const total = Math.max(0, Number(totalSorted) || 0);
+  const pageSize = Math.max(1, Number(_supplyGtdState.pageSize) || 50);
+  const pages = Math.max(1, Math.ceil(total / pageSize) || 1);
+  if (_supplyGtdState.page > pages) _supplyGtdState.page = pages;
+  if (_supplyGtdState.page < 1) _supplyGtdState.page = 1;
+  const page = _supplyGtdState.page;
+  const info = document.getElementById("supplyGtdPageInfo");
+  const prev = document.getElementById("supplyGtdPrevBtn");
+  const next = document.getElementById("supplyGtdNextBtn");
+  const footer = document.getElementById("supplyGtdFooterInfo");
+  const sel = document.getElementById("supplyGtdPageSizeSelect");
+  if (info) info.textContent = total ? `${page} / ${pages}` : "0 / 0";
+  if (prev) prev.disabled = page <= 1 || !total;
+  if (next) next.disabled = page >= pages || !total;
+  if (sel && String(sel.value) !== String(pageSize)) sel.value = String(pageSize);
+  if (footer) {
+    if (!total) footer.textContent = "";
+    else {
+      const from = (page - 1) * pageSize + 1;
+      const to = Math.min(total, page * pageSize);
+      footer.textContent = `Показано ${from}–${to} из ${total}`;
+    }
+  }
+}
+
+function supplyGtdChangePage(delta) {
+  const sorted = _supplyGtdSortedItems(_supplyGtdState.items || []);
+  const pageSize = Math.max(1, Number(_supplyGtdState.pageSize) || 50);
+  const pages = Math.max(1, Math.ceil(sorted.length / pageSize) || 1);
+  const next = _supplyGtdState.page + Number(delta || 0);
+  if (next < 1 || next > pages) return;
+  _supplyGtdState.page = next;
+  renderSupplyGtdTable(_supplyGtdState.items);
+}
+
+function changeSupplyGtdPageSize(v) {
+  const n = Number(v) || 50;
+  _supplyGtdState.pageSize = SUPPLY_GTD_PAGE_SIZES.includes(n) ? n : 50;
+  _supplyGtdSavePageSize(_supplyGtdState.pageSize);
+  _supplyGtdState.page = 1;
+  renderSupplyGtdTable(_supplyGtdState.items);
 }
 
 function _supplyGtdSetInfo(text, ok) {
@@ -29218,9 +29409,12 @@ function _supplyGtdRenderCabinetHit(hit) {
 function renderSupplyGtdTable(items) {
   const tbody = document.getElementById("supplyGtdTbody");
   if (!tbody) return;
+  if (!_supplyGtdState.pageSize) _supplyGtdState.pageSize = _supplyGtdLoadPageSize();
   initSupplyGtdColumnResizer();
   initSupplyGtdSortHeaders();
+  initSupplyGtdRowSelection();
   const raw = Array.isArray(items) ? items : [];
+  _supplyGtdPruneSelection();
   if (!raw.length) {
     tbody.innerHTML = `<tr><td colspan="8" class="wb-fbs-empty">${
       _supplyGtdState.kizQuery
@@ -29228,9 +29422,18 @@ function renderSupplyGtdTable(items) {
         : "ГТД ещё не загружены. Нажмите «Добавить ГТД»."
     }</td></tr>`;
     _supplyGtdApplyColWidths();
+    _supplyGtdUpdatePager(0);
+    _supplyGtdUpdateSelectionSummary();
     return;
   }
-  const list = _supplyGtdSortedItems(raw);
+  const sorted = _supplyGtdSortedItems(raw);
+  const pageSize = Math.max(1, Number(_supplyGtdState.pageSize) || 50);
+  const pages = Math.max(1, Math.ceil(sorted.length / pageSize) || 1);
+  if (_supplyGtdState.page > pages) _supplyGtdState.page = pages;
+  if (_supplyGtdState.page < 1) _supplyGtdState.page = 1;
+  const start = (_supplyGtdState.page - 1) * pageSize;
+  const list = sorted.slice(start, start + pageSize);
+  const selected = _supplyGtdState.selectedIds || new Set();
   tbody.innerHTML = list.map((it, idx) => {
     const id = Number(it.id) || 0;
     const num = String(it.gtd_number || "");
@@ -29239,8 +29442,10 @@ function renderSupplyGtdTable(items) {
     const kizN = Number(it.kiz_count || it.kiz_inserted || 0) || 0;
     const release = _supplyGtdFmtReleaseDate(it.release_date);
     const mass = _supplyGtdFmtMass(it);
-    return `<tr>
-      <td>${idx + 1}</td>
+    const rowNum = start + idx + 1;
+    const selCls = selected.has(id) ? " is-selected" : "";
+    return `<tr data-gtd-id="${id}" class="supply-gtd-row${selCls}" title="Ctrl+клик — выделить несколько">
+      <td>${rowNum}</td>
       <td><strong title="Номер ГТД">${_supplyGtdEsc(num)}</strong></td>
       <td>${_supplyGtdEsc(String(kizN))}</td>
       <td title="${_supplyGtdEsc(release)}">${_supplyGtdEsc(release)}</td>
@@ -29261,6 +29466,8 @@ function renderSupplyGtdTable(items) {
   }).join("");
   _supplyGtdApplyColWidths();
   _supplyGtdUpdateSortHeaders();
+  _supplyGtdUpdatePager(sorted.length);
+  _supplyGtdUpdateSelectionSummary();
 }
 
 async function loadSupplyGtdList(kizQuery) {
@@ -29274,6 +29481,7 @@ async function loadSupplyGtdList(kizQuery) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(_supplyGtdDetailError(data, `Ошибка ${res.status}`));
     _supplyGtdState.items = Array.isArray(data.items) ? data.items : [];
+    _supplyGtdState.page = 1;
     renderSupplyGtdTable(_supplyGtdState.items);
     _supplyGtdRenderCabinetHit(data.cabinet_kiz);
     if (q) {
@@ -29561,11 +29769,15 @@ function openSupplyGtdEditModal(gtdId) {
   const idEl = document.getElementById("supplyGtdEditId");
   const num = document.getElementById("supplyGtdEditNumberInput");
   const note = document.getElementById("supplyGtdEditNoteInput");
+  const netEl = document.getElementById("supplyGtdEditWeightNetInput");
+  const grossEl = document.getElementById("supplyGtdEditWeightGrossInput");
   const file = document.getElementById("supplyGtdEditPdfInput");
   const err = document.getElementById("supplyGtdEditErr");
   if (idEl) idEl.value = String(id);
   if (num) num.value = String(row.gtd_number || "");
   if (note) note.value = String(row.note || "");
+  if (netEl) netEl.value = _supplyGtdFmtWeightInput(row.weight_net);
+  if (grossEl) grossEl.value = _supplyGtdFmtWeightInput(row.weight_gross);
   if (file) file.value = "";
   if (err) { err.hidden = true; err.textContent = ""; }
   modal?.classList.remove("hidden");
@@ -29583,11 +29795,15 @@ async function submitSupplyGtdEdit() {
   const id = Number(document.getElementById("supplyGtdEditId")?.value || _supplyGtdState.editId) || 0;
   const numEl = document.getElementById("supplyGtdEditNumberInput");
   const noteEl = document.getElementById("supplyGtdEditNoteInput");
+  const netEl = document.getElementById("supplyGtdEditWeightNetInput");
+  const grossEl = document.getElementById("supplyGtdEditWeightGrossInput");
   const fileEl = document.getElementById("supplyGtdEditPdfInput");
   const errEl = document.getElementById("supplyGtdEditErr");
   const btn = document.getElementById("supplyGtdEditSubmitBtn");
   const gtdNumber = String(numEl?.value || "").trim();
   const note = String(noteEl?.value || "");
+  const netParsed = _supplyGtdParseWeightInput(netEl?.value);
+  const grossParsed = _supplyGtdParseWeightInput(grossEl?.value);
   const fileList = fileEl?.files ? Array.from(fileEl.files) : [];
   if (errEl) { errEl.hidden = true; errEl.textContent = ""; errEl.style.color = "#b91c1c"; }
   if (!id) {
@@ -29598,19 +29814,36 @@ async function submitSupplyGtdEdit() {
     if (errEl) { errEl.hidden = false; errEl.textContent = "Укажите номер ГТД"; }
     return;
   }
+  if (!netParsed.ok) {
+    if (errEl) { errEl.hidden = false; errEl.textContent = "Некорректная масса нетто (кг)"; }
+    netEl?.focus();
+    return;
+  }
+  if (!grossParsed.ok) {
+    if (errEl) { errEl.hidden = false; errEl.textContent = "Некорректная масса брутто (кг)"; }
+    grossEl?.focus();
+    return;
+  }
+  const weightNetStr = netParsed.value == null ? "" : String(netParsed.value);
+  const weightGrossStr = grossParsed.value == null ? "" : String(grossParsed.value);
   _supplyGtdState.busy = true;
   if (btn) {
     btn.disabled = true;
     btn.textContent = "Сохранение…";
   }
   try {
-    // Сначала номер/примечание (+ первая пачка). Остальные PDF — по одному,
+    // Сначала номер/примечание/массы (+ первая пачка). Остальные PDF — по одному,
     // иначе сумма пачек часто упирается в nginx client_max_body_size → HTTP 413.
     let merged = null;
+    const appendWeights = (fd) => {
+      fd.append("weight_net", weightNetStr);
+      fd.append("weight_gross", weightGrossStr);
+    };
     if (!fileList.length) {
       const fd = new FormData();
       fd.append("gtd_number", gtdNumber);
       fd.append("note", note);
+      appendWeights(fd);
       merged = await _supplyGtdPostForm(
         `/api/supply-gtd/${id}/update`,
         fd,
@@ -29632,6 +29865,7 @@ async function submitSupplyGtdEdit() {
         const fd = new FormData();
         fd.append("gtd_number", gtdNumber);
         fd.append("note", note);
+        appendWeights(fd);
         fd.append("files", fileList[i], fileList[i].name || "gtd.pdf");
         const result = await _supplyGtdPostForm(
           `/api/supply-gtd/${id}/update`,
@@ -30928,6 +31162,8 @@ window.submitSupplyGtdImport = submitSupplyGtdImport;
 window.openSupplyGtdEditModal = openSupplyGtdEditModal;
 window.closeSupplyGtdEditModal = closeSupplyGtdEditModal;
 window.submitSupplyGtdEdit = submitSupplyGtdEdit;
+window.supplyGtdChangePage = supplyGtdChangePage;
+window.changeSupplyGtdPageSize = changeSupplyGtdPageSize;
 window.openSupplyGtdDeleteModal = openSupplyGtdDeleteModal;
 window.closeSupplyGtdDeleteModal = closeSupplyGtdDeleteModal;
 window.confirmSupplyGtdDelete = confirmSupplyGtdDelete;
