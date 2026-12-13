@@ -25089,8 +25089,7 @@ const _SST_TABLES = [
   { thead: "supplyLegalEntitiesThead",    key: "sst_legal_v2" },
   { thead: "supplyProductionsThead",      key: "sst_productions_v2" },
   { thead: "supplyContractorsThead",      key: "sst_contractors_v2" },
-  // v3: acts column resizable + wrap (no fixed 268px)
-  { thead: "supplyGtdThead",              key: "sst_gtd_v3" },
+  // ГТД table uses its own px resizer (supply_gtd_col_widths_v1) + horizontal scroll.
 ];
 const _sstInited = new Set();
 
@@ -25168,9 +25167,7 @@ function _sstApplyWidths(table, ths, widthsByCol) {
     const isActs = _sstIsActsCol(th);
     if (isActs) th.classList.add("sst-actions-col");
     const colKey = th.dataset.col || `c${i}`;
-    const isGtd = table.tHead?.id === "supplyGtdThead";
-    const actsFloor = isGtd ? 220 : 96;
-    const floor = th.dataset.col === "num" ? 40 : (isActs ? actsFloor : _SST_MIN_COL_W);
+    const floor = th.dataset.col === "num" ? 40 : (isActs ? 96 : _SST_MIN_COL_W);
     let w = Number(widthsByCol[colKey]) || _sstDefaultWidth(th);
     w = Math.max(floor, Math.round(w));
     return { th, i, colKey, w };
@@ -29030,21 +29027,26 @@ function initSupplyGtdColumnResizer() {
   });
 }
 
-function _supplyGtdSortValue(it, key, idx) {
+function _supplyGtdSortValue(it, key) {
   switch (key) {
-    case "num":
-      return idx;
     case "gtd":
       return String(it.gtd_number || "").toLowerCase();
-    case "kiz":
-      return Number(it.kiz_count || it.kiz_inserted || 0) || 0;
+    case "kiz": {
+      const n = Number(it.kiz_count ?? it.kiz_inserted);
+      return Number.isFinite(n) ? n : 0;
+    }
     case "release":
       return String(it.release_date || "");
     case "mass": {
-      const n = Number(it.weight_net);
-      const g = Number(it.weight_gross);
-      if (Number.isFinite(n)) return n;
-      if (Number.isFinite(g)) return g;
+      // JSON null → Number(null) === 0; treat missing mass as null (sort last).
+      if (it.weight_net != null && it.weight_net !== "") {
+        const n = Number(it.weight_net);
+        if (Number.isFinite(n)) return n;
+      }
+      if (it.weight_gross != null && it.weight_gross !== "") {
+        const g = Number(it.weight_gross);
+        if (Number.isFinite(g)) return g;
+      }
       return null;
     }
     case "note":
@@ -29061,8 +29063,8 @@ function _supplyGtdSortedItems(items) {
   const key = _supplyGtdState.sortKey || "release";
   const dir = _supplyGtdState.sortDir === "asc" ? 1 : -1;
   list.sort((a, b) => {
-    const va = _supplyGtdSortValue(a, key, 0);
-    const vb = _supplyGtdSortValue(b, key, 0);
+    const va = _supplyGtdSortValue(a, key);
+    const vb = _supplyGtdSortValue(b, key);
     const aNull = va == null || va === "";
     const bNull = vb == null || vb === "";
     if (aNull && bNull) return 0;
@@ -29104,7 +29106,7 @@ function initSupplyGtdSortHeaders() {
   if (_supplyGtdSortInited) return;
   _supplyGtdSortInited = true;
   thead.addEventListener("click", (e) => {
-    if (e.target?.closest?.(".col-resize-handle")) return;
+    if (e.target?.closest?.(".col-resize-handle, .sst-resize-handle")) return;
     const th = e.target?.closest?.("th[data-sort]");
     if (!th || !thead.contains(th)) return;
     const key = th.getAttribute("data-sort") || "";

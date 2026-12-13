@@ -33,6 +33,18 @@ def test_gtd_table_js_sort_and_resize() -> None:
     assert "release_date" in APP_JS
     assert "weight_net" in APP_JS
     assert "weight_gross" in APP_JS
+    # Must not share the % SST resizer (it forces width:100% and kills h-scroll).
+    sst_block = APP_JS[APP_JS.find("const _SST_TABLES") : APP_JS.find("const _sstInited")]
+    assert "supplyGtdThead" not in sst_block
+    assert 'sst_gtd' not in sst_block
+    # № is display index only — not sortable.
+    assert 'data-sort="num"' not in APP_HTML
+    # Missing mass must sort as null, not Number(null)===0.
+    mass_fn = APP_JS[
+        APP_JS.find("function _supplyGtdSortValue") : APP_JS.find("function _supplyGtdSortedItems")
+    ]
+    assert "weight_net != null" in mass_fn
+    assert "Number(null)" not in mass_fn or "JSON null" in mass_fn
 
 
 def test_gtd_table_css_horizontal_scroll() -> None:
@@ -42,5 +54,5 @@ def test_gtd_table_css_horizontal_scroll() -> None:
 
 
 def test_app_js_cache_bump() -> None:
-    assert "app.js?v=751" in APP_HTML
+    assert "app.js?v=752" in APP_HTML
     assert "style.css?v=459" in APP_HTML
