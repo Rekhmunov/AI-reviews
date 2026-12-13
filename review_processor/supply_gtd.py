@@ -31,7 +31,8 @@ _CSET82 = frozenset(
     "!\"%&'()*+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"
 )
 
-_GTD_RE = re.compile(r"\b(\d{8}/\d{6}/\d{7})\b")
+# Registration serial is usually 7 digits; some exports use 6.
+_GTD_RE = re.compile(r"\b(\d{8}/\d{6}/\d{6,7})\b")
 # Short unit KIZ as printed in DT box 31 / under sticker Data Matrix.
 _KIZ_FIND_RE = re.compile(
     r"01(\d{14})21([!\"%&'()*+,\-./0-9:;<=>?A-Z_a-z]{6,20})"
@@ -68,12 +69,25 @@ def ensure_supply_gtd_tables(repo: ReviewRepository) -> None:
                     page_count INTEGER NOT NULL DEFAULT 0,
                     kiz_parsed INTEGER NOT NULL DEFAULT 0,
                     kiz_inserted INTEGER NOT NULL DEFAULT 0,
+                    weight_net DOUBLE PRECISION,
+                    weight_gross DOUBLE PRECISION,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     UNIQUE (user_id, gtd_number)
                 )
                 """
             )
         )
+        # Existing DBs created before weight columns.
+        for col_sql in (
+            "ALTER TABLE supply_gtd_documents "
+            "ADD COLUMN IF NOT EXISTS weight_net DOUBLE PRECISION",
+            "ALTER TABLE supply_gtd_documents "
+            "ADD COLUMN IF NOT EXISTS weight_gross DOUBLE PRECISION",
+        ):
+            try:
+                conn.execute(repo._sql(col_sql))
+            except Exception:
+                _log.debug("supply_gtd alter skip: %s", col_sql, exc_info=True)
         conn.execute(
             repo._sql(
                 """
@@ -122,9 +136,214 @@ def normalize_gtd_number(value: object) -> str:
     m = _GTD_RE.search(text)
     if m:
         return m.group(1)
-    compact = text.replace(" ", "")
+    # Filename style: GTD_10620010_091226_525132
+    m_fn = re.search(r"(?i)\bGTD[_\-]?(\d{8})[_\-](\d{6})[_\-](\d{6,7})\b", text)
+    if m_fn:
+        return f"{m_fn.group(1)}/{m_fn.group(2)}/{m_fn.group(3)}"
+    compact = text.replace(" ", "").replace("_", "/")
     m2 = _GTD_RE.search(compact)
     return m2.group(1) if m2 else ""
+
+
+def release_date_from_gtd(value: object) -> str:
+    """Дата выпуска (регистрации) из номера ГТД: …/DDMMYY/… → YYYY-MM-DD."""
+    num = normalize_gtd_number(value)
+    if not num:
+        text = str(value or "")
+        m_fn = re.search(
+            r"(?i)(?:^|[_\-/])(\d{8})[_\-](\d{6})[_\-](\d{6,7})(?:$|[_\-.])",
+            text,
+        )
+        if m_fn:
+            num = f"{m_fn.group(1)}/{m_fn.group(2)}/{m_fn.group(3)}"
+    m = re.match(r"^\d{8}/(\d{2})(\d{2})(\d{2})/\d{6,7}$", num or "")
+    if not m:
+        return ""
+    dd, mm, yy = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if not (1 <= dd <= 31 and 1 <= mm <= 12):
+        return ""
+    year = 2000 + yy
+    try:
+        import datetime as _dt
+
+        return _dt.date(year, mm, dd).isoformat()
+    except ValueError:
+        return ""
+
+
+def _parse_weight_number(raw: object) -> float | None:
+    text = str(raw or "").replace("\xa0", "").replace(" ", "").replace(",", ".")
+    if not re.fullmatch(r"\d+(?:\.\d+)?", text):
+        return None
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _extract_dt_weights_from_pdf(pdf_bytes: bytes) -> tuple[float | None, float | None]:
+    """Sum DT boxes 35 (gross) and 38 (net) across goods items via PDF geometry.
+
+    Form-layout ДТ PDFs put labels and values in separate text runs; spatial
+    proximity under «35 Вес брутто» / «38 Вес нетто» is more reliable than
+    linear text order. Returns (weight_net, weight_gross).
+    """
+    if not pdf_bytes:
+        return None, None
+    try:
+        import pymupdf
+    except ImportError:
+        return None, None
+    try:
+        doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    except Exception:
+        return None, None
+    skip_ints = {35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46}
+    gross_vals: list[float] = []
+    net_vals: list[float] = []
+    try:
+        for page in doc:
+            words = page.get_text("words") or []
+            gross_labs: list[tuple] = []
+            net_labs: list[tuple] = []
+            for w in words:
+                txt = (w[4] or "").replace("\xa0", " ")
+                if re.match(r"^35(\s+Вес|\s*$)", txt) or txt == "35":
+                    nearby = " ".join(
+                        (x[4] or "").replace("\xa0", " ")
+                        for x in words
+                        if abs(x[1] - w[1]) < 10 and -5 <= (x[0] - w[0]) < 120
+                    )
+                    if re.search(r"брутто", nearby, re.I):
+                        gross_labs.append(w)
+                if re.match(r"^38(\s+Вес|\s*$)", txt) or txt == "38":
+                    nearby = " ".join(
+                        (x[4] or "").replace("\xa0", " ")
+                        for x in words
+                        if abs(x[1] - w[1]) < 10 and -5 <= (x[0] - w[0]) < 120
+                    )
+                    if re.search(r"нетто", nearby, re.I):
+                        net_labs.append(w)
+
+            def _dedupe(labs: list[tuple]) -> list[tuple]:
+                labs = sorted(labs, key=lambda x: (x[1], x[0]))
+                out: list[tuple] = []
+                for lab in labs:
+                    if out and abs(out[-1][1] - lab[1]) < 6:
+                        continue
+                    out.append(lab)
+                return out
+
+            gross_labs = _dedupe(gross_labs)
+            net_labs = _dedupe(net_labs)
+
+            def _first_num(
+                *, x0: float, x1: float, y0: float, y1: float
+            ) -> float | None:
+                cands: list[tuple[float, float]] = []
+                for w in words:
+                    if not (y0 - 1 <= w[1] <= y1 and x0 <= w[0] <= x1):
+                        continue
+                    n = _parse_weight_number(w[4])
+                    if n is None:
+                        continue
+                    raw = str(w[4] or "").replace(",", ".")
+                    if n in skip_ints and "." not in raw:
+                        continue
+                    cands.append((w[1], n))
+                if not cands:
+                    return None
+                cands.sort()
+                return cands[0][1]
+
+            for glab in gross_labs:
+                nlab = next((nl for nl in net_labs if nl[1] > glab[1] - 2), None)
+                g = _first_num(
+                    x0=glab[0] - 8,
+                    x1=glab[0] + 55,
+                    y0=glab[3],
+                    y1=(nlab[1] - 1) if nlab else (glab[3] + 28),
+                )
+                if g is not None:
+                    gross_vals.append(g)
+                if nlab is not None:
+                    n = _first_num(
+                        x0=nlab[0] - 8,
+                        x1=nlab[0] + 55,
+                        y0=nlab[3],
+                        y1=nlab[3] + 28,
+                    )
+                    if n is not None:
+                        net_vals.append(n)
+    finally:
+        doc.close()
+
+    if not gross_vals and not net_vals:
+        return None, None
+    gross = round(sum(gross_vals), 3) if gross_vals else None
+    net = round(sum(net_vals), 3) if net_vals else None
+    return net, gross
+
+
+def _extract_dt_weights_from_text(text: str) -> tuple[float | None, float | None]:
+    """Fallback: grab 35/38 values when they sit next to labels in the text layer."""
+    if not text:
+        return None, None
+    gross_vals = [
+        n
+        for m in re.finditer(
+            r"35\s*Вес\s*брутто\s*\(кг\)[^\d]{0,40}(\d+(?:[.,]\d+)?)",
+            text,
+            re.IGNORECASE,
+        )
+        if (n := _parse_weight_number(m.group(1))) is not None
+    ]
+    net_vals = [
+        n
+        for m in re.finditer(
+            r"38\s*Вес\s*нетто\s*\(кг\)[^\d]{0,40}(\d+(?:[.,]\d+)?)",
+            text,
+            re.IGNORECASE,
+        )
+        if (n := _parse_weight_number(m.group(1))) is not None
+    ]
+    if not gross_vals and not net_vals:
+        return None, None
+    return (
+        round(sum(net_vals), 3) if net_vals else None,
+        round(sum(gross_vals), 3) if gross_vals else None,
+    )
+
+
+def extract_dt_weights(
+    pdf_bytes: bytes, text: str | None = None
+) -> tuple[float | None, float | None]:
+    """Return (weight_net, weight_gross) from a DT PDF."""
+    net, gross = _extract_dt_weights_from_pdf(pdf_bytes)
+    if net is None and gross is None:
+        net, gross = _extract_dt_weights_from_text(text or "")
+    return net, gross
+
+
+def _enrich_gtd_item(item: dict[str, Any]) -> dict[str, Any]:
+    """Normalize list/detail fields for API/UI."""
+    item["kiz_count"] = int(item.get("kiz_count") or item.get("kiz_inserted") or 0)
+    item["created_at"] = str(item.get("created_at") or "")
+    release = release_date_from_gtd(item.get("gtd_number") or "")
+    if not release:
+        release = release_date_from_gtd(item.get("source_filename") or "")
+    item["release_date"] = release
+    wn = item.get("weight_net")
+    wg = item.get("weight_gross")
+    try:
+        item["weight_net"] = float(wn) if wn is not None and str(wn) != "" else None
+    except (TypeError, ValueError):
+        item["weight_net"] = None
+    try:
+        item["weight_gross"] = float(wg) if wg is not None and str(wg) != "" else None
+    except (TypeError, ValueError):
+        item["weight_gross"] = None
+    return item
 
 
 def gtin14_checksum_ok(gtin: str) -> bool:
@@ -390,7 +609,7 @@ def parse_gtd_pdf(
     gtd_hits = _GTD_RE.findall(text) if text else []
     gtd_preferred = ""
     m_dt = re.search(
-        r"(?:К\s*ДТ\s*N|ДТ\s*N|ДЕКЛАРАЦИЯ[^\n]{0,40})\s*[^\d]{0,12}(\d{8}/\d{6}/\d{7})",
+        r"(?:К\s*ДТ\s*N|ДТ\s*N|ДЕКЛАРАЦИЯ[^\n]{0,40})\s*[^\d]{0,12}(\d{8}/\d{6}/\d{6,7})",
         text,
         re.IGNORECASE,
     ) if text else None
@@ -438,6 +657,8 @@ def parse_gtd_pdf(
         except (TypeError, ValueError):
             continue
 
+    weight_net, weight_gross = extract_dt_weights(pdf_bytes, text)
+
     return {
         "gtd_number": gtd_preferred,
         "gtd_candidates": sorted(set(gtd_hits)),
@@ -448,6 +669,8 @@ def parse_gtd_pdf(
         "qty_hint_sht": qty_hint if qty_hint > 0 else None,
         "kiz_source": source,
         "barcode_warning": barcode_warning,
+        "weight_net": weight_net,
+        "weight_gross": weight_gross,
     }
 
 
@@ -471,6 +694,10 @@ def parse_gtd_pdfs(
     warn_list: list[str] = []
     sources: list[str] = []
     names: list[str] = []
+    weight_net_sum = 0.0
+    weight_gross_sum = 0.0
+    has_weight_net = False
+    has_weight_gross = False
     max_mb = max(1, int(_MAX_PDF_BYTES // (1024 * 1024)))
     file_n = len([1 for _n, r in files if r])
 
@@ -521,6 +748,14 @@ def parse_gtd_pdfs(
         qh = parsed.get("qty_hint_sht")
         if isinstance(qh, int) and qh > 0:
             qty_hint_total += qh
+        wn = parsed.get("weight_net")
+        wg = parsed.get("weight_gross")
+        if isinstance(wn, (int, float)):
+            weight_net_sum += float(wn)
+            has_weight_net = True
+        if isinstance(wg, (int, float)):
+            weight_gross_sum += float(wg)
+            has_weight_gross = True
         bw = str(parsed.get("barcode_warning") or "").strip()
         if bw:
             warn_list.append(f"{name}: {bw}")
@@ -538,6 +773,8 @@ def parse_gtd_pdfs(
         "kiz_source": "+".join(sorted(set(sources))) if sources else "",
         "warnings": warn_list,
         "source_filenames": names,
+        "weight_net": round(weight_net_sum, 3) if has_weight_net else None,
+        "weight_gross": round(weight_gross_sum, 3) if has_weight_gross else None,
     }
 
 
@@ -583,10 +820,7 @@ def get_gtd_by_id(
         ).fetchone()
     if not row:
         return None
-    item = repo._row_to_dict(row)
-    item["kiz_count"] = int(item.get("kiz_count") or item.get("kiz_inserted") or 0)
-    item["created_at"] = str(item.get("created_at") or "")
-    return item
+    return _enrich_gtd_item(repo._row_to_dict(row))
 
 
 def _classify_existing_kiz(
@@ -743,10 +977,7 @@ def list_gtd_documents(
                 ),
                 (user_id,),
             ).fetchall()
-    items = [repo._row_to_dict(r) for r in rows]
-    for it in items:
-        it["kiz_count"] = int(it.get("kiz_count") or it.get("kiz_inserted") or 0)
-        it["created_at"] = str(it.get("created_at") or "")
+    items = [_enrich_gtd_item(repo._row_to_dict(r)) for r in rows]
     return {
         "items": items,
         "total": len(items),
@@ -841,6 +1072,12 @@ def import_gtd_pdfs(
     note_s = str(note or "").strip()[:2000]
     names = [str(n or "").strip() for n in (parsed.get("source_filenames") or []) if str(n or "").strip()]
     fname = "; ".join(names)[:255]
+    weight_net = parsed.get("weight_net")
+    weight_gross = parsed.get("weight_gross")
+    if not isinstance(weight_net, (int, float)):
+        weight_net = None
+    if not isinstance(weight_gross, (int, float)):
+        weight_gross = None
 
     already_same, already_other, to_insert = _classify_existing_kiz(
         repo, user_id=user_id, gtd_number=manual, kiz_list=kiz_list
@@ -859,8 +1096,8 @@ def import_gtd_pdfs(
                     """
                     INSERT INTO supply_gtd_documents (
                         user_id, gtd_number, note, source_filename, page_count,
-                        kiz_parsed, kiz_inserted
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        kiz_parsed, kiz_inserted, weight_net, weight_gross
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     RETURNING id
                     """
                 ),
@@ -872,6 +1109,8 @@ def import_gtd_pdfs(
                     int(parsed.get("page_count") or 0),
                     len(kiz_list),
                     len(to_insert),
+                    weight_net,
+                    weight_gross,
                 ),
             )
         except UniqueViolation as exc:
@@ -952,6 +1191,9 @@ def update_gtd(
     kiz_list: list[str] = []
     page_extra = 0
     new_names: list[str] = []
+    weight_net = None
+    weight_gross = None
+    have_weights = False
     if files:
         parsed = parse_gtd_pdfs(files, progress=progress)
         warnings.extend(list(parsed.get("warnings") or []))
@@ -962,6 +1204,12 @@ def update_gtd(
             for n in (parsed.get("source_filenames") or [])
             if str(n or "").strip()
         ]
+        if isinstance(parsed.get("weight_net"), (int, float)):
+            weight_net = float(parsed["weight_net"])
+            have_weights = True
+        if isinstance(parsed.get("weight_gross"), (int, float)):
+            weight_gross = float(parsed["weight_gross"])
+            have_weights = True
         if not kiz_list:
             raise ValueError(
                 "В дополнительных файлах не найдено ни одного валидного КИЗ. "
@@ -982,31 +1230,62 @@ def update_gtd(
 
     with repo._connect() as conn:
         try:
-            conn.execute(
-                repo._sql(
-                    """
-                    UPDATE supply_gtd_documents
-                    SET gtd_number = ?, note = ?,
-                        page_count = page_count + ?,
-                        source_filename = CASE
-                          WHEN ? = '' THEN source_filename
-                          WHEN COALESCE(source_filename, '') = '' THEN ?
-                          ELSE LEFT(source_filename || '; ' || ?, 255)
-                        END
-                    WHERE id = ? AND user_id = ?
-                    """
-                ),
-                (
-                    manual,
-                    note_s,
-                    page_extra,
-                    "; ".join(new_names),
-                    "; ".join(new_names)[:255],
-                    "; ".join(new_names)[:200],
-                    int(gtd_id),
-                    user_id,
-                ),
-            )
+            if have_weights:
+                conn.execute(
+                    repo._sql(
+                        """
+                        UPDATE supply_gtd_documents
+                        SET gtd_number = ?, note = ?,
+                            page_count = page_count + ?,
+                            source_filename = CASE
+                              WHEN ? = '' THEN source_filename
+                              WHEN COALESCE(source_filename, '') = '' THEN ?
+                              ELSE LEFT(source_filename || '; ' || ?, 255)
+                            END,
+                            weight_net = COALESCE(?, weight_net),
+                            weight_gross = COALESCE(?, weight_gross)
+                        WHERE id = ? AND user_id = ?
+                        """
+                    ),
+                    (
+                        manual,
+                        note_s,
+                        page_extra,
+                        "; ".join(new_names),
+                        "; ".join(new_names)[:255],
+                        "; ".join(new_names)[:200],
+                        weight_net,
+                        weight_gross,
+                        int(gtd_id),
+                        user_id,
+                    ),
+                )
+            else:
+                conn.execute(
+                    repo._sql(
+                        """
+                        UPDATE supply_gtd_documents
+                        SET gtd_number = ?, note = ?,
+                            page_count = page_count + ?,
+                            source_filename = CASE
+                              WHEN ? = '' THEN source_filename
+                              WHEN COALESCE(source_filename, '') = '' THEN ?
+                              ELSE LEFT(source_filename || '; ' || ?, 255)
+                            END
+                        WHERE id = ? AND user_id = ?
+                        """
+                    ),
+                    (
+                        manual,
+                        note_s,
+                        page_extra,
+                        "; ".join(new_names),
+                        "; ".join(new_names)[:255],
+                        "; ".join(new_names)[:200],
+                        int(gtd_id),
+                        user_id,
+                    ),
+                )
         except UniqueViolation as exc:
             raise ValueError(
                 f"Номер {manual} уже занят другой ГТД."
@@ -1121,9 +1400,7 @@ def lookup_gtd_by_kiz(
             "message": "КИЗ не найден ни в одной загруженной ГТД",
             "item": None,
         }
-    item = repo._row_to_dict(row)
-    item["kiz_count"] = int(item.get("kiz_count") or 0)
-    item["created_at"] = str(item.get("created_at") or "")
+    item = _enrich_gtd_item(repo._row_to_dict(row))
     return {
         "ok": True,
         "found": True,

@@ -20,7 +20,45 @@ class SupplyGtdParseTests(unittest.TestCase):
             gtd.normalize_gtd_number("  К ДТ N 10323010/250826/5101277  "),
             "10323010/250826/5101277",
         )
+        self.assertEqual(
+            gtd.normalize_gtd_number("GTD_10620010_091226_525132.pdf"),
+            "10620010/091226/525132",
+        )
         self.assertEqual(gtd.normalize_gtd_number("bad"), "")
+
+    def test_release_date_from_gtd(self) -> None:
+        self.assertEqual(
+            gtd.release_date_from_gtd("10620010/091226/525132"),
+            "2026-12-09",
+        )
+        self.assertEqual(
+            gtd.release_date_from_gtd("GTD_10620010_091226_525132"),
+            "2026-12-09",
+        )
+        self.assertEqual(gtd.release_date_from_gtd("bad"), "")
+
+    def test_extract_dt_weights_from_text(self) -> None:
+        net, gross = gtd._extract_dt_weights_from_text(
+            "35 Вес брутто (кг) 18896.320\n38 Вес нетто (кг) 18896.320"
+        )
+        self.assertEqual(net, 18896.32)
+        self.assertEqual(gross, 18896.32)
+
+    def test_extract_dt_weights_from_sample_pdf(self) -> None:
+        from pathlib import Path
+
+        sample = Path("/tmp/dt_sample.pdf")
+        if not sample.is_file():
+            self.skipTest("sample DT PDF not present")
+        try:
+            import pymupdf  # noqa: F401
+        except ImportError:
+            self.skipTest("pymupdf not installed")
+        net, gross = gtd.extract_dt_weights(sample.read_bytes())
+        self.assertIsNotNone(gross)
+        self.assertIsNotNone(net)
+        self.assertAlmostEqual(float(gross), 134.0, places=3)
+        self.assertAlmostEqual(float(net), 116.01, places=3)
 
     def test_kiz_short_from_raw_accepts_dt_unit(self) -> None:
         raw = "0104670172422564215MpGb)qC19x29"

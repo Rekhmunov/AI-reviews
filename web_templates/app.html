@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=458" />
+  <link rel="stylesheet" href="/static/style.css?v=459" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -6449,17 +6449,28 @@
             </div>
             <div id="supplyGtdCabinetHit" class="supply-gtd-cabinet-hit" hidden></div>
             <div id="supplyGtdInfo" class="small" style="margin-bottom:8px"></div>
-            <div class="table-wrap">
-              <table class="supply-sources-table">
+            <div class="table-wrap supply-gtd-table-wrap">
+              <table id="supplyGtdTable" class="supply-sources-table supply-gtd-table">
+                <colgroup id="supplyGtdColgroup">
+                  <col data-col="num" />
+                  <col data-col="gtd" />
+                  <col data-col="kiz" />
+                  <col data-col="release" />
+                  <col data-col="mass" />
+                  <col data-col="note" />
+                  <col data-col="file" />
+                  <col data-col="acts" />
+                </colgroup>
                 <thead id="supplyGtdThead">
                   <tr>
-                    <th data-col="num" style="width:48px">№</th>
-                    <th data-col="gtd" style="width:200px">Номер ГТД</th>
-                    <th data-col="kiz" style="width:100px">КИЗ</th>
-                    <th data-col="loaded" style="width:160px">Загружено</th>
-                    <th data-col="note" style="width:220px">Примечание</th>
-                    <th data-col="file" style="width:180px">Файл</th>
-                    <th class="sst-actions-col" data-col="acts" style="width:220px"></th>
+                    <th data-col="num">№<span class="col-resize-handle"></span></th>
+                    <th data-col="gtd" data-sort="gtd" class="supply-gtd-sortable">Номер ГТД<span class="col-resize-handle"></span></th>
+                    <th data-col="kiz" data-sort="kiz" class="supply-gtd-sortable">КИЗ<span class="col-resize-handle"></span></th>
+                    <th data-col="release" data-sort="release" class="supply-gtd-sortable">Дата выпуска<span class="col-resize-handle"></span></th>
+                    <th data-col="mass" data-sort="mass" class="supply-gtd-sortable">Масса Нетто/Брутто<span class="col-resize-handle"></span></th>
+                    <th data-col="note" data-sort="note" class="supply-gtd-sortable">Примечание<span class="col-resize-handle"></span></th>
+                    <th data-col="file" data-sort="file" class="supply-gtd-sortable">Файл<span class="col-resize-handle"></span></th>
+                    <th class="sst-actions-col" data-col="acts"></th>
                   </tr>
                 </thead>
                 <tbody id="supplyGtdTbody"></tbody>
@@ -9636,7 +9647,7 @@
 
   <script src="/static/ozon_fbs.js?v=232"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=750"></script>
+  <script src="/static/app.js?v=752"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
