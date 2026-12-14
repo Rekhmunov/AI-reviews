@@ -225,7 +225,13 @@ def parse_dt(value: object) -> Optional[str]:
 
 def default_mgt_supply_name(*, is_b2b: bool, when: Optional[datetime] = None) -> str:
     dt = when or datetime.now(MSK)
-    name = "Поставка от {:02d}.{:02d}.{}".format(dt.day, dt.month, dt.year)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=MSK)
+    else:
+        dt = dt.astimezone(MSK)
+    name = "Поставка от {:02d}.{:02d}.{} {:02d}:{:02d}".format(
+        dt.day, dt.month, dt.year, dt.hour, dt.minute
+    )
     if is_b2b:
         name += " B2B"
     return name

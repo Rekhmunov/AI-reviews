@@ -13,15 +13,28 @@ _SOURCE = "ИП Тест ФБС"
 
 def test_unique_supply_name_leaves_free_title() -> None:
     assert _unique_supply_name(
-        'Поставка ИП Тест ФБС от 07.08.2026', set()
-    ) == 'Поставка ИП Тест ФБС от 07.08.2026'
+        'Поставка ИП Тест ФБС от 07.08.2026 15:07', set()
+    ) == 'Поставка ИП Тест ФБС от 07.08.2026 15:07'
 
 
 def test_unique_supply_name_suffixes_when_taken() -> None:
-    existing = {'Поставка ИП Тест ФБС от 07.08.2026'}
+    existing = {'Поставка ИП Тест ФБС от 07.08.2026 15:07'}
     assert _unique_supply_name(
-        'Поставка ИП Тест ФБС от 07.08.2026', existing
-    ) == ('Поставка ИП Тест ФБС от 07.08.2026 (2)')
+        'Поставка ИП Тест ФБС от 07.08.2026 15:07', existing
+    ) == ('Поставка ИП Тест ФБС от 07.08.2026 15:07 (2)')
+
+
+def test_default_mgt_supply_name_includes_msk_time() -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    when = datetime(2026, 8, 7, 15, 7, tzinfo=ZoneInfo("Europe/Moscow"))
+    assert default_mgt_supply_name(
+        source_name=_SOURCE, is_b2b=False, when=when
+    ) == "Поставка ИП Тест ФБС от 07.08.2026 15:07"
+    assert default_mgt_supply_name(
+        source_name=_SOURCE, is_b2b=True, when=when
+    ) == "Поставка ИП Тест ФБС от 07.08.2026 15:07 B2B"
 
 
 def test_plan_mgt_group_name_has_no_warehouse_suffix() -> None:

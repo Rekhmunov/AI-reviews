@@ -301,12 +301,17 @@ def _source_display_name(
 def default_mgt_supply_name(
     *, source_name: str, is_b2b: bool = False, when: datetime | None = None
 ) -> str:
-    """Default editable title: ``Поставка … от ДД.ММ.ГГГГ`` (+ `` B2B``)."""
+    """Default editable title: ``Поставка … от ДД.ММ.ГГГГ ЧЧ:ММ`` (+ `` B2B``)."""
     from zoneinfo import ZoneInfo
 
-    dt = when or datetime.now(ZoneInfo("Europe/Moscow"))
+    msk = ZoneInfo("Europe/Moscow")
+    dt = when or datetime.now(msk)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=msk)
+    else:
+        dt = dt.astimezone(msk)
     label = str(source_name or "").strip() or "—"
-    base = f"Поставка {label} от {dt.strftime('%d.%m.%Y')}"
+    base = f"Поставка {label} от {dt.strftime('%d.%m.%Y %H:%M')}"
     return f"{base} B2B" if is_b2b else base
 
 
@@ -5049,10 +5054,15 @@ def _supply_list_item_from_group_row(
     name = str(d.get("name") or "").strip()
     if not name and d.get("created_at_wb"):
         try:
+            from zoneinfo import ZoneInfo
+
             created = datetime.fromisoformat(
                 str(d["created_at_wb"]).replace("Z", "+00:00")
             )
-            name = f"Поставка от {created.strftime('%d.%m.%Y')}"
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=UTC)
+            created_msk = created.astimezone(ZoneInfo("Europe/Moscow"))
+            name = f"Поставка от {created_msk.strftime('%d.%m.%Y %H:%M')}"
         except Exception:
             name = f"Поставка {supply_id}"
     elif not name:

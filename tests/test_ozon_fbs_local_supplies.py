@@ -21,14 +21,21 @@ class OzonFbsLocalSuppliesTests(unittest.TestCase):
     _SOURCE = "Ozon FBS Shop"
 
     def test_default_supply_name_msk_date(self) -> None:
-        when = datetime(2026, 8, 25, 15, 0, tzinfo=ZoneInfo("Europe/Moscow"))
+        when = datetime(2026, 8, 25, 15, 7, tzinfo=ZoneInfo("Europe/Moscow"))
         self.assertEqual(
             default_supply_name(source_name=self._SOURCE, when=when),
-            "Поставка Ozon FBS Shop от 25.08.2026",
+            "Поставка Ozon FBS Shop от 25.08.2026 15:07",
+        )
+
+    def test_default_supply_name_converts_utc_to_msk(self) -> None:
+        when = datetime(2026, 8, 25, 12, 7, tzinfo=ZoneInfo("UTC"))
+        self.assertEqual(
+            default_supply_name(source_name=self._SOURCE, when=when),
+            "Поставка Ozon FBS Shop от 25.08.2026 15:07",
         )
 
     def test_unique_supply_name_suffixes(self) -> None:
-        base = "Поставка Ozon FBS Shop от 25.08.2026"
+        base = "Поставка Ozon FBS Shop от 25.08.2026 15:07"
         existing = {base}
         self.assertEqual(
             _unique_supply_name(base, existing),
