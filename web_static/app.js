@@ -47972,7 +47972,8 @@ function _adsBidBucket(bidType) {
 
 function _adsFormatBidTypeLabel(bidType) {
   const t = String(bidType || "").trim().toLowerCase();
-  if (t === "manual") return "Ручная";
+  // Do not show English "manual" in the table — CPC/payment is enough for that mode.
+  if (t === "manual") return "";
   if (t === "unified") return "Единая";
   return String(bidType || "").trim();
 }
