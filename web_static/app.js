@@ -48147,7 +48147,7 @@ function _adsPaintCampaigns(items, kpi, opts) {
   if (campsEl) campsEl.textContent = String(Number(kpi?.campaigns || items.length || 0));
   if (!tbody) return;
   if (!items.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#64748b;padding:16px 8px">
+    tbody.innerHTML = `<tr><td colspan="8" class="small" style="color:#64748b;padding:16px 8px">
       ${esc(opts?.emptyText || "Нет данных.")}
     </td></tr>`;
     return;
@@ -48161,6 +48161,8 @@ function _adsPaintCampaigns(items, kpi, opts) {
     const apOn = !!row.autopilot_enabled;
     const apDry = row.autopilot_dry_run !== false;
     const apLabel = apOn ? (apDry ? "Вкл · dry-run" : "Вкл") : "Выкл";
+    const ordersCount = Number(row.orders);
+    const ordersLabel = Number.isFinite(ordersCount) ? String(ordersCount) : "0";
     tr.style.cursor = "pointer";
     tr.title = `${title} — открыть карточку`;
     tr.innerHTML = `
@@ -48171,7 +48173,9 @@ function _adsPaintCampaigns(items, kpi, opts) {
       <td>${esc(row.status_label || "—")}</td>
       <td>${esc(bidBits)}</td>
       <td>${esc(_adsFormatMoney(row.spend))}</td>
-      <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
+      <td title="Знаменатель ДРР">${esc(_adsFormatMoney(row.sum_price))}</td>
+      <td>${esc(ordersLabel)}</td>
+      <td title="ДРР = расход / сумма заказов × 100">${esc(_adsFormatDrr(row.drr_pct))}</td>
       <td>
         <button type="button" class="secondary" style="padding:4px 8px;font-size:13px"
           data-ads-ap="1"
