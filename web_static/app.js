@@ -48473,105 +48473,6 @@ async function markAllAdsAlertsRead() {
 }
 window.markAllAdsAlertsRead = markAllAdsAlertsRead;
 
-async function suggestAdsMinusFromDetail() {
-  const { sourceId, advertId } = adsDetailState;
-  if (!(sourceId > 0 && advertId > 0)) return;
-  const box = document.getElementById("adsDetailMinusSuggest");
-  const { dateFrom, dateTo } = _adsReadPeriod();
-  if (box) box.textContent = "Подбираем кандидатов…";
-  try {
-    const q = new URLSearchParams({
-      source_id: String(sourceId),
-      date_from: dateFrom,
-      date_to: dateTo,
-    });
-    const res = await fetch(`/api/ads/campaigns/${advertId}/minus/suggest?${q}`, {
-      credentials: "same-origin",
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (box) box.textContent = data.detail || "Не удалось подобрать минус-фразы";
-      return;
-    }
-    const items = Array.isArray(data.suggestions) ? data.suggestions : [];
-    if (!box) return;
-    if (!items.length) {
-      box.textContent = "Подходящих кластеров нет (нужны клики без заказов).";
-      return;
-    }
-    // WB set-minus replaces the whole list — always send merged (existing ∪ suggestions).
-    const payloadItems = Array.isArray(data.merged_items) && data.merged_items.length
-      ? data.merged_items
-      : (() => {
-          const byNm = new Map();
-          for (const row of items) {
-            const nm = Number(row.nm_id || 0);
-            if (!byNm.has(nm)) byNm.set(nm, []);
-            byNm.get(nm).push(row.norm_query);
-          }
-          return [...byNm.entries()].map(([nm_id, phrases]) => ({
-            nm_id,
-            norm_queries: phrases,
-          }));
-        })();
-    box.innerHTML = `
-      <div style="margin-bottom:8px">Кандидаты (${items.length}). Apply = текущие ∪ новые (без потери старых).</div>
-      <ul style="margin:0;padding-left:18px">
-        ${items.slice(0, 30).map((r) => `<li>${esc(r.norm_query)} · NM ${esc(r.nm_id)} · ${esc(r.reason)} · клики ${esc(r.clicks)}</li>`).join("")}
-      </ul>
-      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
-        <button type="button" class="secondary" id="adsMinusDryRunBtn">Dry-run применить</button>
-        <button type="button" id="adsMinusLiveBtn">Live set-minus</button>
-      </div>
-      <div id="adsMinusApplyInfo" class="small" style="margin-top:8px;color:#64748b"></div>
-    `;
-    document.getElementById("adsMinusDryRunBtn")?.addEventListener("click", () => {
-      applyAdsMinusSuggested(payloadItems, true);
-    });
-    document.getElementById("adsMinusLiveBtn")?.addEventListener("click", () => {
-      const ok = window.confirm(
-        "Отправить минус-фразы в WB?\nНужен write_enabled у источника.\nБудет отправлен объединённый список (текущие + новые)."
-      );
-      if (!ok) return;
-      applyAdsMinusSuggested(payloadItems, false);
-    });
-  } catch (err) {
-    if (box) box.textContent = err.message || String(err);
-  }
-}
-window.suggestAdsMinusFromDetail = suggestAdsMinusFromDetail;
-
-async function applyAdsMinusSuggested(items, dryRun) {
-  const { sourceId, advertId } = adsDetailState;
-  const info = document.getElementById("adsMinusApplyInfo");
-  try {
-    const res = await fetch(`/api/ads/campaigns/${advertId}/minus`, {
-      method: "POST",
-      headers: jsonHeaders(),
-      credentials: "same-origin",
-      body: JSON.stringify({
-        source_id: sourceId,
-        items,
-        dry_run: !!dryRun,
-        confirm: !dryRun,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (info) info.textContent = data.detail || "Ошибка";
-      return;
-    }
-    if (info) {
-      info.textContent = dryRun
-        ? `Dry-run OK: ${JSON.stringify(data.would_apply || []).slice(0, 180)}…`
-        : `Live: applied=${data.applied}, errors=${(data.errors || []).length}`;
-    }
-  } catch (err) {
-    if (info) info.textContent = err.message || String(err);
-  }
-}
-window.applyAdsMinusSuggested = applyAdsMinusSuggested;
-
 async function loadAdsGlobalAutopilot() {
   const el = document.getElementById("adsGlobalAutopilotToggle");
   if (!el) return;
@@ -49002,8 +48903,6 @@ async function openAdsCampaignDetail(sourceId, advertId, nameHint) {
   const title = document.getElementById("adsCampaignDetailTitle");
   if (title) title.textContent = nameHint ? `${nameHint} · ${advertId}` : `Кампания ${advertId}`;
   _adsSetInfo("adsCampaignDetailInfo", "Загрузка карточки…", "");
-  const suggestEl = document.getElementById("adsDetailMinusSuggest");
-  if (suggestEl) suggestEl.innerHTML = "";
   modal?.classList.remove("hidden");
   const q = new URLSearchParams({
     source_id: String(sourceId),
