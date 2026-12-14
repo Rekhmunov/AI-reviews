@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from . import ads_alerts, ads_sources, ads_wb
 from .repository import ReviewRepository
@@ -23,14 +25,60 @@ _log = logging.getLogger(__name__)
 
 DEFAULT_DEADBAND_PCT = 2.0
 DEFAULT_STEP_KOPECKS = 50  # 0.50 ₽
+DEFAULT_STEP_PCT = 0.0  # 0 = keep fixed step_kopecks only (no regression)
 DEFAULT_COOLDOWN_MIN = 30
 DEFAULT_MAX_ACTIONS_DAY = 12
 DEFAULT_MIN_CLICKS = 10
 MIN_BID_KOPECKS = 50
+DEFAULT_DAILY_HOUR_MSK = 23
+DEFAULT_DAILY_LAG_DAYS = 1
+DEFAULT_DAILY_WINDOW_DAYS = 7
+MSK = ZoneInfo("Europe/Moscow")
 
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def msk_now(now: datetime | None = None) -> datetime:
+    base = now or _utc_now()
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=UTC)
+    return base.astimezone(MSK)
+
+
+def drr_eval_window(
+    *,
+    today: date | None = None,
+    lag_days: int = DEFAULT_DAILY_LAG_DAYS,
+    window_days: int = DEFAULT_DAILY_WINDOW_DAYS,
+) -> tuple[date, date]:
+    """DRR period ending `lag_days` before today (MSK), length `window_days`.
+
+    Default: yesterday-6 … yesterday (7 days, today excluded).
+    """
+    lag = max(0, int(lag_days))
+    win = max(1, int(window_days))
+    end = (today or msk_now().date()) - timedelta(days=lag)
+    start = end - timedelta(days=win - 1)
+    return start, end
+
+
+def resolve_bid_step_kopecks(
+    rule: dict[str, Any], current_bid_kopecks: int | None
+) -> int:
+    """Fixed ₽ step by default; optional % of current bid when step_pct > 0."""
+    fixed = int(rule.get("step_kopecks") or DEFAULT_STEP_KOPECKS)
+    if fixed < 10:
+        fixed = 10
+    try:
+        pct = float(rule.get("step_pct") or 0)
+    except (TypeError, ValueError):
+        pct = 0.0
+    if pct <= 0 or current_bid_kopecks is None or int(current_bid_kopecks) <= 0:
+        return fixed
+    from_pct = int(round(int(current_bid_kopecks) * (pct / 100.0)))
+    return max(fixed, from_pct)
 
 
 def ensure_autopilot_tables(repo: ReviewRepository) -> None:
@@ -46,6 +94,17 @@ def ensure_autopilot_tables(repo: ReviewRepository) -> None:
             )
             """
         )
+        for stmt in (
+            "ALTER TABLE ads_account_settings ADD COLUMN IF NOT EXISTS daily_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+            f"ALTER TABLE ads_account_settings ADD COLUMN IF NOT EXISTS daily_hour_msk INTEGER NOT NULL DEFAULT {DEFAULT_DAILY_HOUR_MSK}",
+            f"ALTER TABLE ads_account_settings ADD COLUMN IF NOT EXISTS daily_lag_days INTEGER NOT NULL DEFAULT {DEFAULT_DAILY_LAG_DAYS}",
+            f"ALTER TABLE ads_account_settings ADD COLUMN IF NOT EXISTS daily_window_days INTEGER NOT NULL DEFAULT {DEFAULT_DAILY_WINDOW_DAYS}",
+            "ALTER TABLE ads_account_settings ADD COLUMN IF NOT EXISTS last_daily_run_date DATE",
+        ):
+            try:
+                conn.execute(stmt)
+            except Exception:  # noqa: BLE001 — sqlite/pg dialect differences
+                pass
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS ads_autopilot_rules (
@@ -73,6 +132,12 @@ def ensure_autopilot_tables(repo: ReviewRepository) -> None:
             )
             """
         )
+        try:
+            conn.execute(
+                "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS step_pct DOUBLE PRECISION NOT NULL DEFAULT 0"
+            )
+        except Exception:  # noqa: BLE001
+            pass
         conn.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_ads_autopilot_rules_user
@@ -120,13 +185,40 @@ def get_account_settings(repo: ReviewRepository, *, user_id: int) -> dict[str, A
             "user_id": user_id,
             "global_autopilot_enabled": False,
             "default_dry_run": True,
+            "daily_enabled": False,
+            "daily_hour_msk": DEFAULT_DAILY_HOUR_MSK,
+            "daily_lag_days": DEFAULT_DAILY_LAG_DAYS,
+            "daily_window_days": DEFAULT_DAILY_WINDOW_DAYS,
+            "last_daily_run_date": None,
             "updated_at": None,
         }
     data = repo._row_to_dict(row)
+    try:
+        hour = int(data.get("daily_hour_msk") if data.get("daily_hour_msk") is not None else DEFAULT_DAILY_HOUR_MSK)
+    except (TypeError, ValueError):
+        hour = DEFAULT_DAILY_HOUR_MSK
+    hour = max(0, min(23, hour))
+    try:
+        lag = int(data.get("daily_lag_days") if data.get("daily_lag_days") is not None else DEFAULT_DAILY_LAG_DAYS)
+    except (TypeError, ValueError):
+        lag = DEFAULT_DAILY_LAG_DAYS
+    try:
+        win = int(
+            data.get("daily_window_days")
+            if data.get("daily_window_days") is not None
+            else DEFAULT_DAILY_WINDOW_DAYS
+        )
+    except (TypeError, ValueError):
+        win = DEFAULT_DAILY_WINDOW_DAYS
     return {
         "user_id": user_id,
         "global_autopilot_enabled": bool(data.get("global_autopilot_enabled")),
         "default_dry_run": bool(data.get("default_dry_run", True)),
+        "daily_enabled": bool(data.get("daily_enabled")),
+        "daily_hour_msk": hour,
+        "daily_lag_days": max(0, lag),
+        "daily_window_days": max(1, min(31, win)),
+        "last_daily_run_date": data.get("last_daily_run_date"),
         "updated_at": data.get("updated_at"),
     }
 
@@ -137,6 +229,10 @@ def set_account_settings(
     user_id: int,
     global_autopilot_enabled: bool | None = None,
     default_dry_run: bool | None = None,
+    daily_enabled: bool | None = None,
+    daily_hour_msk: int | None = None,
+    daily_lag_days: int | None = None,
+    daily_window_days: int | None = None,
 ) -> dict[str, Any]:
     ensure_autopilot_tables(repo)
     current = get_account_settings(repo, user_id=user_id)
@@ -150,21 +246,58 @@ def set_account_settings(
         if default_dry_run is not None
         else bool(current["default_dry_run"])
     )
+    daily_on = (
+        bool(daily_enabled) if daily_enabled is not None else bool(current["daily_enabled"])
+    )
+    hour = (
+        int(daily_hour_msk)
+        if daily_hour_msk is not None
+        else int(current["daily_hour_msk"])
+    )
+    hour = max(0, min(23, hour))
+    lag = (
+        int(daily_lag_days)
+        if daily_lag_days is not None
+        else int(current["daily_lag_days"])
+    )
+    lag = max(0, lag)
+    win = (
+        int(daily_window_days)
+        if daily_window_days is not None
+        else int(current["daily_window_days"])
+    )
+    win = max(1, min(31, win))
     now = _utc_now()
     with repo._connect() as conn:
         conn.execute(
             repo._sql(
                 """
                 INSERT INTO ads_account_settings (
-                    user_id, global_autopilot_enabled, default_dry_run, updated_at
-                ) VALUES (?, ?, ?, ?)
+                    user_id, global_autopilot_enabled, default_dry_run,
+                    daily_enabled, daily_hour_msk, daily_lag_days, daily_window_days,
+                    last_daily_run_date, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (user_id) DO UPDATE SET
                     global_autopilot_enabled = EXCLUDED.global_autopilot_enabled,
                     default_dry_run = EXCLUDED.default_dry_run,
+                    daily_enabled = EXCLUDED.daily_enabled,
+                    daily_hour_msk = EXCLUDED.daily_hour_msk,
+                    daily_lag_days = EXCLUDED.daily_lag_days,
+                    daily_window_days = EXCLUDED.daily_window_days,
                     updated_at = EXCLUDED.updated_at
                 """
             ),
-            (user_id, repo._bool_db(enabled), repo._bool_db(dry), now),
+            (
+                user_id,
+                repo._bool_db(enabled),
+                repo._bool_db(dry),
+                repo._bool_db(daily_on),
+                hour,
+                lag,
+                win,
+                current.get("last_daily_run_date"),
+                now,
+            ),
         )
     return get_account_settings(repo, user_id=user_id)
 
@@ -181,6 +314,7 @@ def _rule_defaults(account: dict[str, Any]) -> dict[str, Any]:
         "allow_raise": False,
         "allow_pause": True,
         "step_kopecks": DEFAULT_STEP_KOPECKS,
+        "step_pct": DEFAULT_STEP_PCT,
         "cooldown_minutes": DEFAULT_COOLDOWN_MIN,
         "max_actions_per_day": DEFAULT_MAX_ACTIONS_DAY,
         "confirm_ack_at": None,
@@ -190,6 +324,12 @@ def _rule_defaults(account: dict[str, Any]) -> dict[str, Any]:
 
 def _row_to_rule(repo: ReviewRepository, row: Any) -> dict[str, Any]:
     d = repo._row_to_dict(row)
+    try:
+        step_pct = float(d.get("step_pct") if d.get("step_pct") is not None else DEFAULT_STEP_PCT)
+    except (TypeError, ValueError):
+        step_pct = DEFAULT_STEP_PCT
+    if step_pct < 0:
+        step_pct = 0.0
     return {
         "id": d.get("id"),
         "user_id": d.get("user_id"),
@@ -205,6 +345,7 @@ def _row_to_rule(repo: ReviewRepository, row: Any) -> dict[str, Any]:
         "allow_raise": bool(d.get("allow_raise")),
         "allow_pause": bool(d.get("allow_pause", True)),
         "step_kopecks": int(d.get("step_kopecks") or DEFAULT_STEP_KOPECKS),
+        "step_pct": step_pct,
         "cooldown_minutes": int(d.get("cooldown_minutes") or DEFAULT_COOLDOWN_MIN),
         "max_actions_per_day": int(d.get("max_actions_per_day") or DEFAULT_MAX_ACTIONS_DAY),
         "confirm_ack_at": d.get("confirm_ack_at"),
@@ -298,6 +439,7 @@ def upsert_rule(
         "allow_raise": bool(payload.get("allow_raise", current["allow_raise"])),
         "allow_pause": bool(payload.get("allow_pause", current["allow_pause"])),
         "step_kopecks": int(payload.get("step_kopecks", current["step_kopecks"])),
+        "step_pct": float(payload.get("step_pct", current.get("step_pct") or 0)),
         "cooldown_minutes": int(
             payload.get("cooldown_minutes", current["cooldown_minutes"])
         ),
@@ -309,6 +451,10 @@ def upsert_rule(
         merged["min_bid_kopecks"] = MIN_BID_KOPECKS
     if merged["step_kopecks"] < 10:
         merged["step_kopecks"] = 10
+    if merged["step_pct"] < 0:
+        merged["step_pct"] = 0.0
+    if merged["step_pct"] > 50:
+        merged["step_pct"] = 50.0
     if merged["max_bid_kopecks"] and merged["max_bid_kopecks"] < merged["min_bid_kopecks"]:
         raise ValueError("max_bid не может быть ниже min_bid")
 
@@ -333,13 +479,13 @@ def upsert_rule(
                 INSERT INTO ads_autopilot_rules (
                     user_id, source_id, advert_id, enabled, dry_run,
                     target_drr_pct, deadband_pct, max_bid_kopecks, min_bid_kopecks,
-                    daily_spend_cap, allow_raise, allow_pause, step_kopecks,
+                    daily_spend_cap, allow_raise, allow_pause, step_kopecks, step_pct,
                     cooldown_minutes, max_actions_per_day, confirm_ack_at,
                     last_action_at, created_at, updated_at
                 ) VALUES (
                     ?, ?, ?, ?, ?,
                     ?, ?, ?, ?,
-                    ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
                     ?, ?, ?,
                     ?, ?, ?
                 )
@@ -354,6 +500,7 @@ def upsert_rule(
                     allow_raise = EXCLUDED.allow_raise,
                     allow_pause = EXCLUDED.allow_pause,
                     step_kopecks = EXCLUDED.step_kopecks,
+                    step_pct = EXCLUDED.step_pct,
                     cooldown_minutes = EXCLUDED.cooldown_minutes,
                     max_actions_per_day = EXCLUDED.max_actions_per_day,
                     confirm_ack_at = COALESCE(EXCLUDED.confirm_ack_at, ads_autopilot_rules.confirm_ack_at),
@@ -374,6 +521,7 @@ def upsert_rule(
                 repo._bool_db(merged["allow_raise"]),
                 repo._bool_db(merged["allow_pause"]),
                 merged["step_kopecks"],
+                merged["step_pct"],
                 merged["cooldown_minutes"],
                 merged["max_actions_per_day"],
                 confirm_at,
@@ -746,7 +894,7 @@ def decide_action(
     drr = ads_wb.calc_drr_pct(spend, revenue)
     target = float(rule.get("target_drr_pct") or 0)
     deadband = float(rule.get("deadband_pct") or DEFAULT_DEADBAND_PCT)
-    step = int(rule.get("step_kopecks") or DEFAULT_STEP_KOPECKS)
+    step = resolve_bid_step_kopecks(rule, current_bid_kopecks)
     min_bid = int(rule.get("min_bid_kopecks") or MIN_BID_KOPECKS)
     max_bid = int(rule.get("max_bid_kopecks") or 0)
     allow_raise = bool(rule.get("allow_raise"))
@@ -1171,3 +1319,241 @@ def run_enabled_campaigns(
         "write_enabled": any_live,
         "live_writes_enabled": any_live,
     }
+
+
+def _normalize_run_date(value: Any) -> date | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        try:
+            return date.fromisoformat(text[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def mark_last_daily_run(
+    repo: ReviewRepository, *, user_id: int, run_date: date | None = None
+) -> None:
+    ensure_autopilot_tables(repo)
+    day = run_date or msk_now().date()
+    now = _utc_now()
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql(
+                """
+                UPDATE ads_account_settings
+                SET last_daily_run_date = ?, updated_at = ?
+                WHERE user_id = ?
+                """
+            ),
+            (day, now, user_id),
+        )
+
+
+def is_daily_due(
+    settings: dict[str, Any], *, now: datetime | None = None
+) -> bool:
+    """True when daily schedule should fire once for this MSK calendar day."""
+    if not settings.get("daily_enabled"):
+        return False
+    if not settings.get("global_autopilot_enabled"):
+        return False
+    current = msk_now(now)
+    try:
+        hour = int(settings.get("daily_hour_msk") or DEFAULT_DAILY_HOUR_MSK)
+    except (TypeError, ValueError):
+        hour = DEFAULT_DAILY_HOUR_MSK
+    hour = max(0, min(23, hour))
+    if current.hour < hour:
+        return False
+    last = _normalize_run_date(settings.get("last_daily_run_date"))
+    if last is not None and last >= current.date():
+        return False
+    return True
+
+
+def list_daily_enabled_settings(repo: ReviewRepository) -> list[dict[str, Any]]:
+    """Owners who opted into the nightly sync→evaluate cycle."""
+    ensure_autopilot_tables(repo)
+    with repo._connect() as conn:
+        rows = conn.execute(
+            repo._sql(
+                """
+                SELECT * FROM ads_account_settings
+                WHERE daily_enabled = ?
+                """
+            ),
+            (repo._bool_db(True),),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        data = repo._row_to_dict(row)
+        uid = int(data.get("user_id") or 0)
+        if uid <= 0:
+            continue
+        out.append(get_account_settings(repo, user_id=uid))
+    return out
+
+
+def run_daily_cycle(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    now: datetime | None = None,
+    force: bool = False,
+    sleep_between_fullstats: bool = True,
+) -> dict[str, Any]:
+    """Additive nightly path: WB sync for lagged window, then evaluate enabled RKs.
+
+    Does not change money-safe gates. Manual /api/ads/autopilot/run stays intact.
+    """
+    ensure_autopilot_tables(repo)
+    settings = get_account_settings(repo, user_id=user_id)
+    current = msk_now(now)
+    if not force and not is_daily_due(settings, now=current):
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "daily cycle not due",
+            "settings": settings,
+        }
+    if not settings.get("global_autopilot_enabled"):
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "глобальный kill-switch выключен",
+            "settings": settings,
+        }
+
+    date_from, date_to = drr_eval_window(
+        today=current.date(),
+        lag_days=int(settings.get("daily_lag_days") or DEFAULT_DAILY_LAG_DAYS),
+        window_days=int(settings.get("daily_window_days") or DEFAULT_DAILY_WINDOW_DAYS),
+    )
+    # Sync through today so campaign metadata is fresh; evaluate uses lagged window.
+    sync_to = current.date()
+    sync_from = min(date_from, sync_to)
+    sync_result: dict[str, Any] | None = None
+    sync_error: str | None = None
+    try:
+        sync_result = ads_wb.sync_wb_sources(
+            repo,
+            user_id=user_id,
+            date_from=sync_from,
+            date_to=sync_to,
+            sleep_between_fullstats=sleep_between_fullstats,
+        )
+    except Exception as exc:  # noqa: BLE001 — still try evaluate on cached stats
+        sync_error = str(exc)
+        _log.warning("ads daily sync failed user=%s: %s", user_id, exc)
+
+    eval_result = run_enabled_campaigns(
+        repo,
+        user_id=user_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    # Stamp the MSK day even if sync failed — avoid retry storms the same night.
+    mark_last_daily_run(repo, user_id=user_id, run_date=current.date())
+    return {
+        "ok": True,
+        "skipped": False,
+        "actor": "daily_autopilot",
+        "date_from": date_from.isoformat(),
+        "date_to": date_to.isoformat(),
+        "sync_from": sync_from.isoformat(),
+        "sync_to": sync_to.isoformat(),
+        "sync": sync_result,
+        "sync_error": sync_error,
+        "evaluate": eval_result,
+        "settings": get_account_settings(repo, user_id=user_id),
+    }
+
+
+def run_due_daily_cycles(
+    repo: ReviewRepository, *, now: datetime | None = None
+) -> dict[str, Any]:
+    """Poll all daily-enabled owners; run at most once per MSK day after hour."""
+    current = msk_now(now)
+    due: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
+    try:
+        candidates = list_daily_enabled_settings(repo)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("ads daily: list settings failed: %s", exc)
+        return {"ok": False, "error": str(exc), "ran": 0, "results": []}
+
+    for settings in candidates:
+        if not is_daily_due(settings, now=current):
+            continue
+        uid = int(settings.get("user_id") or 0)
+        if uid <= 0:
+            continue
+        due.append(settings)
+        try:
+            results.append(
+                run_daily_cycle(
+                    repo,
+                    user_id=uid,
+                    now=current,
+                    force=False,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            _log.exception("ads daily cycle failed user=%s", uid)
+            results.append({"ok": False, "user_id": uid, "error": str(exc)})
+    return {
+        "ok": True,
+        "ran": len(results),
+        "due_count": len(due),
+        "msk_now": current.isoformat(),
+        "results": results,
+    }
+
+
+_DAILY_CHECK_INTERVAL_SECONDS = 60
+
+
+class AdsAutopilotDailyScheduler:
+    """Daemon: once a minute, run due nightly sync→evaluate cycles (MSK hour)."""
+
+    def __init__(self, repository: ReviewRepository) -> None:
+        self.repository = repository
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    def start(self) -> None:
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._thread = threading.Thread(
+                target=self._loop,
+                name="feedpilot-ads-autopilot-daily",
+                daemon=True,
+            )
+            self._thread.start()
+            _log.info("AdsAutopilotDailyScheduler: started")
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def _loop(self) -> None:
+        while not self._stop_event.is_set():
+            self._stop_event.wait(_DAILY_CHECK_INTERVAL_SECONDS)
+            if self._stop_event.is_set():
+                break
+            try:
+                summary = run_due_daily_cycles(self.repository)
+                ran = int(summary.get("ran") or 0)
+                if ran:
+                    _log.info("AdsAutopilotDailyScheduler: ran=%s", ran)
+            except Exception as exc:  # noqa: BLE001
+                _log.warning("AdsAutopilotDailyScheduler loop error: %s", exc)

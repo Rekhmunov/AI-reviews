@@ -23233,6 +23233,39 @@ body.ttn-col-resizing {
 .ads-campaigns-autopilot-toggle input {
   margin: 0;
 }
+.ads-campaigns-daily-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.ads-campaigns-daily-hour {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  color: #334155;
+}
+.ads-campaigns-daily-hour input {
+  width: 64px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+}
+.ads-campaigns-daily-hour input:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.ads-campaigns-daily-hint {
+  font-size: 13px;
+  color: #64748b;
+  white-space: nowrap;
+}
 .ads-campaigns-autopilot-actions {
   display: inline-flex;
   flex-wrap: wrap;

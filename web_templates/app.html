@@ -7592,8 +7592,29 @@
                   <input type="checkbox" id="adsGlobalAutopilotToggle" onchange="saveAdsGlobalAutopilot()" />
                   <span>Автоуправление рекламой (глобально)</span>
                 </label>
+                <div class="ads-campaigns-daily-row">
+                  <label class="ads-campaigns-autopilot-toggle" for="adsDailyAutopilotToggle">
+                    <input type="checkbox" id="adsDailyAutopilotToggle" onchange="saveAdsDailyAutopilot()" />
+                    <span>Ежедневный прогон (МСК)</span>
+                  </label>
+                  <label class="ads-campaigns-daily-hour" for="adsDailyHourMsk">
+                    <span class="ads-campaigns-field-label">Час</span>
+                    <input
+                      id="adsDailyHourMsk"
+                      type="number"
+                      min="0"
+                      max="23"
+                      step="1"
+                      value="23"
+                      title="Час МСК"
+                      onchange="saveAdsDailyAutopilot()"
+                    />
+                  </label>
+                  <span id="adsDailyAutopilotHint" class="ads-campaigns-daily-hint">окно ДРР: вчера−6…вчера</span>
+                </div>
                 <div class="ads-campaigns-autopilot-actions">
                   <button type="button" class="secondary" onclick="runAdsAutopilotNow()">Прогнать автопилот</button>
+                  <button type="button" class="secondary" onclick="runAdsAutopilotDailyNow()">Ночной цикл сейчас</button>
                   <button type="button" class="secondary" onclick="loadAdsAutopilotLog()">Журнал решений</button>
                   <button type="button" class="secondary" id="adsAlertsBtn" onclick="loadAdsAlerts()">
                     Алерты <span id="adsAlertsBadge" class="ads-campaigns-alerts-badge"></span>
@@ -7832,8 +7853,12 @@
                   <input id="adsApDailyCap" type="number" min="0" step="1" value="" style="width:100%" placeholder="обязательно" />
                 </div>
                 <div style="flex:1;min-width:140px">
-                  <label class="small" for="adsApStep">Шаг ставки, ₽</label>
+                  <label class="small" for="adsApStep">Шаг ставки, ₽ (мин.)</label>
                   <input id="adsApStep" type="number" min="0.1" step="0.1" value="0.5" style="width:100%" />
+                </div>
+                <div style="flex:1;min-width:140px">
+                  <label class="small" for="adsApStepPct">Шаг ставки, % от текущей</label>
+                  <input id="adsApStepPct" type="number" min="0" max="50" step="0.5" value="0" style="width:100%" title="0 = только фиксированный шаг в ₽" />
                 </div>
               </div>
               <label class="row" style="gap:8px;align-items:center">
