@@ -1031,14 +1031,17 @@ def list_campaigns_with_stats(
     total_spend = 0.0
     total_revenue = 0.0
     total_orders = 0
+    total_views = 0
     for row in rows:
         d = repo._row_to_dict(row)
         spend = _num(d.get("spend"))
         revenue = _num(d.get("sum_price"))
         orders = _int(d.get("orders"))
+        views = _int(d.get("views"))
         total_spend += spend
         total_revenue += revenue
         total_orders += orders
+        total_views += views
         st = d.get("status")
         try:
             st_i = int(st) if st is not None else None
@@ -1061,7 +1064,7 @@ def list_campaigns_with_stats(
                 "spend": round(spend, 2),
                 "sum_price": round(revenue, 2),
                 "orders": orders,
-                "views": _int(d.get("views")),
+                "views": views,
                 "clicks": _int(d.get("clicks")),
                 "drr_pct": calc_drr_pct(spend, revenue),
                 "autopilot_enabled": bool(rule.get("enabled")),
@@ -1078,6 +1081,7 @@ def list_campaigns_with_stats(
             "spend": round(total_spend, 2),
             "sum_price": round(total_revenue, 2),
             "orders": total_orders,
+            "views": total_views,
             "drr_pct": calc_drr_pct(total_spend, total_revenue),
             "campaigns": len(items),
         },
