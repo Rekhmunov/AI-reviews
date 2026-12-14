@@ -48473,13 +48473,31 @@ async function markAllAdsAlertsRead() {
 }
 window.markAllAdsAlertsRead = markAllAdsAlertsRead;
 
+function _adsApplyDailySettingsUi(data) {
+  const dailyEl = document.getElementById("adsDailyAutopilotToggle");
+  const hourEl = document.getElementById("adsDailyHourMsk");
+  const hint = document.getElementById("adsDailyAutopilotHint");
+  if (dailyEl) dailyEl.checked = !!data.daily_enabled;
+  if (hourEl && data.daily_hour_msk != null) hourEl.value = String(data.daily_hour_msk);
+  if (hint) {
+    const lag = Number(data.daily_lag_days != null ? data.daily_lag_days : 1);
+    const win = Number(data.daily_window_days != null ? data.daily_window_days : 7);
+    const endLabel = lag <= 0 ? "сегодня" : lag === 1 ? "вчера" : `сегодня−${lag}`;
+    const startOffset = lag + Math.max(1, win) - 1;
+    hint.textContent = `окно ДРР: сегодня−${startOffset}…${endLabel}`;
+  }
+}
+
 async function loadAdsGlobalAutopilot() {
   const el = document.getElementById("adsGlobalAutopilotToggle");
   if (!el) return;
   try {
     const res = await fetch("/api/ads/autopilot/settings", { credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
-    if (res.ok) el.checked = !!data.global_autopilot_enabled;
+    if (res.ok) {
+      el.checked = !!data.global_autopilot_enabled;
+      _adsApplyDailySettingsUi(data);
+    }
   } catch (_err) {
     /* ignore */
   }
@@ -48502,6 +48520,7 @@ async function saveAdsGlobalAutopilot() {
       _adsSetInfo("adsCampaignsInfo", data.detail || "Не удалось сохранить kill-switch", "err");
       return;
     }
+    _adsApplyDailySettingsUi(data);
     _adsSetInfo(
       "adsCampaignsInfo",
       el.checked
@@ -48515,6 +48534,79 @@ async function saveAdsGlobalAutopilot() {
   }
 }
 window.saveAdsGlobalAutopilot = saveAdsGlobalAutopilot;
+
+async function saveAdsDailyAutopilot() {
+  const dailyEl = document.getElementById("adsDailyAutopilotToggle");
+  const hourEl = document.getElementById("adsDailyHourMsk");
+  if (!dailyEl) return;
+  let hour = Number(hourEl?.value);
+  if (!Number.isFinite(hour)) hour = 23;
+  hour = Math.max(0, Math.min(23, Math.round(hour)));
+  if (hourEl) hourEl.value = String(hour);
+  try {
+    const res = await fetch("/api/ads/autopilot/settings", {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: JSON.stringify({
+        daily_enabled: !!dailyEl.checked,
+        daily_hour_msk: hour,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      dailyEl.checked = !dailyEl.checked;
+      _adsSetInfo("adsCampaignsInfo", data.detail || "Не удалось сохранить ежедневный прогон", "err");
+      return;
+    }
+    _adsApplyDailySettingsUi(data);
+    _adsSetInfo(
+      "adsCampaignsInfo",
+      dailyEl.checked
+        ? `Ежедневный прогон включён · ${hour}:00 МСК (sync → ДРР без сегодня)`
+        : "Ежедневный прогон выключен",
+      "ok"
+    );
+  } catch (err) {
+    dailyEl.checked = !dailyEl.checked;
+    _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
+  }
+}
+window.saveAdsDailyAutopilot = saveAdsDailyAutopilot;
+
+async function runAdsAutopilotDailyNow() {
+  _adsSetInfo("adsCampaignsInfo", "Ночной цикл: sync → evaluate…", "");
+  try {
+    const res = await fetch("/api/ads/autopilot/daily/run", {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: "{}",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsCampaignsInfo", data.detail || "Ошибка ночного цикла", "err");
+      return;
+    }
+    if (data.skipped) {
+      _adsSetInfo("adsCampaignsInfo", data.reason || "Пропущено", "");
+      return;
+    }
+    const ev = data.evaluate || {};
+    const applied = ev.applied_count != null ? ev.applied_count : 0;
+    const count = ev.count != null ? ev.count : 0;
+    const syncErr = data.sync_error ? ` · sync: ${data.sync_error}` : "";
+    _adsSetInfo(
+      "adsCampaignsInfo",
+      `Ночной цикл: окно ${data.date_from}…${data.date_to} · РК ${count} · applied ${applied}${syncErr}`,
+      data.sync_error ? "err" : "ok"
+    );
+    await loadAdsCampaignsFromCache();
+  } catch (err) {
+    _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
+  }
+}
+window.runAdsAutopilotDailyNow = runAdsAutopilotDailyNow;
 
 const adsAutopilotState = { sourceId: null, advertId: null, name: "" };
 
@@ -48564,6 +48656,7 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
     set("adsApMinBid", _adsKopToRub(rule.min_bid_kopecks || 50));
     set("adsApDailyCap", rule.daily_spend_cap || "");
     set("adsApStep", _adsKopToRub(rule.step_kopecks || 50));
+    set("adsApStepPct", rule.step_pct != null ? rule.step_pct : 0);
     setChk("adsApAllowRaise", rule.allow_raise);
     setChk("adsApAllowPause", rule.allow_pause !== false);
     setChk("adsApConfirm", !!rule.confirm_ack_at);
@@ -48596,6 +48689,7 @@ async function saveAdsAutopilotRule() {
     min_bid_kopecks: _adsRubToKop(document.getElementById("adsApMinBid")?.value),
     daily_spend_cap: Number(document.getElementById("adsApDailyCap")?.value || 0),
     step_kopecks: _adsRubToKop(document.getElementById("adsApStep")?.value) || 50,
+    step_pct: Number(document.getElementById("adsApStepPct")?.value || 0),
     allow_raise: !!document.getElementById("adsApAllowRaise")?.checked,
     allow_pause: !!document.getElementById("adsApAllowPause")?.checked,
   };

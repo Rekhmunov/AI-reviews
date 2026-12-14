@@ -408,6 +408,10 @@ class AdsAlertsMarkRequest(BaseModel):
 class AdsAutopilotSettingsRequest(BaseModel):
     global_autopilot_enabled: bool | None = None
     default_dry_run: bool | None = None
+    daily_enabled: bool | None = None
+    daily_hour_msk: int | None = Field(default=None, ge=0, le=23)
+    daily_lag_days: int | None = Field(default=None, ge=0, le=30)
+    daily_window_days: int | None = Field(default=None, ge=1, le=31)
 
 
 class AdsAutopilotRuleRequest(BaseModel):
@@ -421,6 +425,7 @@ class AdsAutopilotRuleRequest(BaseModel):
     allow_raise: bool | None = None
     allow_pause: bool | None = None
     step_kopecks: int | None = Field(default=None, ge=10, le=1_000_000)
+    step_pct: float | None = Field(default=None, ge=0, le=50)
     cooldown_minutes: int | None = Field(default=None, ge=1, le=24 * 60)
     max_actions_per_day: int | None = Field(default=None, ge=1, le=200)
     confirm_ack: bool | None = None
@@ -1643,6 +1648,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     wb_fbs_scheduler = wb_fbs_mod.WbFbsScheduler(repository)
     ozon_fbs_scheduler = ozon_fbs_mod.OzonFbsScheduler(repository)
     supply_min_auto_scheduler = supply_min_auto.MinAutoScheduler(repository)
+    ads_autopilot_daily_scheduler = ads_autopilot_mod.AdsAutopilotDailyScheduler(repository)
 
     def _client_ip(request: Request) -> str:
         forwarded = str(request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
@@ -5880,6 +5886,10 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             user_id=_tenant_owner_id(owner),
             global_autopilot_enabled=payload.global_autopilot_enabled,
             default_dry_run=payload.default_dry_run,
+            daily_enabled=payload.daily_enabled,
+            daily_hour_msk=payload.daily_hour_msk,
+            daily_lag_days=payload.daily_lag_days,
+            daily_window_days=payload.daily_window_days,
         )
 
     @app.get("/api/ads/campaigns/{advert_id}/autopilot")
@@ -5966,6 +5976,19 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         return ads_autopilot_mod.run_enabled_campaigns(
             repository, user_id=_tenant_owner_id(owner)
         )
+
+    @app.post("/api/ads/autopilot/daily/run")
+    def run_ads_autopilot_daily(request: Request) -> dict[str, object]:
+        """Manual nightly cycle for this owner: sync → evaluate lagged DRR window."""
+        owner = _require_tenant_owner(request)
+        try:
+            return ads_autopilot_mod.run_daily_cycle(
+                repository,
+                user_id=_tenant_owner_id(owner),
+                force=True,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/ads/autopilot/log")
     def list_ads_autopilot_log(
@@ -9864,6 +9887,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         except Exception as _exc:
             _log.warning(
                 "restore_auto_sync_on_startup: supply_min_auto_scheduler start failed: %s",
+                _exc,
+            )
+        try:
+            ads_autopilot_daily_scheduler.start()
+        except Exception as _exc:
+            _log.warning(
+                "restore_auto_sync_on_startup: ads_autopilot_daily_scheduler start failed: %s",
                 _exc,
             )
         try:
@@ -25867,6 +25897,7 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
         wb_fbs_scheduler.stop()
         ozon_fbs_scheduler.stop()
         supply_min_auto_scheduler.stop()
+        ads_autopilot_daily_scheduler.stop()
         worker = auto_sync_worker.get("thread")
         if isinstance(worker, threading.Thread) and worker.is_alive():
             worker.join(timeout=1.5)
