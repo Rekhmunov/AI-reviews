@@ -236,10 +236,14 @@ def _source_display_name(
 
 
 def default_supply_name(*, source_name: str, when: datetime | None = None) -> str:
-    """``Поставка Название источника от ДД.ММ.ГГГГ`` (MSK)."""
+    """``Поставка Название источника от ДД.ММ.ГГГГ ЧЧ:ММ`` (MSK)."""
     dt = when or datetime.now(ZoneInfo("Europe/Moscow"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+    else:
+        dt = dt.astimezone(ZoneInfo("Europe/Moscow"))
     label = str(source_name or "").strip() or "—"
-    return f"Поставка {label} от {dt.strftime('%d.%m.%Y')}"
+    return f"Поставка {label} от {dt.strftime('%d.%m.%Y %H:%M')}"
 
 
 def _unique_supply_name(base: str, existing_names: set[str]) -> str:

@@ -8947,11 +8947,23 @@
       (s) => Number(s.id) === Number(supplyDetailState.sourceId || state.sourceId)
     );
     const sourceName = String(src?.name || "").trim() || "—";
-    const d = new Date();
-    const dd = String(d.getDate()).padStart(2, "0");
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const yyyy = d.getFullYear();
-    return `Поставка ${sourceName} от ${dd}.${mm}.${yyyy}`;
+    // Match backend default_supply_name: MSK DD.MM.YYYY HH:MM
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Moscow",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date());
+    const get = (type) => parts.find((p) => p.type === type)?.value || "";
+    const dd = get("day");
+    const mm = get("month");
+    const yyyy = get("year");
+    const hh = get("hour");
+    const mi = get("minute");
+    return `Поставка ${sourceName} от ${dd}.${mm}.${yyyy} ${hh}:${mi}`;
   }
 
   function closeOzonFbsSupplyDetailNewSupplyModal() {
