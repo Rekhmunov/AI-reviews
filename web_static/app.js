@@ -47970,6 +47970,18 @@ function _adsBidBucket(bidType) {
   return "other";
 }
 
+function _adsFormatBidTypeLabel(bidType) {
+  const t = String(bidType || "").trim().toLowerCase();
+  if (t === "manual") return "Ручная";
+  if (t === "unified") return "Единая";
+  return String(bidType || "").trim();
+}
+
+function _adsFormatBidCell(bidType, paymentType) {
+  const bits = [_adsFormatBidTypeLabel(bidType), String(paymentType || "").trim()].filter(Boolean);
+  return bits.join(" · ") || "—";
+}
+
 function _adsCampaignPassesFilters(row) {
   const filters = _adsEnsureFilters();
   const statusOk = filters.statuses.includes(_adsStatusBucket(row?.status));
@@ -48155,7 +48167,7 @@ function _adsPaintCampaigns(items, kpi, opts) {
   tbody.innerHTML = "";
   for (const row of items) {
     const tr = document.createElement("tr");
-    const bidBits = [row.bid_type, row.payment_type].filter(Boolean).join(" · ") || "—";
+    const bidBits = _adsFormatBidCell(row.bid_type, row.payment_type);
     const title = `${row.name || "РК"} · ${row.advert_id || ""}`;
     const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
     const apOn = !!row.autopilot_enabled;
@@ -48966,7 +48978,7 @@ function _adsRenderCampaignDetail(data) {
   if (info) {
     const bits = [
       camp.status_label || "",
-      [camp.bid_type, camp.payment_type].filter(Boolean).join(" · "),
+      _adsFormatBidCell(camp.bid_type, camp.payment_type),
       camp.source_name ? `Источник: ${camp.source_name}` : "",
       data.date_from && data.date_to ? `Период ${data.date_from} — ${data.date_to}` : "",
       "Автопилот: Выкл",
