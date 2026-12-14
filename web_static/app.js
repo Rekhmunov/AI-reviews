@@ -47994,19 +47994,23 @@ function _adsComputeKpi(items) {
   let spend = 0;
   let revenue = 0;
   let orders = 0;
+  let views = 0;
   for (const row of items || []) {
     const s = Number(row?.spend);
     const r = Number(row?.sum_price);
     const o = Number(row?.orders);
+    const v = Number(row?.views);
     if (Number.isFinite(s)) spend += s;
     if (Number.isFinite(r)) revenue += r;
     if (Number.isFinite(o)) orders += o;
+    if (Number.isFinite(v)) views += v;
   }
   const drr = revenue > 0 ? Math.round((spend / revenue) * 10000) / 100 : null;
   return {
     spend: Math.round(spend * 100) / 100,
     sum_price: Math.round(revenue * 100) / 100,
     orders,
+    views,
     drr_pct: drr,
     campaigns: (items || []).length,
   };
@@ -48148,19 +48152,27 @@ function _adsApplyCampaignFilters(infoOpts) {
   }
 }
 
+function _adsFormatCount(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "0";
+  return Math.round(n).toLocaleString("ru-RU");
+}
+
 function _adsPaintCampaigns(items, kpi, opts) {
   const tbody = document.getElementById("adsCampaignsTbody");
   const spendEl = document.getElementById("adsKpiSpend");
+  const viewsEl = document.getElementById("adsKpiViews");
   const drrEl = document.getElementById("adsKpiDrr");
   const ordersEl = document.getElementById("adsKpiOrders");
   const campsEl = document.getElementById("adsKpiCampaigns");
   if (spendEl) spendEl.textContent = _adsFormatMoney(kpi?.spend);
+  if (viewsEl) viewsEl.textContent = _adsFormatCount(kpi?.views);
   if (drrEl) drrEl.textContent = _adsFormatDrr(kpi?.drr_pct);
-  if (ordersEl) ordersEl.textContent = String(Number(kpi?.orders || 0));
-  if (campsEl) campsEl.textContent = String(Number(kpi?.campaigns || items.length || 0));
+  if (ordersEl) ordersEl.textContent = _adsFormatCount(kpi?.orders);
+  if (campsEl) campsEl.textContent = _adsFormatCount(kpi?.campaigns || items.length || 0);
   if (!tbody) return;
   if (!items.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="small" style="color:#64748b;padding:16px 8px">
+    tbody.innerHTML = `<tr><td colspan="9" class="small" style="color:#64748b;padding:16px 8px">
       ${esc(opts?.emptyText || "Нет данных.")}
     </td></tr>`;
     return;
@@ -48174,8 +48186,8 @@ function _adsPaintCampaigns(items, kpi, opts) {
     const apOn = !!row.autopilot_enabled;
     const apDry = row.autopilot_dry_run !== false;
     const apLabel = apOn ? (apDry ? "Вкл · dry-run" : "Вкл") : "Выкл";
-    const ordersCount = Number(row.orders);
-    const ordersLabel = Number.isFinite(ordersCount) ? String(ordersCount) : "0";
+    const viewsLabel = _adsFormatCount(row.views);
+    const ordersLabel = _adsFormatCount(row.orders);
     tr.style.cursor = "pointer";
     tr.title = `${title} — открыть карточку`;
     tr.innerHTML = `
@@ -48185,6 +48197,7 @@ function _adsPaintCampaigns(items, kpi, opts) {
       </td>
       <td>${esc(row.status_label || "—")}</td>
       <td>${esc(bidBits)}</td>
+      <td title="Показы за период">${esc(viewsLabel)}</td>
       <td>${esc(_adsFormatMoney(row.spend))}</td>
       <td title="Знаменатель ДРР">${esc(_adsFormatMoney(row.sum_price))}</td>
       <td>${esc(ordersLabel)}</td>
