@@ -47,7 +47,6 @@ from . import ads_sources as ads_sources_mod
 from . import ads_wb as ads_wb_mod
 from . import ads_autopilot as ads_autopilot_mod
 from . import ads_alerts as ads_alerts_mod
-from . import ads_minus as ads_minus_mod
 from . import ads_marketplace_stubs as ads_stubs_mod
 
 try:  # pragma: no cover - optional in sqlite-only environments
@@ -404,13 +403,6 @@ class AdsSyncRequest(BaseModel):
 class AdsAlertsMarkRequest(BaseModel):
     alert_ids: list[int] | None = None
     all_unread: bool = False
-
-
-class AdsMinusApplyRequest(BaseModel):
-    source_id: int
-    items: list[dict[str, object]] = Field(default_factory=list)
-    dry_run: bool = True
-    confirm: bool = False
 
 
 class AdsAutopilotSettingsRequest(BaseModel):
@@ -6026,52 +6018,6 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "updated": updated,
             "unread_count": ads_alerts_mod.unread_count(repository, user_id=owner_id),
         }
-
-    @app.get("/api/ads/campaigns/{advert_id}/minus/suggest")
-    def suggest_ads_minus(
-        advert_id: int,
-        request: Request,
-        source_id: int,
-        date_from: str | None = None,
-        date_to: str | None = None,
-    ) -> dict[str, object]:
-        owner = _require_tenant_owner(request)
-        owner_id = _tenant_owner_id(owner)
-        try:
-            if date_from or date_to:
-                d_from = ads_wb_mod.parse_iso_date(date_from, field="date_from")
-                d_to = ads_wb_mod.parse_iso_date(date_to, field="date_to")
-            else:
-                d_from, d_to = ads_wb_mod.default_period()
-            return ads_minus_mod.suggest_for_campaign(
-                repository,
-                user_id=owner_id,
-                source_id=int(source_id),
-                advert_id=int(advert_id),
-                date_from=d_from,
-                date_to=d_to,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @app.post("/api/ads/campaigns/{advert_id}/minus")
-    def apply_ads_minus(
-        advert_id: int, request: Request, payload: AdsMinusApplyRequest
-    ) -> dict[str, object]:
-        owner = _require_tenant_owner(request)
-        owner_id = _tenant_owner_id(owner)
-        try:
-            return ads_minus_mod.apply_minus_phrases(
-                repository,
-                user_id=owner_id,
-                source_id=int(payload.source_id),
-                advert_id=int(advert_id),
-                items=list(payload.items or []),
-                dry_run=bool(payload.dry_run),
-                confirm=bool(payload.confirm),
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/templates")
     def list_templates(request: Request) -> dict[str, object]:

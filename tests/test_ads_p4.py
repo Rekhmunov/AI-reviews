@@ -79,16 +79,18 @@ def test_p4_wiring() -> None:
     ).read_text(encoding="utf-8")
     assert "ads_alerts.emit_alert" in ADS_AP
     assert "ads_alerts_mod" in WEB_PY
-    assert "ads_minus_mod" in WEB_PY
     assert "ads_stubs_mod" in WEB_PY
     assert '@app.get("/api/ads/alerts")' in WEB_PY
-    assert '@app.get("/api/ads/campaigns/{advert_id}/minus/suggest")' in WEB_PY
-    assert '@app.post("/api/ads/campaigns/{advert_id}/minus")' in WEB_PY
+    assert '@app.get("/api/ads/campaigns/{advert_id}/minus/suggest")' not in WEB_PY
+    assert '@app.post("/api/ads/campaigns/{advert_id}/minus")' not in WEB_PY
     assert "marketplace" in WEB_PY
     assert "loadAdsAlerts" in APP_JS
-    assert "suggestAdsMinusFromDetail" in APP_JS
+    assert "suggestAdsMinusFromDetail" not in APP_JS
+    assert "applyAdsMinusSuggested" not in APP_JS
     assert "adsAlertsModal" in APP_HTML
-    assert "Предложить минус" in APP_HTML
+    assert "adsDetailMinusList" in APP_HTML
+    assert "Предложить минус" not in APP_HTML
+    assert "Live set-minus" not in APP_HTML
     assert "from .ads_alerts" not in REPO_PY
     assert "ensure_alert_tables" not in REPO_PY
     assert "/adv/v0/start" not in ads_wb.WRITE_GET_PATHS
