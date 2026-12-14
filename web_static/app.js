@@ -47876,9 +47876,323 @@ window.downloadExpenseBotExcel = downloadExpenseBotExcel;
 
 // ── Реклама (P1: WB campaigns sync, read-only) ───────────────────────────────
 
-const adsState = { sources: [], campaigns: [], syncing: false };
+const adsState = {
+  sources: [],
+  campaigns: [],
+  campaignsRaw: [],
+  syncing: false,
+  filterPanelOpen: false,
+  filters: null,
+};
 let _editAdsSourceId = null;
 let _editAdsSourceMarketplace = "";
+let _adsFilterOutsideBound = false;
+
+const ADS_FILTER_STORAGE_KEY = "feedpilot.ads.campaignFilters.v1";
+const ADS_STATUS_FILTER_OPTIONS = [
+  { value: "9", label: "Активна" },
+  { value: "11", label: "Пауза" },
+  { value: "4", label: "Готова" },
+  { value: "7", label: "Завершена" },
+  { value: "8", label: "Отклонена" },
+  { value: "-1", label: "Удалена" },
+  { value: "other", label: "Прочее" },
+];
+const ADS_BID_FILTER_OPTIONS = [
+  { value: "manual", label: "Ручная" },
+  { value: "unified", label: "Единая" },
+  { value: "other", label: "Другое" },
+];
+
+function _adsDefaultFilters() {
+  return {
+    statuses: ADS_STATUS_FILTER_OPTIONS.map((o) => o.value),
+    bidTypes: ADS_BID_FILTER_OPTIONS.map((o) => o.value),
+  };
+}
+
+function _adsLoadFilters() {
+  const defaults = _adsDefaultFilters();
+  try {
+    const raw = localStorage.getItem(ADS_FILTER_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    const statuses = Array.isArray(parsed?.statuses)
+      ? parsed.statuses.map(String).filter((v) => defaults.statuses.includes(v))
+      : defaults.statuses.slice();
+    const bidTypes = Array.isArray(parsed?.bidTypes)
+      ? parsed.bidTypes.map(String).filter((v) => defaults.bidTypes.includes(v))
+      : defaults.bidTypes.slice();
+    return { statuses, bidTypes };
+  } catch (_err) {
+    return defaults;
+  }
+}
+
+function _adsSaveFilters() {
+  try {
+    localStorage.setItem(ADS_FILTER_STORAGE_KEY, JSON.stringify(adsState.filters || _adsDefaultFilters()));
+  } catch (_err) {
+    // ignore quota / private mode
+  }
+}
+
+function _adsEnsureFilters() {
+  if (!adsState.filters) adsState.filters = _adsLoadFilters();
+  return adsState.filters;
+}
+
+function _adsFiltersActiveCount() {
+  const filters = _adsEnsureFilters();
+  const defaults = _adsDefaultFilters();
+  const statusFull =
+    filters.statuses.length === defaults.statuses.length &&
+    defaults.statuses.every((v) => filters.statuses.includes(v));
+  const bidFull =
+    filters.bidTypes.length === defaults.bidTypes.length &&
+    defaults.bidTypes.every((v) => filters.bidTypes.includes(v));
+  if (statusFull && bidFull) return 0;
+  const statusOff = defaults.statuses.length - filters.statuses.length;
+  const bidOff = defaults.bidTypes.length - filters.bidTypes.length;
+  return Math.max(0, statusOff) + Math.max(0, bidOff) || 1;
+}
+
+function _adsStatusBucket(status) {
+  if (status === null || status === undefined || status === "") return "other";
+  const key = String(status);
+  if (ADS_STATUS_FILTER_OPTIONS.some((o) => o.value === key)) return key;
+  return "other";
+}
+
+function _adsBidBucket(bidType) {
+  const t = String(bidType || "").trim().toLowerCase();
+  if (t === "manual" || t === "unified") return t;
+  return "other";
+}
+
+function _adsCampaignPassesFilters(row) {
+  const filters = _adsEnsureFilters();
+  const statusOk = filters.statuses.includes(_adsStatusBucket(row?.status));
+  const bidOk = filters.bidTypes.includes(_adsBidBucket(row?.bid_type));
+  return statusOk && bidOk;
+}
+
+function _adsComputeKpi(items) {
+  let spend = 0;
+  let revenue = 0;
+  let orders = 0;
+  for (const row of items || []) {
+    const s = Number(row?.spend);
+    const r = Number(row?.sum_price);
+    const o = Number(row?.orders);
+    if (Number.isFinite(s)) spend += s;
+    if (Number.isFinite(r)) revenue += r;
+    if (Number.isFinite(o)) orders += o;
+  }
+  const drr = revenue > 0 ? Math.round((spend / revenue) * 10000) / 100 : null;
+  return {
+    spend: Math.round(spend * 100) / 100,
+    sum_price: Math.round(revenue * 100) / 100,
+    orders,
+    drr_pct: drr,
+    campaigns: (items || []).length,
+  };
+}
+
+function _adsUpdateFilterChrome() {
+  const btn = document.getElementById("adsCampaignsFilterBtn");
+  const badge = document.getElementById("adsCampaignsFilterBadge");
+  const active = _adsFiltersActiveCount();
+  if (btn) {
+    btn.classList.toggle("is-active", active > 0);
+    btn.classList.toggle("is-open", !!adsState.filterPanelOpen);
+    btn.setAttribute("aria-expanded", adsState.filterPanelOpen ? "true" : "false");
+  }
+  if (badge) {
+    if (active > 0) {
+      badge.textContent = String(active);
+      badge.classList.remove("hidden");
+    } else {
+      badge.textContent = "";
+      badge.classList.add("hidden");
+    }
+  }
+}
+
+function _adsRenderFilterChecks() {
+  const filters = _adsEnsureFilters();
+  const statusHost = document.getElementById("adsCampaignsStatusFilters");
+  const bidHost = document.getElementById("adsCampaignsBidFilters");
+  if (statusHost) {
+    statusHost.innerHTML = ADS_STATUS_FILTER_OPTIONS.map((opt) => {
+      const checked = filters.statuses.includes(opt.value) ? "checked" : "";
+      return `<label class="ads-campaigns-filter-check">
+        <input type="checkbox" data-ads-filter="status" value="${esc(opt.value)}" ${checked} />
+        <span>${esc(opt.label)}</span>
+      </label>`;
+    }).join("");
+  }
+  if (bidHost) {
+    bidHost.innerHTML = ADS_BID_FILTER_OPTIONS.map((opt) => {
+      const checked = filters.bidTypes.includes(opt.value) ? "checked" : "";
+      return `<label class="ads-campaigns-filter-check">
+        <input type="checkbox" data-ads-filter="bid" value="${esc(opt.value)}" ${checked} />
+        <span>${esc(opt.label)}</span>
+      </label>`;
+    }).join("");
+  }
+  _adsUpdateFilterChrome();
+}
+
+function _adsCollectFiltersFromDom() {
+  const statusBoxes = [...document.querySelectorAll('#adsCampaignsStatusFilters input[type="checkbox"]')];
+  const bidBoxes = [...document.querySelectorAll('#adsCampaignsBidFilters input[type="checkbox"]')];
+  adsState.filters = {
+    statuses: statusBoxes.filter((el) => el.checked).map((el) => String(el.value)),
+    bidTypes: bidBoxes.filter((el) => el.checked).map((el) => String(el.value)),
+  };
+  _adsSaveFilters();
+  _adsUpdateFilterChrome();
+  _adsApplyCampaignFilters({ refreshInfo: true });
+}
+
+function _adsBindFilterPanelEvents() {
+  const panel = document.getElementById("adsCampaignsFilterPanel");
+  if (!panel || panel.dataset.bound === "1") return;
+  panel.dataset.bound = "1";
+  panel.addEventListener("change", (ev) => {
+    const t = ev.target;
+    if (!t || !t.matches || !t.matches('input[type="checkbox"][data-ads-filter]')) return;
+    _adsCollectFiltersFromDom();
+  });
+}
+
+function toggleAdsCampaignsFilterPanel(forceOpen) {
+  const panel = document.getElementById("adsCampaignsFilterPanel");
+  if (!panel) return;
+  const next = typeof forceOpen === "boolean" ? forceOpen : panel.hidden;
+  adsState.filterPanelOpen = next;
+  panel.hidden = !next;
+  if (next) {
+    _adsEnsureFilters();
+    _adsRenderFilterChecks();
+    _adsBindFilterPanelEvents();
+    if (!_adsFilterOutsideBound) {
+      _adsFilterOutsideBound = true;
+      document.addEventListener("click", (ev) => {
+        if (!adsState.filterPanelOpen) return;
+        const wrap = document.querySelector(".ads-campaigns-filter-wrap");
+        if (wrap && wrap.contains(ev.target)) return;
+        toggleAdsCampaignsFilterPanel(false);
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && adsState.filterPanelOpen) {
+          toggleAdsCampaignsFilterPanel(false);
+        }
+      });
+    }
+  }
+  _adsUpdateFilterChrome();
+}
+window.toggleAdsCampaignsFilterPanel = toggleAdsCampaignsFilterPanel;
+
+function resetAdsCampaignsFilters() {
+  adsState.filters = _adsDefaultFilters();
+  _adsSaveFilters();
+  _adsRenderFilterChecks();
+  _adsApplyCampaignFilters({ refreshInfo: true });
+}
+window.resetAdsCampaignsFilters = resetAdsCampaignsFilters;
+
+function _adsCampaignsCountLabel(total, shown) {
+  if (!total) return "";
+  if (shown === total) return `Показано кампаний: ${shown}`;
+  return `Показано: ${shown} из ${total}`;
+}
+
+function _adsApplyCampaignFilters(infoOpts) {
+  const raw = Array.isArray(adsState.campaignsRaw) ? adsState.campaignsRaw : [];
+  const filtered = raw.filter(_adsCampaignPassesFilters);
+  adsState.campaigns = filtered;
+  _adsPaintCampaigns(filtered, _adsComputeKpi(filtered), {
+    emptyText: raw.length
+      ? "Нет кампаний по выбранным фильтрам. Измените фильтр или сбросьте его."
+      : "Нет данных за период. Подключите WB-источник (токен Promotion) и нажмите «Обновить из WB».",
+  });
+  _adsUpdateFilterChrome();
+  if (infoOpts && infoOpts.refreshInfo) {
+    const period = infoOpts.periodLabel || "";
+    if (!raw.length) {
+      _adsSetInfo(
+        "adsCampaignsInfo",
+        infoOpts.emptyMessage || "Нет сохранённых данных. Нажмите «Обновить из WB».",
+        ""
+      );
+    } else {
+      const base = _adsCampaignsCountLabel(raw.length, filtered.length);
+      _adsSetInfo("adsCampaignsInfo", period ? `${base} (${period})` : base, "ok");
+    }
+  }
+}
+
+function _adsPaintCampaigns(items, kpi, opts) {
+  const tbody = document.getElementById("adsCampaignsTbody");
+  const spendEl = document.getElementById("adsKpiSpend");
+  const drrEl = document.getElementById("adsKpiDrr");
+  const ordersEl = document.getElementById("adsKpiOrders");
+  const campsEl = document.getElementById("adsKpiCampaigns");
+  if (spendEl) spendEl.textContent = _adsFormatMoney(kpi?.spend);
+  if (drrEl) drrEl.textContent = _adsFormatDrr(kpi?.drr_pct);
+  if (ordersEl) ordersEl.textContent = String(Number(kpi?.orders || 0));
+  if (campsEl) campsEl.textContent = String(Number(kpi?.campaigns || items.length || 0));
+  if (!tbody) return;
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="small" style="color:#64748b;padding:16px 8px">
+      ${esc(opts?.emptyText || "Нет данных.")}
+    </td></tr>`;
+    return;
+  }
+  tbody.innerHTML = "";
+  for (const row of items) {
+    const tr = document.createElement("tr");
+    const bidBits = [row.bid_type, row.payment_type].filter(Boolean).join(" · ") || "—";
+    const title = `${row.name || "РК"} · ${row.advert_id || ""}`;
+    const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
+    const apOn = !!row.autopilot_enabled;
+    const apDry = row.autopilot_dry_run !== false;
+    const apLabel = apOn ? (apDry ? "Вкл · dry-run" : "Вкл") : "Выкл";
+    const ordersCount = Number(row.orders);
+    const ordersLabel = Number.isFinite(ordersCount) ? String(ordersCount) : "0";
+    tr.style.cursor = "pointer";
+    tr.title = `${title} — открыть карточку`;
+    tr.innerHTML = `
+      <td>
+        <div>${esc(row.name || "—")}</div>
+        <div class="small" style="color:#64748b">ID ${esc(row.advert_id)}${esc(sourceHint)}</div>
+      </td>
+      <td>${esc(row.status_label || "—")}</td>
+      <td>${esc(bidBits)}</td>
+      <td>${esc(_adsFormatMoney(row.spend))}</td>
+      <td title="Знаменатель ДРР">${esc(_adsFormatMoney(row.sum_price))}</td>
+      <td>${esc(ordersLabel)}</td>
+      <td title="ДРР = расход / сумма заказов × 100">${esc(_adsFormatDrr(row.drr_pct))}</td>
+      <td>
+        <button type="button" class="secondary" style="padding:4px 8px;font-size:13px"
+          data-ads-ap="1"
+          title="Настройки автопилота">${esc(apLabel)}</button>
+      </td>
+    `;
+    tr.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("[data-ads-ap]")) {
+        ev.stopPropagation();
+        openAdsAutopilotModal(Number(row.source_id), Number(row.advert_id), row.name || "");
+        return;
+      }
+      openAdsCampaignDetail(Number(row.source_id), Number(row.advert_id), row.name || "");
+    });
+    tbody.appendChild(tr);
+  }
+}
 
 function _adsSetInfo(elId, text, kind) {
   const el = document.getElementById(elId);
@@ -47934,61 +48248,11 @@ function _adsReadPeriod() {
 }
 
 function _adsRenderCampaigns(data) {
-  const tbody = document.getElementById("adsCampaignsTbody");
   const items = Array.isArray(data?.items) ? data.items : [];
-  adsState.campaigns = items;
-  const kpi = data?.kpi || {};
-  const spendEl = document.getElementById("adsKpiSpend");
-  const drrEl = document.getElementById("adsKpiDrr");
-  const ordersEl = document.getElementById("adsKpiOrders");
-  const campsEl = document.getElementById("adsKpiCampaigns");
-  if (spendEl) spendEl.textContent = _adsFormatMoney(kpi.spend);
-  if (drrEl) drrEl.textContent = _adsFormatDrr(kpi.drr_pct);
-  if (ordersEl) ordersEl.textContent = String(Number(kpi.orders || 0));
-  if (campsEl) campsEl.textContent = String(Number(kpi.campaigns || items.length || 0));
-  if (!tbody) return;
-  if (!items.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#64748b;padding:16px 8px">
-      Нет данных за период. Подключите WB-источник (токен Promotion) и нажмите «Обновить из WB».
-    </td></tr>`;
-    return;
-  }
-  tbody.innerHTML = "";
-  for (const row of items) {
-    const tr = document.createElement("tr");
-    const bidBits = [row.bid_type, row.payment_type].filter(Boolean).join(" · ") || "—";
-    const title = `${row.name || "РК"} · ${row.advert_id || ""}`;
-    const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
-    const apOn = !!row.autopilot_enabled;
-    const apDry = row.autopilot_dry_run !== false;
-    const apLabel = apOn ? (apDry ? "Вкл · dry-run" : "Вкл") : "Выкл";
-    tr.style.cursor = "pointer";
-    tr.title = `${title} — открыть карточку`;
-    tr.innerHTML = `
-      <td>
-        <div>${esc(row.name || "—")}</div>
-        <div class="small" style="color:#64748b">ID ${esc(row.advert_id)}${esc(sourceHint)}</div>
-      </td>
-      <td>${esc(row.status_label || "—")}</td>
-      <td>${esc(bidBits)}</td>
-      <td>${esc(_adsFormatMoney(row.spend))}</td>
-      <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
-      <td>
-        <button type="button" class="secondary" style="padding:4px 8px;font-size:13px"
-          data-ads-ap="1"
-          title="Настройки автопилота">${esc(apLabel)}</button>
-      </td>
-    `;
-    tr.addEventListener("click", (ev) => {
-      if (ev.target && ev.target.closest && ev.target.closest("[data-ads-ap]")) {
-        ev.stopPropagation();
-        openAdsAutopilotModal(Number(row.source_id), Number(row.advert_id), row.name || "");
-        return;
-      }
-      openAdsCampaignDetail(Number(row.source_id), Number(row.advert_id), row.name || "");
-    });
-    tbody.appendChild(tr);
-  }
+  adsState.campaignsRaw = items;
+  _adsEnsureFilters();
+  _adsUpdateFilterChrome();
+  _adsApplyCampaignFilters();
 }
 
 async function _adsFillSourceFilter() {
@@ -48035,14 +48299,13 @@ async function loadAdsCampaignsFromCache() {
       _adsSetInfo("adsCampaignsInfo", data.detail || "Не удалось загрузить кампании", "err");
       return;
     }
-    _adsRenderCampaigns(data);
-    _adsSetInfo(
-      "adsCampaignsInfo",
-      data.count
-        ? `Показано кампаний: ${data.count} (кэш за ${dateFrom} — ${dateTo})`
-        : `Нет сохранённых данных за ${dateFrom} — ${dateTo}. Нажмите «Обновить из WB».`,
-      data.count ? "ok" : ""
-    );
+    adsState.campaignsRaw = Array.isArray(data.items) ? data.items : [];
+    _adsEnsureFilters();
+    _adsApplyCampaignFilters({
+      refreshInfo: true,
+      periodLabel: `кэш за ${dateFrom} — ${dateTo}`,
+      emptyMessage: `Нет сохранённых данных за ${dateFrom} — ${dateTo}. Нажмите «Обновить из WB».`,
+    });
   } catch (err) {
     _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
   }
@@ -48084,16 +48347,19 @@ async function syncAdsCampaigns() {
       return;
     }
     const listing = data.campaigns || {};
-    _adsRenderCampaigns(listing);
+    adsState.campaignsRaw = Array.isArray(listing.items) ? listing.items : [];
+    _adsEnsureFilters();
+    _adsApplyCampaignFilters({ refreshInfo: false });
     const sync = data.sync || {};
     const errCount = Array.isArray(sync.errors) ? sync.errors.length : 0;
     const okCount = Array.isArray(sync.results) ? sync.results.length : 0;
-    let msg = `Синхронизировано источников: ${okCount}. Кампаний в списке: ${listing.count || 0}.`;
+    const total = adsState.campaignsRaw.length;
+    const shown = adsState.campaigns.length;
+    let msg = `Синхронизировано источников: ${okCount}. ${_adsCampaignsCountLabel(total, shown) || "Кампаний: 0"}.`;
     if (errCount) {
       const first = sync.errors[0]?.error || "ошибка";
       msg += ` Ошибок: ${errCount} (${first}).`;
     }
-    msg += " Запись ставок выключена.";
     _adsSetInfo("adsCampaignsInfo", msg, errCount && !okCount ? "err" : "ok");
   } catch (err) {
     _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
@@ -48110,6 +48376,8 @@ window.syncAdsCampaigns = syncAdsCampaigns;
 
 async function loadAdsCampaignsSection() {
   _adsEnsureDefaultPeriod();
+  _adsEnsureFilters();
+  _adsUpdateFilterChrome();
   await _adsFillSourceFilter();
   await loadAdsGlobalAutopilot();
   await refreshAdsAlertsBadge();
