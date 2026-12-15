@@ -21,5 +21,12 @@ def test_ozon_suggested_supply_name_uses_msk_time() -> None:
     assert "от ${dd}.${mm}.${yyyy} ${hh}:${mi}" in fn
 
 
+def test_ozon_list_enriches_date_only_supply_titles() -> None:
+    assert "function _ozonFbsSupplyDisplayName" in OZON_JS
+    assert "function _ozonFbsFmtTimeMsk" in OZON_JS
+    assert r"/ от \d{2}\.\d{2}\.\d{4}$/" in OZON_JS
+    assert "_ozonFbsSupplyDisplayName(s, sid)" in OZON_JS
+
+
 def test_ozon_fbs_cache_bump() -> None:
-    assert "ozon_fbs.js?v=234" in APP_HTML
+    assert "ozon_fbs.js?v=235" in APP_HTML

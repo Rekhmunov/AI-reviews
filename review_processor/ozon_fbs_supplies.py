@@ -2059,7 +2059,7 @@ def adopt_orphan_awaiting_deliver_postings(
     """Wrap orphan awaiting_deliver postings into local supplies (WB-like rules).
 
     - Same warehouse as an open non-empty supply → add there
-    - Else create ``Поставка источник от ДД.ММ.ГГГГ`` (+ uniqueness)
+    - Else create ``Поставка источник от ДД.ММ.ГГГГ ЧЧ:ММ`` (+ uniqueness)
     Does not call Ozon API — postings are already shipped.
     """
     ensure_ozon_fbs_supply_schema(repo)
