@@ -59,5 +59,5 @@ def test_ads_campaigns_table_css_overflow_and_sort() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=462"' in APP_HTML
+    assert 'href="/static/style.css?v=463"' in APP_HTML
     assert 'src="/static/app.js?v=761"' in APP_HTML
