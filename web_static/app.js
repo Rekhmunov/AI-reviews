@@ -48059,12 +48059,41 @@ const adsState = {
   syncing: false,
   filterPanelOpen: false,
   filters: null,
+  sortKey: "name",
+  sortDir: "asc",
 };
 let _editAdsSourceId = null;
 let _editAdsSourceMarketplace = "";
 let _adsFilterOutsideBound = false;
+let _adsCampaignsColResizeInited = false;
+let _adsCampaignsSortInited = false;
 
 const ADS_FILTER_STORAGE_KEY = "feedpilot.ads.campaignFilters.v1";
+const ADS_CAMPAIGNS_SORT_KEY = "feedpilot.ads.campaignsSort.v1";
+const ADS_CAMPAIGNS_COL_WIDTHS_KEY = "feedpilot.ads.campaignsColWidths.v1";
+const ADS_CAMPAIGNS_SORT_COLS = new Set([
+  "name",
+  "status",
+  "bid",
+  "views",
+  "spend",
+  "sum_price",
+  "orders",
+  "drr",
+  "autopilot",
+]);
+const ADS_CAMPAIGNS_TEXT_SORT = new Set(["name", "status", "bid", "autopilot"]);
+const ADS_CAMPAIGNS_DEFAULT_COL_WIDTHS = {
+  name: 240,
+  status: 112,
+  bid: 120,
+  views: 104,
+  spend: 120,
+  sum_price: 136,
+  orders: 96,
+  drr: 96,
+  autopilot: 124,
+};
 const ADS_STATUS_FILTER_OPTIONS = [
   { value: "9", label: "Активна" },
   { value: "11", label: "Пауза" },
@@ -48303,11 +48332,260 @@ function _adsCampaignsCountLabel(total, shown) {
   return `Показано: ${shown} из ${total}`;
 }
 
+function _adsLoadCampaignsSort() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ADS_CAMPAIGNS_SORT_KEY) || "null");
+    const key = String(raw?.key || "");
+    const dir = raw?.dir === "desc" ? "desc" : "asc";
+    if (ADS_CAMPAIGNS_SORT_COLS.has(key)) {
+      adsState.sortKey = key;
+      adsState.sortDir = dir;
+      return;
+    }
+  } catch (_err) {
+    /* ignore */
+  }
+  adsState.sortKey = "name";
+  adsState.sortDir = "asc";
+}
+
+function _adsSaveCampaignsSort() {
+  try {
+    localStorage.setItem(
+      ADS_CAMPAIGNS_SORT_KEY,
+      JSON.stringify({ key: adsState.sortKey, dir: adsState.sortDir })
+    );
+  } catch (_err) {
+    /* ignore */
+  }
+}
+
+function _adsLoadCampaignsColWidths() {
+  const defaults = { ...ADS_CAMPAIGNS_DEFAULT_COL_WIDTHS };
+  try {
+    const raw = JSON.parse(localStorage.getItem(ADS_CAMPAIGNS_COL_WIDTHS_KEY) || "null");
+    if (!raw || typeof raw !== "object") return defaults;
+    for (const [k, v] of Object.entries(raw)) {
+      if (!Object.prototype.hasOwnProperty.call(defaults, k)) continue;
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 56) defaults[k] = Math.round(n);
+    }
+  } catch (_err) {
+    /* ignore */
+  }
+  return defaults;
+}
+
+function _adsSaveCampaignsColWidths(widths) {
+  try {
+    localStorage.setItem(ADS_CAMPAIGNS_COL_WIDTHS_KEY, JSON.stringify(widths));
+  } catch (_err) {
+    /* ignore */
+  }
+}
+
+function _adsApplyCampaignsColWidths() {
+  const table = document.getElementById("adsCampaignsTable");
+  const colgroup = document.getElementById("adsCampaignsColgroup");
+  if (!table || !colgroup) return;
+  const widths = _adsLoadCampaignsColWidths();
+  let total = 0;
+  Array.from(colgroup.querySelectorAll("col")).forEach((col) => {
+    const key = col.getAttribute("data-col") || "";
+    const w = Number(widths[key] || ADS_CAMPAIGNS_DEFAULT_COL_WIDTHS[key] || 100);
+    col.style.width = `${w}px`;
+    total += w;
+  });
+  table.style.tableLayout = "fixed";
+  table.style.width = `${total}px`;
+  table.style.minWidth = `${total}px`;
+}
+
+function initAdsCampaignsColumnResizer() {
+  const table = document.getElementById("adsCampaignsTable");
+  if (!table) return;
+  _adsApplyCampaignsColWidths();
+  if (_adsCampaignsColResizeInited) return;
+  _adsCampaignsColResizeInited = true;
+
+  let dragging = null;
+  table.addEventListener("mousedown", (e) => {
+    const handle = e.target?.closest?.(".col-resize-handle");
+    if (!handle || !table.contains(handle)) return;
+    const th = handle.closest("th");
+    if (!th) return;
+    const key = th.getAttribute("data-col") || "";
+    if (!key) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const col = document.querySelector(
+      `#adsCampaignsColgroup col[data-col="${CSS.escape(key)}"]`
+    );
+    const startX = e.clientX;
+    const startW = col
+      ? parseInt(col.style.width, 10) || th.offsetWidth || 100
+      : th.offsetWidth || 100;
+    dragging = { key, startX, startW, col, handle };
+    handle.classList.add("dragging");
+    document.body.style.cursor = "col-resize";
+    document.body.classList.add("is-col-resizing");
+    document.body.style.userSelect = "none";
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - dragging.startX;
+    const next = Math.max(56, Math.round(dragging.startW + dx));
+    if (dragging.col) dragging.col.style.width = `${next}px`;
+    let total = 0;
+    document.querySelectorAll("#adsCampaignsColgroup col").forEach((col) => {
+      total += parseInt(col.style.width, 10) || 100;
+    });
+    table.style.width = `${total}px`;
+    table.style.minWidth = `${total}px`;
+  });
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    const widths = _adsLoadCampaignsColWidths();
+    if (dragging.col) {
+      widths[dragging.key] = parseInt(dragging.col.style.width, 10) || widths[dragging.key];
+    }
+    _adsSaveCampaignsColWidths(widths);
+    if (dragging.handle) dragging.handle.classList.remove("dragging");
+    dragging = null;
+    document.body.style.cursor = "";
+    document.body.classList.remove("is-col-resizing");
+    document.body.style.userSelect = "";
+  });
+}
+
+function _adsCampaignSortValue(row, key) {
+  switch (key) {
+    case "name":
+      return String(row?.name || "").toLowerCase();
+    case "status":
+      return String(row?.status_label || row?.status || "").toLowerCase();
+    case "bid":
+      return _adsFormatBidCell(row?.bid_type, row?.payment_type).toLowerCase();
+    case "views": {
+      const n = Number(row?.views);
+      return Number.isFinite(n) ? n : null;
+    }
+    case "spend": {
+      const n = Number(row?.spend);
+      return Number.isFinite(n) ? n : null;
+    }
+    case "sum_price": {
+      const n = Number(row?.sum_price);
+      return Number.isFinite(n) ? n : null;
+    }
+    case "orders": {
+      const n = Number(row?.orders);
+      return Number.isFinite(n) ? n : null;
+    }
+    case "drr": {
+      const n = Number(row?.drr_pct);
+      return Number.isFinite(n) ? n : null;
+    }
+    case "autopilot": {
+      if (!row?.autopilot_enabled) return 0;
+      return row.autopilot_dry_run === false ? 2 : 1;
+    }
+    default:
+      return "";
+  }
+}
+
+function _adsSortedCampaigns(items) {
+  const list = Array.isArray(items) ? items.slice() : [];
+  const key = ADS_CAMPAIGNS_SORT_COLS.has(adsState.sortKey) ? adsState.sortKey : "name";
+  const dir = adsState.sortDir === "desc" ? -1 : 1;
+  list.sort((a, b) => {
+    const va = _adsCampaignSortValue(a, key);
+    const vb = _adsCampaignSortValue(b, key);
+    const aNull = va == null || va === "";
+    const bNull = vb == null || vb === "";
+    if (aNull && bNull) return 0;
+    if (aNull) return 1;
+    if (bNull) return -1;
+    let cmp = 0;
+    if (typeof va === "number" && typeof vb === "number") {
+      cmp = va === vb ? 0 : va < vb ? -1 : 1;
+    } else {
+      cmp = String(va).localeCompare(String(vb), "ru", {
+        numeric: true,
+        sensitivity: "base",
+      });
+    }
+    if (cmp) return cmp * dir;
+    const ida = Number(a?.advert_id) || 0;
+    const idb = Number(b?.advert_id) || 0;
+    return ida === idb ? 0 : ida < idb ? -1 : 1;
+  });
+  return list;
+}
+
+function _adsUpdateCampaignsSortHeaders() {
+  const thead = document.getElementById("adsCampaignsThead");
+  if (!thead) return;
+  thead.querySelectorAll("th.ads-campaigns-sortable").forEach((th) => {
+    const key = th.getAttribute("data-sort") || "";
+    const icon = th.querySelector(".ads-campaigns-sort-icon");
+    const active = key === adsState.sortKey;
+    th.classList.toggle("ads-campaigns-sort-active", active);
+    th.setAttribute(
+      "aria-sort",
+      active ? (adsState.sortDir === "asc" ? "ascending" : "descending") : "none"
+    );
+    if (!icon) return;
+    if (!active) {
+      icon.textContent = "⇅";
+      icon.title = "Сортировать";
+    } else if (adsState.sortDir === "asc") {
+      icon.textContent = "↑";
+      icon.title = "По возрастанию";
+    } else {
+      icon.textContent = "↓";
+      icon.title = "По убыванию";
+    }
+  });
+}
+
+function initAdsCampaignsSortHeaders() {
+  const thead = document.getElementById("adsCampaignsThead");
+  if (!thead) return;
+  _adsUpdateCampaignsSortHeaders();
+  if (_adsCampaignsSortInited) return;
+  _adsCampaignsSortInited = true;
+  thead.addEventListener("click", (e) => {
+    if (e.target?.closest?.(".col-resize-handle")) return;
+    const th = e.target?.closest?.("th[data-sort]");
+    if (!th || !thead.contains(th)) return;
+    const key = th.getAttribute("data-sort") || "";
+    if (!ADS_CAMPAIGNS_SORT_COLS.has(key)) return;
+    if (adsState.sortKey === key) {
+      adsState.sortDir = adsState.sortDir === "asc" ? "desc" : "asc";
+    } else {
+      adsState.sortKey = key;
+      adsState.sortDir = ADS_CAMPAIGNS_TEXT_SORT.has(key) ? "asc" : "desc";
+    }
+    _adsSaveCampaignsSort();
+    _adsUpdateCampaignsSortHeaders();
+    _adsApplyCampaignFilters();
+  });
+}
+
+function initAdsCampaignsTableChrome() {
+  _adsLoadCampaignsSort();
+  initAdsCampaignsColumnResizer();
+  initAdsCampaignsSortHeaders();
+}
+
 function _adsApplyCampaignFilters(infoOpts) {
   const raw = Array.isArray(adsState.campaignsRaw) ? adsState.campaignsRaw : [];
   const filtered = raw.filter(_adsCampaignPassesFilters);
-  adsState.campaigns = filtered;
-  _adsPaintCampaigns(filtered, _adsComputeKpi(filtered), {
+  const sorted = _adsSortedCampaigns(filtered);
+  adsState.campaigns = sorted;
+  _adsPaintCampaigns(sorted, _adsComputeKpi(sorted), {
     emptyText: raw.length
       ? "Нет кампаний по выбранным фильтрам. Измените фильтр или сбросьте его."
       : "Нет данных за период. Подключите WB-источник (токен Promotion) и нажмите «Обновить из WB».",
@@ -48368,18 +48646,18 @@ function _adsPaintCampaigns(items, kpi, opts) {
     tr.title = `${title} — открыть карточку`;
     tr.innerHTML = `
       <td>
-        <div>${esc(row.name || "—")}</div>
-        <div class="small" style="color:#64748b">ID ${esc(row.advert_id)}${esc(sourceHint)}</div>
+        <div class="ads-campaigns-name">${esc(row.name || "—")}</div>
+        <div class="small ads-campaigns-id">ID ${esc(row.advert_id)}${esc(sourceHint)}</div>
       </td>
       <td>${esc(row.status_label || "—")}</td>
       <td>${esc(bidBits)}</td>
-      <td title="Показы за период">${esc(viewsLabel)}</td>
-      <td>${esc(_adsFormatMoney(row.spend))}</td>
-      <td title="Знаменатель ДРР">${esc(_adsFormatMoney(row.sum_price))}</td>
-      <td>${esc(ordersLabel)}</td>
-      <td title="ДРР = расход / сумма заказов × 100">${esc(_adsFormatDrr(row.drr_pct))}</td>
+      <td class="ads-campaigns-num" title="Показы за период">${esc(viewsLabel)}</td>
+      <td class="ads-campaigns-num">${esc(_adsFormatMoney(row.spend))}</td>
+      <td class="ads-campaigns-num" title="Знаменатель ДРР">${esc(_adsFormatMoney(row.sum_price))}</td>
+      <td class="ads-campaigns-num">${esc(ordersLabel)}</td>
+      <td class="ads-campaigns-num" title="ДРР = расход / сумма заказов × 100">${esc(_adsFormatDrr(row.drr_pct))}</td>
       <td>
-        <button type="button" class="secondary" style="padding:4px 8px;font-size:13px"
+        <button type="button" class="secondary ads-campaigns-ap-btn"
           data-ads-ap="1"
           title="Настройки автопилота">${esc(apLabel)}</button>
       </td>
@@ -48580,6 +48858,7 @@ async function loadAdsCampaignsSection() {
   _adsEnsureDefaultPeriod();
   _adsEnsureFilters();
   _adsUpdateFilterChrome();
+  initAdsCampaignsTableChrome();
   await _adsFillSourceFilter();
   await loadAdsGlobalAutopilot();
   await refreshAdsAlertsBadge();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=461" />
+  <link rel="stylesheet" href="/static/style.css?v=462" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -7749,18 +7749,59 @@
             </div>
           </div>
           <div class="table-wrap ads-campaigns-table-wrap">
-            <table>
-              <thead>
+            <table id="adsCampaignsTable" class="ads-campaigns-table">
+              <colgroup id="adsCampaignsColgroup">
+                <col data-col="name" />
+                <col data-col="status" />
+                <col data-col="bid" />
+                <col data-col="views" />
+                <col data-col="spend" />
+                <col data-col="sum_price" />
+                <col data-col="orders" />
+                <col data-col="drr" />
+                <col data-col="autopilot" />
+              </colgroup>
+              <thead id="adsCampaignsThead">
                 <tr>
-                  <th>Кампания</th>
-                  <th>Статус</th>
-                  <th>Тип ставки</th>
-                  <th title="Показы за выбранный период (WB)">Показы</th>
-                  <th>Расход</th>
-                  <th title="Сумма рекламных заказов (₽). ДРР = расход / сумма заказов × 100">Сумма заказов</th>
-                  <th>Заказы</th>
-                  <th title="ДРР = расход / сумма заказов × 100">ДРР %</th>
-                  <th>Автопилот</th>
+                  <th data-col="name" data-sort="name" class="ads-campaigns-sortable">
+                    <span class="ads-campaigns-th-label">Кампания <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
+                  <th data-col="status" data-sort="status" class="ads-campaigns-sortable">
+                    <span class="ads-campaigns-th-label">Статус <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
+                  <th data-col="bid" data-sort="bid" class="ads-campaigns-sortable">
+                    <span class="ads-campaigns-th-label">Тип ставки <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
+                  <th data-col="views" data-sort="views" class="ads-campaigns-sortable ads-campaigns-num-col"
+                      title="Показы за выбранный период (WB)">
+                    <span class="ads-campaigns-th-label">Показы <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
+                  <th data-col="spend" data-sort="spend" class="ads-campaigns-sortable ads-campaigns-num-col">
+                    <span class="ads-campaigns-th-label">Расход <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
+                  <th data-col="sum_price" data-sort="sum_price" class="ads-campaigns-sortable ads-campaigns-num-col"
+                      title="Сумма рекламных заказов (₽). ДРР = расход / сумма заказов × 100">
+                    <span class="ads-campaigns-th-label">Сумма заказов <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
+                  <th data-col="orders" data-sort="orders" class="ads-campaigns-sortable ads-campaigns-num-col">
+                    <span class="ads-campaigns-th-label">Заказы <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
+                  <th data-col="drr" data-sort="drr" class="ads-campaigns-sortable ads-campaigns-num-col"
+                      title="ДРР = расход / сумма заказов × 100">
+                    <span class="ads-campaigns-th-label">ДРР % <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
+                  <th data-col="autopilot" data-sort="autopilot" class="ads-campaigns-sortable">
+                    <span class="ads-campaigns-th-label">Автопилот <span class="ads-campaigns-sort-icon" aria-hidden="true">⇅</span></span>
+                    <span class="col-resize-handle"></span>
+                  </th>
                 </tr>
               </thead>
               <tbody id="adsCampaignsTbody">
@@ -9781,7 +9822,7 @@
 
   <script src="/static/ozon_fbs.js?v=234"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=760"></script>
+  <script src="/static/app.js?v=761"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
