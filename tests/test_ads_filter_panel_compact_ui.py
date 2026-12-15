@@ -30,4 +30,4 @@ def test_filter_panel_gaps_tightened() -> None:
 
 
 def test_style_cache_bump() -> None:
-    assert 'href="/static/style.css?v=463"' in HTML
+    assert 'href="/static/style.css?v=464"' in HTML
