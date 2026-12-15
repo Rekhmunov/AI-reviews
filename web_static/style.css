@@ -23390,14 +23390,14 @@ body.ttn-col-resizing {
 }
 .ads-campaigns-filter-panel {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 4px);
   right: 0;
   z-index: 70;
-  width: min(320px, calc(100vw - 32px));
-  padding: 16px;
+  width: min(280px, calc(100vw - 24px));
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
@@ -23410,44 +23410,48 @@ body.ttn-col-resizing {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
 .ads-campaigns-filter-panel-title {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   color: #0f172a;
 }
 .ads-campaigns-filter-close {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
+  font-size: 13px;
+  line-height: 1;
 }
 .ads-campaigns-filter-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 .ads-campaigns-filter-section-title {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  color: #475569;
+  color: #64748b;
+  letter-spacing: 0.01em;
 }
 .ads-campaigns-filter-checks {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
 }
 .ads-campaigns-filter-check {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.25;
   color: #0f172a;
   user-select: none;
 }
@@ -23456,8 +23460,8 @@ body.ttn-col-resizing {
 }
 .ads-campaigns-filter-check input {
   margin: 0;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 .ads-campaigns-filter-footer {
@@ -23465,12 +23469,13 @@ body.ttn-col-resizing {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 8px;
   border-top: 1px solid #e2e8f0;
 }
 .ads-campaigns-filter-footer button {
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 13px;
 }
 .ads-campaigns-kpis {
   display: flex;
