@@ -37803,6 +37803,7 @@ function _wbFbsSyncSupplyDetailReadOnlyMode(readOnly) {
     }
   }
   _wbFbsSyncSupplyDetailToneOnlySplits(!!readOnly);
+  _wbFbsSyncSupplyDetailRenameBtn();
 }
 
 function _wbFbsSupplyDetailResetSearch() {
@@ -39459,6 +39460,123 @@ async function downloadWbFbsSupplyOrdersXlsx() {
 }
 window.downloadWbFbsSupplyOrdersXlsx = downloadWbFbsSupplyOrdersXlsx;
 
+function _wbFbsSyncSupplyDetailRenameBtn() {
+  const btn = document.getElementById("wbFbsSupplyDetailRenameBtn");
+  if (!btn) return;
+  const supply = wbFbsDetailState.supply;
+  const locked =
+    !supply
+    || _wbFbsIsSupplyDetailReadOnly()
+    || !!supply.done;
+  btn.hidden = locked;
+}
+
+function openWbFbsRenameSupplyModal() {
+  const supply = wbFbsDetailState.supply;
+  const sid = String(wbFbsDetailState.supplyId || supply?.supply_id || "").trim();
+  if (!sid || !wbFbsState.sourceId) return;
+  if (_wbFbsIsSupplyDetailReadOnly() || supply?.done) return;
+  const input = document.getElementById("wbFbsRenameSupplyInput");
+  const err = document.getElementById("wbFbsRenameSupplyError");
+  const saveBtn = document.getElementById("wbFbsRenameSupplySaveBtn");
+  if (err) {
+    err.hidden = true;
+    err.textContent = "";
+  }
+  if (saveBtn) saveBtn.disabled = false;
+  if (input) {
+    input.value = String(supply?.name || "").trim();
+    input.dataset.supplyId = sid;
+    input.onkeydown = (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        submitWbFbsRenameSupply();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeWbFbsRenameSupplyModal();
+      }
+    };
+  }
+  setModalVisibility("wbFbsRenameSupplyModal", true);
+  setTimeout(() => {
+    input?.focus();
+    input?.select();
+  }, 0);
+}
+window.openWbFbsRenameSupplyModal = openWbFbsRenameSupplyModal;
+
+function closeWbFbsRenameSupplyModal() {
+  const input = document.getElementById("wbFbsRenameSupplyInput");
+  if (input) input.dataset.supplyId = "";
+  setModalVisibility("wbFbsRenameSupplyModal", false);
+}
+window.closeWbFbsRenameSupplyModal = closeWbFbsRenameSupplyModal;
+
+async function submitWbFbsRenameSupply() {
+  const input = document.getElementById("wbFbsRenameSupplyInput");
+  const err = document.getElementById("wbFbsRenameSupplyError");
+  const saveBtn = document.getElementById("wbFbsRenameSupplySaveBtn");
+  const sid = String(input?.dataset.supplyId || wbFbsDetailState.supplyId || "").trim();
+  const name = String(input?.value || "").trim();
+  if (!sid || !wbFbsState.sourceId) return;
+  if (!name) {
+    if (err) {
+      err.hidden = false;
+      err.textContent = "Укажите название поставки";
+    }
+    input?.focus();
+    return;
+  }
+  if (name.length > 128) {
+    if (err) {
+      err.hidden = false;
+      err.textContent = "Название не длиннее 128 символов";
+    }
+    return;
+  }
+  if (saveBtn) saveBtn.disabled = true;
+  if (err) {
+    err.hidden = true;
+    err.textContent = "";
+  }
+  try {
+    const res = await fetch(`/api/wb-fbs/supplies/${encodeURIComponent(sid)}`, {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ source_id: wbFbsState.sourceId, name }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Ошибка ${res.status}`);
+    const newName = String(data.name || name).trim();
+    if (wbFbsDetailState.supply && String(wbFbsDetailState.supply.supply_id || "") === sid) {
+      wbFbsDetailState.supply.name = newName;
+      wbFbsDetailState.supply.name_custom = true;
+    }
+    const title = document.getElementById("wbFbsSupplyDetailTitle");
+    if (title) title.textContent = newName;
+    const listRow = (wbFbsState.items || []).find(
+      (x) => String(x.supply_id || "").trim() === sid
+    );
+    if (listRow) listRow.name = newName;
+    if (typeof renderWbFbsSuppliesTable === "function") {
+      try {
+        renderWbFbsSuppliesTable();
+      } catch (_e) {
+        /* list may be on another tab */
+      }
+    }
+    closeWbFbsRenameSupplyModal();
+  } catch (e) {
+    if (err) {
+      err.hidden = false;
+      err.textContent = String(e.message || e);
+    }
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
+window.submitWbFbsRenameSupply = submitWbFbsRenameSupply;
+
 
 function _wbFbsFormatCargoQty(value) {
   const n = Number(value);
@@ -39515,6 +39633,7 @@ function renderWbFbsSupplyDetail(data) {
   const tbody = document.getElementById("wbFbsSupplyDetailTbody");
   const sid = String(supply.supply_id || "").trim();
   if (title) title.textContent = supply.name || (`Поставка ${sid}`);
+  _wbFbsSyncSupplyDetailRenameBtn();
   if (wh) wh.textContent = String(supply.warehouse_label || "—").trim() || "—";
   const cargoLabel = _wbFbsCargoSummaryLabel(supply.cargo_summary);
   if (meta) {
