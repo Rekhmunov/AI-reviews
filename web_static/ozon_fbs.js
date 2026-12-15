@@ -262,6 +262,42 @@
     return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
   }
 
+  /** MSK HH:MM from ISO (for supply titles / meta). */
+  function _ozonFbsFmtTimeMsk(iso) {
+    const text = String(iso || "").trim();
+    if (!text) return "";
+    const d = new Date(text);
+    if (Number.isNaN(d.getTime())) return "";
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Moscow",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(d);
+    const get = (type) => parts.find((p) => p.type === type)?.value || "";
+    const hh = get("hour");
+    const mi = get("minute");
+    if (!hh || !mi) return "";
+    return `${hh}:${mi}`;
+  }
+
+  /**
+   * Supply title for UI. New creates already use «… от ДД.ММ.ГГГГ ЧЧ:ММ».
+   * Older date-only titles get MSK time appended from created_at (WB-like).
+   */
+  function _ozonFbsSupplyDisplayName(supply, fallbackId) {
+    const sid = String(
+      fallbackId || supply?.supply_id || supply?.id || ""
+    ).trim();
+    const raw = String(supply?.name || "").trim();
+    const base = raw || (sid ? `Поставка ${sid}` : "Поставка");
+    if (/ от \d{2}\.\d{2}\.\d{4}$/.test(base)) {
+      const t = _ozonFbsFmtTimeMsk(supply?.created_at);
+      if (t) return `${base} ${t}`;
+    }
+    return base;
+  }
+
   function agoLabel(iso) {
     if (!iso) return "";
     const t = Date.parse(iso);
@@ -1226,8 +1262,10 @@
       const sid = String(s.supply_id || "").trim();
       const checked = state.selected.has(sid) ? "checked" : "";
       const created = s.created_at || "";
+      const displayName = _ozonFbsSupplyDisplayName(s, sid);
+      const timeMsk = _ozonFbsFmtTimeMsk(created);
       const createdMeta = created
-        ? `<div class="wb-fbs-order-meta">от ${esc(fmtDate(created))}</div>`
+        ? `<div class="wb-fbs-order-meta">от ${esc(fmtDate(created))}${timeMsk ? ` ${esc(timeMsk)}` : ""}</div>`
         : "";
       const ordersCount = Number(s.order_count || 0);
       const actionsTd = `<td class="wb-fbs-td-act">${_ozonFbsSupplyRowActionsHtml(s)}</td>`;
@@ -1252,7 +1290,7 @@
         <td class="wb-fbs-td-supply">
           <div class="${nameCls}" data-supply-open="1"${nameAria}${nameTab}${nameTitle}
                onclick="openOzonFbsSupplyDetailModal('${esc(sid)}')"
-               onkeydown="if(event.key==='Enter')openOzonFbsSupplyDetailModal('${esc(sid)}')">${esc(s.name || ("Поставка " + sid))}</div>
+               onkeydown="if(event.key==='Enter')openOzonFbsSupplyDetailModal('${esc(sid)}')">${esc(displayName)}</div>
           ${createdMeta}
           <div class="ozon-fbs-mobile-supply-id" title="ID поставки">${esc(sid)}</div>
           <div class="ozon-fbs-mobile-meta">${esc(s.warehouse_label || "—")}</div>
@@ -3714,7 +3752,7 @@
     const meta = document.getElementById("ozonFbsSupplyDetailMeta");
     const tbody = document.getElementById("ozonFbsSupplyDetailTbody");
     const sid = String(supply.supply_id || "").trim();
-    if (title) title.textContent = supply.name || (`Поставка ${sid}`);
+    if (title) title.textContent = _ozonFbsSupplyDisplayName(supply, sid);
     const renameBtn = document.getElementById("ozonFbsSupplyDetailRenameBtn");
     if (renameBtn) renameBtn.hidden = !!readOnly;
     if (wh) wh.textContent = String(supply.warehouse_label || "—").trim() || "—";
