@@ -17314,20 +17314,41 @@ button.sb-order-cat-btn[aria-expanded="true"] .sb-order-cat-caret {
   position: relative;
   display: inline-flex;
   max-width: 100%;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* Reset global `button` chrome (border / min-height / blue fill / shadow). */
+.sb-movements-kind-btn,
+.sb-movements-kind-btn:hover,
+.sb-movements-kind-btn:active,
+.sb-movements-kind-btn:focus,
+.sb-movements-kind-option,
+.sb-movements-kind-option:hover,
+.sb-movements-kind-option:active,
+.sb-movements-kind-option:focus {
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 0;
+  background: none !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
 }
 .sb-movements-kind-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  margin: 0;
   padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
   cursor: pointer;
   text-align: left;
+  border-radius: 4px;
 }
 .sb-movements-kind-btn:hover .sb-movements-kind,
 .sb-movements-kind-btn:hover .sb-movements-kind-caret {
@@ -17336,7 +17357,6 @@ button.sb-order-cat-btn[aria-expanded="true"] .sb-order-cat-caret {
 .sb-movements-kind-btn:focus-visible {
   outline: 2px solid #93c5fd;
   outline-offset: 2px;
-  border-radius: 4px;
 }
 .sb-movements-kind-caret {
   flex: 0 0 auto;
@@ -17352,33 +17372,30 @@ button.sb-order-cat-btn[aria-expanded="true"] .sb-order-cat-caret {
   min-width: 220px;
   max-width: min(320px, 80vw);
   padding: 4px;
-  border: 1px solid #e2e8f0;
+  border: 0;
   border-radius: 8px;
   background: #fff;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
 }
 .sb-movements-kind-option {
   display: block;
   width: 100%;
-  margin: 0;
   padding: 8px 12px;
-  border: 0;
   border-radius: 6px;
-  background: transparent;
   color: #0f172a;
-  font: inherit;
   font-size: 14px;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
 }
 .sb-movements-kind-option:hover,
 .sb-movements-kind-option:focus-visible {
-  background: #eff6ff;
+  background: #eff6ff !important;
   color: #1d4ed8;
   outline: none;
 }
 .sb-movements-kind-option[aria-current="true"] {
-  background: #dbeafe;
+  background: #dbeafe !important;
   color: #1e40af;
   font-weight: 600;
 }
