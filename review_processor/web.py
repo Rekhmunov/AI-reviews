@@ -12162,6 +12162,43 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.patch("/api/wb-fbs/supplies/{supply_id}")
+    async def wb_fbs_rename_supply(
+        request: Request,
+        supply_id: str,
+    ) -> dict[str, object]:
+        """Rename WB FBS supply locally (title kept across sync via name_custom)."""
+        user = _require_user(request)
+        if not _can_view_wb_fbs(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_id = _supply_owner_id(user)
+        sid = str(supply_id or "").strip()
+        if not sid:
+            raise HTTPException(status_code=400, detail="Укажите supply_id")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        source_id = int(body.get("source_id") or 0)
+        name = str(body.get("name") or "").strip()
+        if not source_id:
+            raise HTTPException(status_code=400, detail="Укажите source_id")
+        _wb_fbs_source_key(owner_id, source_id)
+        try:
+            return wb_fbs_mod.rename_local_supply(
+                repository,
+                user_id=owner_id,
+                source_id=source_id,
+                supply_id=sid,
+                name=name,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @app.post("/api/wb-fbs/supplies/{supply_id}/move-to-delivery")
     def wb_fbs_supply_move_to_delivery(
         request: Request,

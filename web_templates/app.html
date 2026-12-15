@@ -2215,6 +2215,14 @@
             <div class="wb-fbs-sd-header">
               <div class="wb-fbs-sd-title-row">
                 <h3 id="wbFbsSupplyDetailTitle" class="wb-fbs-sd-title">Поставка</h3>
+                <button type="button" class="icon-btn secondary" id="wbFbsSupplyDetailRenameBtn"
+                        onclick="openWbFbsRenameSupplyModal()"
+                        title="Переименовать поставку" aria-label="Переименовать поставку">
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                    <path d="M11.5 3.5l3 3L6.75 14.25H3.75v-3L11.5 3.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" fill="none"/>
+                    <path d="M10.25 4.75l3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                  </svg>
+                </button>
                 <button type="button" class="icon-btn secondary" id="wbFbsSupplyDetailOrdersXlsxBtn"
                         onclick="downloadWbFbsSupplyOrdersXlsx()"
                         title="Скачать номера заказов (Excel)" aria-label="Скачать номера заказов (Excel)">
@@ -2449,6 +2457,24 @@
                   <tr><td colspan="4" class="wb-fbs-empty">Загрузка…</td></tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="wbFbsRenameSupplyModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="wbFbsRenameSupplyTitle">
+          <div class="modal-card wb-fbs-rename-modal">
+            <h4 id="wbFbsRenameSupplyTitle" class="no-margin" style="margin-bottom:8px">Переименовать поставку</h4>
+            <p class="small" style="color:#64748b;margin:0 0 16px">
+              Название хранится локально в FeedPilot (WB API не умеет переименовывать поставки) и сохранится при синхронизации.
+            </p>
+            <label class="wb-fbs-rename-label" for="wbFbsRenameSupplyInput">Название</label>
+            <input id="wbFbsRenameSupplyInput" class="wb-fbs-rename-input" type="text" maxlength="128"
+                   autocomplete="off" placeholder="Например: Поставка от 27.08.2026" />
+            <div id="wbFbsRenameSupplyError" class="wb-fbs-rename-error" hidden></div>
+            <div class="row" style="gap:10px;margin-top:20px">
+              <button type="button" id="wbFbsRenameSupplySaveBtn" onclick="submitWbFbsRenameSupply()">Сохранить</button>
+              <button type="button" class="secondary" onclick="closeWbFbsRenameSupplyModal()">Отмена</button>
             </div>
           </div>
         </div>
@@ -9755,7 +9781,7 @@
 
   <script src="/static/ozon_fbs.js?v=234"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=759"></script>
+  <script src="/static/app.js?v=760"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

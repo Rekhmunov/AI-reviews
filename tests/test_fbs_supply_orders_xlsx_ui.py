@@ -11,12 +11,16 @@ OZON_JS = (ROOT / "web_static" / "ozon_fbs.js").read_text(encoding="utf-8")
 
 
 def test_wb_supply_detail_has_orders_xlsx_btn_before_close() -> None:
-    # Title row: download between title actions and close (WB has no rename pencil).
+    # Title row: rename → download → close (same order as Ozon).
     chunk = APP_HTML.split('id="wbFbsSupplyDetailModal"', 1)[1].split(
         'id="wbFbsMoveDeliveryModal"', 1
     )[0]
+    assert 'id="wbFbsSupplyDetailRenameBtn"' in chunk
     assert 'id="wbFbsSupplyDetailOrdersXlsxBtn"' in chunk
     assert "downloadWbFbsSupplyOrdersXlsx()" in chunk
+    assert chunk.index("wbFbsSupplyDetailRenameBtn") < chunk.index(
+        "wbFbsSupplyDetailOrdersXlsxBtn"
+    )
     assert chunk.index("wbFbsSupplyDetailOrdersXlsxBtn") < chunk.index("wb-fbs-sd-close")
 
 

@@ -1312,6 +1312,24 @@ def ensure_wb_fbs_tables(repo: ReviewRepository) -> None:
             ADD COLUMN IF NOT EXISTS is_b2b BOOLEAN NOT NULL DEFAULT FALSE
             """
         )
+        # Local display title: keep after sync (WB API cannot rename supplies).
+        try:
+            conn.execute(
+                """
+                ALTER TABLE wb_fbs_supplies
+                ADD COLUMN IF NOT EXISTS name_custom BOOLEAN NOT NULL DEFAULT FALSE
+                """
+            )
+        except Exception:
+            try:
+                conn.execute(
+                    """
+                    ALTER TABLE wb_fbs_supplies
+                    ADD COLUMN name_custom BOOLEAN NOT NULL DEFAULT FALSE
+                    """
+                )
+            except Exception:
+                pass
         # Pin supplies on «В доставке» even after all orders leave the tab
         # (sold / cancelled / archive). Driver / TTN / GM stay reachable.
         try:
@@ -3932,7 +3950,10 @@ def upsert_supply(
                     created_at_wb, closed_at_wb, scan_dt, order_ids_json, boxes_json, raw_json, synced_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (user_id, source_id, supply_id) DO UPDATE SET
-                    name = EXCLUDED.name,
+                    name = CASE
+                        WHEN wb_fbs_supplies.name_custom THEN wb_fbs_supplies.name
+                        ELSE EXCLUDED.name
+                    END,
                     done = EXCLUDED.done,
                     cargo_type = EXCLUDED.cargo_type,
                     -- Empty WB supplies send isB2b=null; keep previous local flag.
@@ -3993,6 +4014,86 @@ def upsert_supply(
             _log.warning(
                 "wb fbs delivery_listed pin failed supply=%s: %s", supply_id, exc
             )
+
+
+def rename_local_supply(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    supply_id: str,
+    name: str,
+) -> dict[str, Any]:
+    """Rename WB FBS supply locally (WB Marketplace API has no rename method).
+
+    Sets ``name_custom`` so later sync does not overwrite the display title.
+    """
+    ensure_wb_fbs_tables(repo)
+    sid = str(supply_id or "").strip()
+    new_name = str(name or "").strip()
+    if not sid:
+        raise ValueError("Не указан ID поставки")
+    if not new_name:
+        raise ValueError("Укажите название поставки")
+    if len(new_name) > 128:
+        raise ValueError("Название не длиннее 128 символов")
+
+    with repo._connect() as conn:
+        row = conn.execute(
+            repo._sql(
+                """
+                SELECT supply_id, name, done, name_custom
+                FROM wb_fbs_supplies
+                WHERE user_id = ? AND source_id = ? AND supply_id = ?
+                """
+            ),
+            (user_id, int(source_id), sid),
+        ).fetchone()
+    if row is None:
+        raise RuntimeError("Поставка не найдена")
+    data = repo._row_to_dict(row)
+    if bool(data.get("done")):
+        raise RuntimeError("Нельзя переименовать закрытую поставку")
+    old_name = str(data.get("name") or "").strip()
+    if new_name == old_name:
+        return {
+            "ok": True,
+            "supply_id": sid,
+            "name": old_name,
+            "name_custom": bool(data.get("name_custom")),
+        }
+
+    with repo._connect() as conn:
+        # Unique among open supplies of this source (same UX as Ozon local rename).
+        clash = conn.execute(
+            repo._sql(
+                """
+                SELECT 1 FROM wb_fbs_supplies
+                WHERE user_id = ? AND source_id = ? AND supply_id <> ?
+                  AND done = ? AND name = ?
+                LIMIT 1
+                """
+            ),
+            (user_id, int(source_id), sid, repo._bool_db(False), new_name),
+        ).fetchone()
+        if clash is not None:
+            raise ValueError(f"Поставка «{new_name}» уже есть — выберите другое название")
+        conn.execute(
+            repo._sql(
+                """
+                UPDATE wb_fbs_supplies
+                SET name = ?, name_custom = ?
+                WHERE user_id = ? AND source_id = ? AND supply_id = ?
+                """
+            ),
+            (new_name, repo._bool_db(True), user_id, int(source_id), sid),
+        )
+    return {
+        "ok": True,
+        "supply_id": sid,
+        "name": new_name,
+        "name_custom": True,
+    }
 
 
 def _orders_filter_sql(
