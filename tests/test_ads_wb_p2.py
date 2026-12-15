@@ -106,7 +106,8 @@ def test_p2_wiring() -> None:
     assert 'id="adsCampaignDetailModal"' in APP_HTML
     assert "Excel" in APP_HTML
     assert "Минус-фразы" in APP_HTML
-    assert ">Показы</th>" in APP_HTML
+    assert "Показы" in APP_HTML
+    assert 'data-sort="views"' in APP_HTML
     assert 'id="adsKpiViews"' in APP_HTML
     assert "row.views" in APP_JS
     assert "kpi?.views" in APP_JS
