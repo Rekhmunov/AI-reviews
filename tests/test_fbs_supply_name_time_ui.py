@@ -22,4 +22,4 @@ def test_ozon_suggested_supply_name_uses_msk_time() -> None:
 
 
 def test_ozon_fbs_cache_bump() -> None:
-    assert "ozon_fbs.js?v=233" in APP_HTML
+    assert "ozon_fbs.js?v=234" in APP_HTML

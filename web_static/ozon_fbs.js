@@ -15544,6 +15544,32 @@
   window.closeOzonFbsRenameSupplyModal = closeOzonFbsRenameSupplyModal;
   window.submitOzonFbsRenameSupply = submitOzonFbsRenameSupply;
   window.ozonFbsSupplyDetailId = () => String(supplyDetailState.supplyId || "");
+  window.downloadOzonFbsSupplyOrdersXlsx = async function downloadOzonFbsSupplyOrdersXlsx() {
+    const supply = supplyDetailState.supply;
+    if (!supply) {
+      alert("Сначала откройте поставку");
+      return;
+    }
+    const orders = Array.isArray(supply.orders) ? supply.orders : [];
+    // Same identifier as the «Отправление» column in the supply modal.
+    const numbers = orders
+      .map((o) => String(o?.posting_number || "").trim())
+      .filter(Boolean);
+    const sid = String(supply.supply_id || supplyDetailState.supplyId || "supply").trim();
+    const download =
+      typeof window._fbsDownloadOrderNumbersXlsx === "function"
+        ? window._fbsDownloadOrderNumbersXlsx
+        : null;
+    if (!download) {
+      alert("Экспорт Excel недоступен. Обновите страницу.");
+      return;
+    }
+    try {
+      await download(numbers, `ozon-fbs-orders-${sid}`);
+    } catch (err) {
+      alert(err.message || String(err));
+    }
+  };
   window.openOzonFbsSupplyDetailModal = openSupplyDetailModal;
   window.closeOzonFbsSupplyDetailModal = closeSupplyDetailModal;
   window.renderOzonFbsSupplyDetail = () => renderSupplyDetail();

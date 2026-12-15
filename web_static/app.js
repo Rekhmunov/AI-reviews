@@ -39402,6 +39402,63 @@ async function openWbFbsSupplyDetailModal(supplyId) {
 }
 window.openWbFbsSupplyDetailModal = openWbFbsSupplyDetailModal;
 
+/** One-column Excel: each row is an order / posting number (string cells). */
+async function _fbsDownloadOrderNumbersXlsx(orderNumbers, filenameBase) {
+  const ids = [];
+  const seen = new Set();
+  for (const raw of orderNumbers || []) {
+    const id = String(raw ?? "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  if (!ids.length) {
+    throw new Error("В поставке нет номеров заказов");
+  }
+  if (typeof _sbBuildSimpleXlsxBlob !== "function") {
+    throw new Error("Экспорт Excel недоступен. Обновите страницу.");
+  }
+  const blob = await _sbBuildSimpleXlsxBlob(
+    ids.map((id) => [id]),
+    "Заказы"
+  );
+  const safeBase = String(filenameBase || "orders")
+    .replace(/[^\w.\-А-Яа-яЁё]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 80) || "orders";
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = `${safeBase}.xlsx`;
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return ids.length;
+}
+window._fbsDownloadOrderNumbersXlsx = _fbsDownloadOrderNumbersXlsx;
+
+async function downloadWbFbsSupplyOrdersXlsx() {
+  const supply = wbFbsDetailState.supply;
+  if (!supply) {
+    alert("Сначала откройте поставку");
+    return;
+  }
+  const orders = Array.isArray(supply.orders) ? supply.orders : [];
+  const numbers = orders
+    .map((o) => (o?.order_id != null && o?.order_id !== "" ? String(o.order_id).trim() : ""))
+    .filter(Boolean);
+  const sid = String(supply.supply_id || wbFbsDetailState.supplyId || "supply").trim();
+  try {
+    await _fbsDownloadOrderNumbersXlsx(numbers, `wb-fbs-orders-${sid}`);
+  } catch (err) {
+    alert(err.message || String(err));
+  }
+}
+window.downloadWbFbsSupplyOrdersXlsx = downloadWbFbsSupplyOrdersXlsx;
+
 
 function _wbFbsFormatCargoQty(value) {
   const n = Number(value);
