@@ -13,9 +13,10 @@ import string
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .repository import ReviewRepository
 from .security import decrypt_secret, encrypt_secret, mask_secret
@@ -732,6 +733,32 @@ def get_category(
     return dict(row) if row else None
 
 
+def _parse_entry_created_at(entry_date: str | date | datetime | None) -> datetime:
+    """Resolve created_at for a manual/backdated entry (MSK calendar day → noon MSK)."""
+    if entry_date is None or entry_date == "":
+        return _utc_now()
+    msk = ZoneInfo("Europe/Moscow")
+    if isinstance(entry_date, datetime):
+        dt = entry_date
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=msk)
+        return dt.astimezone(UTC)
+    if isinstance(entry_date, date):
+        return datetime(entry_date.year, entry_date.month, entry_date.day, 12, 0, 0, tzinfo=msk).astimezone(UTC)
+    text = str(entry_date).strip()
+    if not text:
+        return _utc_now()
+    # YYYY-MM-DD from the cabinet date picker.
+    try:
+        day = date.fromisoformat(text[:10])
+    except ValueError as exc:
+        raise ValueError("Укажите дату в формате ГГГГ-ММ-ДД") from exc
+    today_msk = datetime.now(msk).date()
+    if day > today_msk:
+        raise ValueError("Дата записи не может быть в будущем")
+    return datetime(day.year, day.month, day.day, 12, 0, 0, tzinfo=msk).astimezone(UTC)
+
+
 def create_entry(
     repo: ReviewRepository,
     *,
@@ -742,8 +769,18 @@ def create_entry(
     comment: str,
     max_user_id: int | None = None,
     max_user_name: str = "",
+    entry_date: str | date | datetime | None = None,
 ) -> dict[str, Any]:
     ensure_expense_bot_tables(repo)
+    try:
+        amount_dec = Decimal(str(amount).replace(",", ".").replace(" ", "").replace("\u00a0", ""))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError("Укажите сумму числом") from exc
+    if amount_dec <= 0:
+        raise ValueError("Сумма должна быть больше 0")
+    # Keep two decimal places like Max bot parsing.
+    amount_dec = amount_dec.quantize(Decimal("0.01"))
+    created_at = _parse_entry_created_at(entry_date)
     with repo._connect() as conn:
         row = conn.execute(
             repo._sql(
@@ -760,11 +797,11 @@ def create_entry(
                 int(owner_user_id),
                 int(category_id) if category_id is not None else None,
                 str(category_name or ""),
-                Decimal(str(amount)),
+                amount_dec,
                 str(comment or ""),
                 int(max_user_id) if max_user_id is not None else None,
                 str(max_user_name or ""),
-                _utc_now(),
+                created_at,
             ),
         ).fetchone()
     return dict(row)
@@ -876,7 +913,7 @@ def summarize_entries(
 ) -> dict[str, Any]:
     """Aggregate expenses by category for the analysis dashboard.
 
-    Each category includes ``items`` (amount + comment) for the accordion in UI.
+    Each category includes ``items`` (amount + comment + created_at) for the accordion in UI.
     """
     ensure_expense_bot_tables(repo)
     clauses = ["owner_user_id = ?"]
@@ -910,7 +947,8 @@ def summarize_entries(
                 SELECT
                     COALESCE(NULLIF(TRIM(category_name), ''), 'Без категории') AS category_name,
                     amount,
-                    comment_text
+                    comment_text,
+                    created_at
                 FROM expense_bot_entries
                 WHERE {where}
                 ORDER BY created_at DESC, id DESC
@@ -924,10 +962,16 @@ def summarize_entries(
         item = dict(row)
         key = str(item.get("category_name") or "Без категории")
         amount = Decimal(str(item.get("amount") or 0))
+        created = item.get("created_at")
+        if hasattr(created, "isoformat"):
+            created_s = created.isoformat()
+        else:
+            created_s = str(created or "")
         items_by_cat.setdefault(key, []).append(
             {
                 "amount": float(amount),
                 "comment": str(item.get("comment_text") or "").strip(),
+                "created_at": created_s,
             }
         )
     categories: list[dict[str, Any]] = []

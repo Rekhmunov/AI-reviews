@@ -189,6 +189,11 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "loadExpenseBotAnalysis" in js
     assert "toggleExpenseBotAnalysisCategory" in js
     assert "bots-expense-an-caret" in js
+    assert "bots-expense-an-entry-date" in js
+    assert "openExpenseBotAddEntryModal" in js
+    assert "Добавить запись" in html
+    assert 'id="expenseBotAddEntryModal"' in html
+    assert '@app.post("/api/bots/expense/entries")' in web
     assert "changeExpenseBotEntriesPage" in js
     assert "changeExpenseBotEntriesPageSize" in js
     assert "EXPENSE_BOT_ENTRIES_PAGE_SIZES" in js

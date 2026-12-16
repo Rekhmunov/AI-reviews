@@ -33,4 +33,4 @@ def test_wb_rename_modal_and_handlers() -> None:
 
 
 def test_app_js_cache_bumped() -> None:
-    assert 'src="/static/app.js?v=761"' in APP_HTML
+    assert 'src="/static/app.js?v=762"' in APP_HTML

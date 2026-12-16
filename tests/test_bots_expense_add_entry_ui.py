@@ -1,0 +1,96 @@
+"""Expense bot: analysis entry date + manual add-entry modal."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from review_processor import max_expense_bot as bot
+
+ROOT = Path(__file__).resolve().parents[1]
+APP_HTML = (ROOT / "web_templates" / "app.html").read_text(encoding="utf-8")
+APP_JS = (ROOT / "web_static" / "app.js").read_text(encoding="utf-8")
+STYLE = (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
+WEB_PY = (ROOT / "review_processor" / "web.py").read_text(encoding="utf-8")
+BOT_PY = (ROOT / "review_processor" / "max_expense_bot.py").read_text(encoding="utf-8")
+
+
+def test_analysis_expand_shows_entry_date() -> None:
+    assert "bots-expense-an-entry-date" in APP_JS
+    assert "bots-expense-an-entry-date" in STYLE
+    assert '"created_at": created_s' in BOT_PY or "'created_at': created_s" in BOT_PY
+    assert "created_at" in BOT_PY.split("def summarize_entries", 1)[1][:2500]
+
+
+def test_add_entry_button_and_modal_ui() -> None:
+    assert "Добавить запись" in APP_HTML
+    assert 'id="expenseBotAddEntryModal"' in APP_HTML
+    assert 'id="expenseBotAddEntryDate"' in APP_HTML
+    assert 'id="expenseBotAddEntryCategory"' in APP_HTML
+    assert 'id="expenseBotAddEntryAmount"' in APP_HTML
+    assert 'id="expenseBotAddEntryComment"' in APP_HTML
+    toolbar = APP_HTML.split("Последние записи", 1)[1].split(
+        'id="expenseBotEntriesInfo"', 1
+    )[0]
+    assert toolbar.index("Добавить запись") < toolbar.index("Обновить")
+    assert "function openExpenseBotAddEntryModal" in APP_JS
+    assert "function submitExpenseBotAddEntry" in APP_JS
+    assert 'fetch("/api/bots/expense/entries"' in APP_JS
+
+
+def test_create_entry_api_wired() -> None:
+    assert "class ExpenseBotEntryCreateRequest" in WEB_PY
+    assert '@app.post("/api/bots/expense/entries")' in WEB_PY
+    assert "entry_date" in WEB_PY
+    assert "def _parse_entry_created_at(" in BOT_PY
+
+
+def test_parse_entry_created_at_rejects_future() -> None:
+    with pytest.raises(ValueError):
+        bot._parse_entry_created_at("2099-01-01")
+
+
+def test_create_entry_accepts_backdated_day() -> None:
+    repo = MagicMock()
+    conn = MagicMock()
+    repo._connect.return_value.__enter__.return_value = conn
+    repo._sql.side_effect = lambda q: q
+    created = bot._parse_entry_created_at("2026-11-15")
+    conn.execute.return_value.fetchone.return_value = {
+        "id": 7,
+        "owner_user_id": 1,
+        "category_id": 3,
+        "category_name": "Реклама",
+        "amount": Decimal("100.00"),
+        "comment_text": "тест",
+        "max_user_id": None,
+        "max_user_name": "",
+        "created_at": created,
+    }
+    with patch.object(bot, "ensure_expense_bot_tables"):
+        out = bot.create_entry(
+            repo,
+            owner_user_id=1,
+            category_id=3,
+            category_name="Реклама",
+            amount="100,5",
+            comment="тест",
+            entry_date="2026-11-15",
+        )
+    assert out["id"] == 7
+    args = conn.execute.call_args[0][1]
+    assert args[3] == Decimal("100.50")
+    assert args[7] == created
+    # Noon MSK on that calendar day.
+    assert created.astimezone(ZoneInfo("Europe/Moscow")).hour == 12
+    assert created.astimezone(ZoneInfo("Europe/Moscow")).date() == date(2026, 11, 15)
+
+
+def test_cache_bumps() -> None:
+    assert 'href="/static/style.css?v=465"' in APP_HTML
+    assert 'src="/static/app.js?v=762"' in APP_HTML

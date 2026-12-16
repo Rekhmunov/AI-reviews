@@ -47788,6 +47788,120 @@ async function deleteExpenseBotEntry(entryId) {
 }
 window.deleteExpenseBotEntry = deleteExpenseBotEntry;
 
+function _expenseBotTodayMskIso() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (type) => parts.find((p) => p.type === type)?.value || "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+function _expenseBotFillAddEntryCategories() {
+  const sel = document.getElementById("expenseBotAddEntryCategory");
+  if (!sel) return;
+  const items = Array.isArray(_expenseBotCategories) ? _expenseBotCategories : [];
+  const prev = sel.value;
+  if (!items.length) {
+    sel.innerHTML = `<option value="">Нет категорий — сначала добавьте</option>`;
+    sel.disabled = true;
+    return;
+  }
+  sel.disabled = false;
+  sel.innerHTML = items.map((c) => {
+    const id = Number(c.id) || 0;
+    const name = String(c.name || "").trim() || `Категория ${id}`;
+    return `<option value="${esc(String(id))}">${esc(name)}</option>`;
+  }).join("");
+  if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+function openExpenseBotAddEntryModal() {
+  const modal = document.getElementById("expenseBotAddEntryModal");
+  if (!modal) return;
+  _expenseBotFillAddEntryCategories();
+  const dateEl = document.getElementById("expenseBotAddEntryDate");
+  const amountEl = document.getElementById("expenseBotAddEntryAmount");
+  const commentEl = document.getElementById("expenseBotAddEntryComment");
+  const info = document.getElementById("expenseBotAddEntryInfo");
+  const saveBtn = document.getElementById("expenseBotAddEntrySaveBtn");
+  if (dateEl) {
+    dateEl.value = _expenseBotTodayMskIso();
+    dateEl.max = _expenseBotTodayMskIso();
+  }
+  if (amountEl) amountEl.value = "";
+  if (commentEl) commentEl.value = "";
+  _expenseBotSetInfo("expenseBotAddEntryInfo", "");
+  if (saveBtn) saveBtn.disabled = false;
+  modal.classList.remove("hidden");
+  setTimeout(() => amountEl?.focus(), 0);
+}
+window.openExpenseBotAddEntryModal = openExpenseBotAddEntryModal;
+
+function closeExpenseBotAddEntryModal() {
+  const modal = document.getElementById("expenseBotAddEntryModal");
+  if (modal) modal.classList.add("hidden");
+}
+window.closeExpenseBotAddEntryModal = closeExpenseBotAddEntryModal;
+
+async function submitExpenseBotAddEntry() {
+  const catEl = document.getElementById("expenseBotAddEntryCategory");
+  const amountEl = document.getElementById("expenseBotAddEntryAmount");
+  const commentEl = document.getElementById("expenseBotAddEntryComment");
+  const dateEl = document.getElementById("expenseBotAddEntryDate");
+  const saveBtn = document.getElementById("expenseBotAddEntrySaveBtn");
+  const categoryId = Number(catEl?.value || 0);
+  const amountRaw = String(amountEl?.value || "").trim();
+  const comment = String(commentEl?.value || "").trim();
+  const entryDate = String(dateEl?.value || "").trim();
+  if (!categoryId) {
+    _expenseBotSetInfo("expenseBotAddEntryInfo", "Выберите категорию", "err");
+    return;
+  }
+  if (!amountRaw) {
+    _expenseBotSetInfo("expenseBotAddEntryInfo", "Укажите сумму", "err");
+    amountEl?.focus();
+    return;
+  }
+  const amount = Number(amountRaw.replace(/\s/g, "").replace(",", "."));
+  if (!Number.isFinite(amount) || amount <= 0) {
+    _expenseBotSetInfo("expenseBotAddEntryInfo", "Сумма должна быть больше 0", "err");
+    amountEl?.focus();
+    return;
+  }
+  if (saveBtn) saveBtn.disabled = true;
+  _expenseBotSetInfo("expenseBotAddEntryInfo", "Сохранение…");
+  try {
+    const res = await fetch("/api/bots/expense/entries", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({
+        category_id: categoryId,
+        amount,
+        comment,
+        entry_date: entryDate || null,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Ошибка ${res.status}`);
+    closeExpenseBotAddEntryModal();
+    await loadExpenseBotEntries({ resetPage: true });
+    _expenseBotSetInfo("expenseBotEntriesInfo", "Запись добавлена", "ok");
+    // Refresh open analysis so a backdated entry appears in the period.
+    const analysisModal = document.getElementById("expenseBotAnalysisModal");
+    if (analysisModal && !analysisModal.classList.contains("hidden")) {
+      loadExpenseBotAnalysis().catch(() => {});
+    }
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotAddEntryInfo", String(err.message || err), "err");
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
+window.submitExpenseBotAddEntry = submitExpenseBotAddEntry;
+
 const EXPENSE_BOT_AN_COLORS = [
   "#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#7c3aed",
   "#0891b2", "#db2777", "#65a30d", "#ea580c", "#475569",
@@ -47841,7 +47955,9 @@ function _expenseBotRenderAnalysis(data) {
         const entriesHtml = (s.items || []).map((entry) => {
           const amount = _expenseBotFmtAmount(Number(entry.amount || 0));
           const comment = String(entry.comment || "").trim() || "—";
+          const when = _expenseBotFmtDate(entry.created_at);
           return `<div class="bots-expense-an-entry">
+            <span class="bots-expense-an-entry-date">${esc(when)}</span>
             <span class="bots-expense-an-entry-amount">${esc(amount)} ₽</span>
             <span class="bots-expense-an-entry-comment">${esc(comment)}</span>
           </div>`;

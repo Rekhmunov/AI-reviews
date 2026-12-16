@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=464" />
+  <link rel="stylesheet" href="/static/style.css?v=465" />
 </head>
 <body>
   <div class="mobile-topbar">
@@ -8145,7 +8145,10 @@
           <div class="panel bots-expense-panel">
             <div class="row row-between bots-expense-panel-toolbar">
               <h4 class="no-margin">Последние записи</h4>
-              <button type="button" class="secondary" onclick="loadExpenseBotEntries()">Обновить</button>
+              <div class="row bots-expense-entries-actions">
+                <button type="button" onclick="openExpenseBotAddEntryModal()">Добавить запись</button>
+                <button type="button" class="secondary" onclick="loadExpenseBotEntries()">Обновить</button>
+              </div>
             </div>
             <div id="expenseBotEntriesInfo" class="small bots-expense-info"></div>
             <div class="table-wrap">
@@ -8218,6 +8221,36 @@
               <button type="button" class="secondary" onclick="closeExpenseBotSettingsModal()">Закрыть</button>
               <button type="button" class="secondary" onclick="saveExpenseBotSettings()">Сохранить</button>
               <button type="button" onclick="registerExpenseBotWebhook()">Подключить webhook</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="expenseBotAddEntryModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="expenseBotAddEntryTitle"
+             onclick="if(event.target===this)closeExpenseBotAddEntryModal()">
+          <div class="modal-card bots-expense-modal bots-expense-modal--add-entry">
+            <div class="row row-between bots-expense-modal-head">
+              <h4 id="expenseBotAddEntryTitle" class="no-margin">Добавить запись</h4>
+              <button type="button" class="icon-btn secondary" onclick="closeExpenseBotAddEntryModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div class="bots-expense-add-entry-grid">
+              <label class="wfg-label" for="expenseBotAddEntryDate">Дата</label>
+              <input id="expenseBotAddEntryDate" type="date" />
+              <div class="small muted">Можно указать прошедшую дату — запись попадёт в анализ за этот период.</div>
+
+              <label class="wfg-label" for="expenseBotAddEntryCategory">Категория</label>
+              <select id="expenseBotAddEntryCategory" aria-label="Категория затрат"></select>
+
+              <label class="wfg-label" for="expenseBotAddEntryAmount">Сумма</label>
+              <input id="expenseBotAddEntryAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" />
+
+              <label class="wfg-label" for="expenseBotAddEntryComment">Комментарий</label>
+              <textarea id="expenseBotAddEntryComment" rows="3" maxlength="2000" placeholder="Необязательно"></textarea>
+            </div>
+            <div id="expenseBotAddEntryInfo" class="small bots-expense-modal-info"></div>
+            <div class="row bots-expense-modal-actions">
+              <button type="button" class="secondary" onclick="closeExpenseBotAddEntryModal()">Отмена</button>
+              <button type="button" id="expenseBotAddEntrySaveBtn" onclick="submitExpenseBotAddEntry()">Сохранить</button>
             </div>
           </div>
         </div>
@@ -9822,7 +9855,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=761"></script>
+  <script src="/static/app.js?v=762"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
