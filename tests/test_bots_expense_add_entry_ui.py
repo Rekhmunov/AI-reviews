@@ -170,8 +170,19 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=479"' in APP_HTML
+    assert 'href="/static/style.css?v=480"' in APP_HTML
     assert 'src="/static/app.js?v=776"' in APP_HTML
+
+
+def test_expense_action_buttons_match_refresh_style() -> None:
+    assert (
+        'class="secondary" onclick="openExpenseBotAddCategoryModal()"' in APP_HTML
+    )
+    assert 'class="secondary" onclick="openExpenseBotAddEntryModal()"' in APP_HTML
+    assert (
+        'class="secondary hidden" id="expenseBotExcelDownloadBtn"' in APP_HTML
+        or 'id="expenseBotExcelDownloadBtn" class="secondary hidden"' in APP_HTML
+    )
 
 
 def test_expense_entries_count_in_title() -> None:
