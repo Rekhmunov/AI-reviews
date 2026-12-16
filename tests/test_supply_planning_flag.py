@@ -29,4 +29,4 @@ def test_supply_planning_gated_in_app_shell() -> None:
     assert "permissions.supply_planning_enabled" in js
     assert 'id="section-supply-planning"' in html
     assert "supply_planning_enabled: {{SUPPLY_PLANNING_ENABLED}}" in html
-    assert "app.js?v=764" in html
+    assert "app.js?v=765" in html
