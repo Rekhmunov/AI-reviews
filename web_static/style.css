@@ -22828,7 +22828,13 @@ body.ttn-col-resizing {
 
 /* ── Боты → Бот затрат ───────────────────────────────────────────────────── */
 .bots-expense-title {
+  /* Match .main > section > h3 — title sits inside .bots-expense-header, not as section child. */
   margin: 0;
+  letter-spacing: -0.01em;
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 700;
+  color: #0f172a;
 }
 .bots-expense-header {
   margin-bottom: 8px;
