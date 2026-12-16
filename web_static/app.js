@@ -48291,10 +48291,10 @@ async function loadExpenseBotAnalysis() {
     if (!res.ok) throw new Error(data.detail || "Не удалось загрузить анализ");
     _expenseBotRenderAnalysis(data);
     const n = Number(data.total_count || 0);
+    // Dates already show in the filter inputs — don't echo the period here.
     _expenseBotSetInfo(
       "expenseBotAnalysisInfo",
-      n ? `Период: ${dateFrom || "…"} — ${dateTo || "…"}` : "За выбранный период записей нет",
-      n ? "" : undefined
+      n ? "" : "За выбранный период записей нет"
     );
   } catch (err) {
     _expenseBotSetInfo("expenseBotAnalysisInfo", err.message || String(err), "err");
