@@ -48020,10 +48020,7 @@ async function loadExpenseBotEntries(opts) {
         </td>
       </tr>
     `).join("");
-    _expenseBotSetInfo(
-      "expenseBotEntriesInfo",
-      `На странице: ${items.length}`,
-    );
+    _expenseBotSetInfo("expenseBotEntriesInfo", "");
     _expenseBotSyncEntriesPager();
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="5" class="muted">${esc(err.message || err)}</td></tr>`;
