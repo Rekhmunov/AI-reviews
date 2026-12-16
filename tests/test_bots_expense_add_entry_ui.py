@@ -49,16 +49,21 @@ def test_expense_panels_collapsed_keep_actions() -> None:
     assert 'id="expenseBotEntriesBody"' in APP_HTML
     assert 'class="panel bots-expense-panel is-collapsed"' in APP_HTML
     assert "bots-expense-panel-toggle" in STYLE
+    assert ".bots-expense-panel-toggle .bots-expense-panel-title" in STYLE
     assert "function toggleExpenseBotPanel" in APP_JS
     assert 'setExpenseBotPanelOpen("categories", false)' in APP_JS
     cats = APP_HTML.split('id="expenseBotCategoriesPanel"', 1)[1].split(
         'id="expenseBotEntriesPanel"', 1
     )[0]
+    assert cats.index("bots-expense-panel-caret") < cats.index("bots-expense-panel-title")
     assert cats.index("Добавить") < cats.index('id="expenseBotCategoriesBody"')
     assert 'id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden' in cats
     entries = APP_HTML.split('id="expenseBotEntriesPanel"', 1)[1].split(
         'id="expenseBotAddEntryModal"', 1
     )[0]
+    assert entries.index("bots-expense-panel-caret") < entries.index(
+        "bots-expense-panel-title"
+    )
     assert entries.index("Добавить запись") < entries.index('id="expenseBotEntriesBody"')
     assert entries.index("Обновить") < entries.index('id="expenseBotEntriesBody"')
     assert 'id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden' in entries
@@ -113,5 +118,5 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=469"' in APP_HTML
+    assert 'href="/static/style.css?v=470"' in APP_HTML
     assert 'src="/static/app.js?v=768"' in APP_HTML

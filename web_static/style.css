@@ -22859,6 +22859,12 @@ body.ttn-col-resizing {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
+  margin: 0;
+  line-height: 1.25;
+}
+.bots-expense-panel-toggle .bots-expense-panel-title {
+  /* Beat .panel h4 { margin: 0 0 12px } so title and caret share one midline. */
+  margin: 0;
 }
 .bots-expense-panel-count {
   color: #64748b;
@@ -22880,11 +22886,13 @@ body.ttn-col-resizing {
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 4px 0;
+  padding: 0;
   border: 0;
   background: none;
   box-shadow: none;
   min-height: 0;
+  height: auto;
+  line-height: 1.25;
   color: inherit;
   cursor: pointer;
   text-align: left;
@@ -22904,6 +22912,9 @@ body.ttn-col-resizing {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
   color: #64748b;
   font-size: 12px;
   line-height: 1;
