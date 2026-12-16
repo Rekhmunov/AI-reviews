@@ -170,6 +170,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert 'id="expenseBotAllowedIds"' in html
     assert "Белый список Max user_id" in html
     assert 'id="expenseBotCategoriesToggleBtn"' in html
+    assert 'id="expenseBotCategoriesCount"' in html
+    assert "bots-expense-panel-count" in html
     assert "Порядок" in html
     assert "Название категории" in html
     assert 'id="expenseBotCategoryShortName"' in html
@@ -187,6 +189,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert 'if (section === "bots-expense") return isTenantOwner();' in js
     assert "nav-group-bots-header" in js
     assert "loadExpenseBotSection" in js
+    assert "_expenseBotSyncCategoriesCount" in js
+    assert "`Категорий: ${items.length}`" not in js
     assert "openExpenseBotAnalysisModal" in js
     assert "loadExpenseBotAnalysis" in js
     assert "toggleExpenseBotAnalysisCategory" in js
