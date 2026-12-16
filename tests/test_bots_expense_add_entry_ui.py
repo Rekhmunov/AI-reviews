@@ -178,7 +178,11 @@ def test_expense_entries_count_in_title() -> None:
     assert 'id="expenseBotEntriesCount"' in APP_HTML
     assert 'id="expenseBotEntriesTotal"' not in APP_HTML
     assert "function _expenseBotSyncEntriesCount" in APP_JS
-    assert '`Всего: ${total}`' not in APP_JS
+    pager = APP_JS.split("function _expenseBotSyncEntriesPager", 1)[1].split(
+        "async function loadExpenseBotEntries", 1
+    )[0]
+    assert "_expenseBotSyncEntriesCount(total)" in pager
+    assert "Всего:" not in pager
     title = APP_HTML.split('id="expenseBotEntriesToggle"', 1)[1].split(
         'id="expenseBotEntriesBody"', 1
     )[0]
