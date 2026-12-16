@@ -164,7 +164,7 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=474"' in APP_HTML
+    assert 'href="/static/style.css?v=475"' in APP_HTML
     assert 'src="/static/app.js?v=770"' in APP_HTML
 
 
@@ -174,6 +174,12 @@ def test_expense_analysis_category_rows_no_button_chrome() -> None:
     )[0]
     assert "box-shadow: none" in block
     assert "border: 0" in block
+
+
+def test_expense_analysis_chart_half_legend_half() -> None:
+    block = STYLE.split(".bots-expense-analysis-chart-body {", 1)[1].split("}", 1)[0]
+    assert "grid-template-columns: 1fr 1fr" in block
+    assert ".bots-expense-analysis-chart-body .an-donut" in STYLE
 
 
 def test_expense_section_title_matches_service_size() -> None:
