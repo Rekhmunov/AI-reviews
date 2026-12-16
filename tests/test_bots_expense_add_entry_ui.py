@@ -166,8 +166,19 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=476"' in APP_HTML
-    assert 'src="/static/app.js?v=770"' in APP_HTML
+    assert 'href="/static/style.css?v=477"' in APP_HTML
+    assert 'src="/static/app.js?v=771"' in APP_HTML
+
+
+def test_expense_panel_click_toggles_whole_block() -> None:
+    assert "function onExpenseBotPanelClick" in APP_JS
+    assert "onExpenseBotPanelClick(event, 'analysis')" in APP_HTML
+    assert "onExpenseBotPanelClick(event, 'categories')" in APP_HTML
+    assert "onExpenseBotPanelClick(event, 'entries')" in APP_HTML
+    assert "bots-expense-panel-toolbar bots-expense-panel-toggle" in APP_HTML
+    assert "width: 100%" in STYLE.split(
+        ".bots-expense-panel-toolbar.bots-expense-panel-toggle {", 1
+    )[1].split("}", 1)[0]
 
 
 def test_expense_analysis_category_rows_no_button_chrome() -> None:
