@@ -4987,7 +4987,7 @@
                   <input type="hidden" id="poaDriverFilter" />
                 </div>
                 <input id="poaSearch" type="search" placeholder="🔍 Поиск..."
-                       autocomplete="off" style="width:160px" oninput="renderPoATable()" />
+                       autocomplete="off" style="width:160px" oninput="_poaOnFilterChange()" />
               </div>
             </div>
           </div>
@@ -5006,6 +5006,19 @@
                 </thead>
                 <tbody id="poaTbody"></tbody>
               </table>
+            </div>
+            <div class="supplies-footer">
+              <span id="poaInfo" class="small supplies-total"></span>
+              <div class="supplies-pagination">
+                <button type="button" class="secondary" id="poaPrevBtn" onclick="poaChangePage(-1)">← Назад</button>
+                <span id="poaPageInfo" class="small"></span>
+                <button type="button" class="secondary" id="poaNextBtn" onclick="poaChangePage(1)">Вперёд →</button>
+                <select id="poaPageSizeSelect" class="wb-fbs-page-size" onchange="changePoaPageSize(this.value)">
+                  <option value="30">30 / стр.</option>
+                  <option value="50" selected>50 / стр.</option>
+                  <option value="100">100 / стр.</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -5118,6 +5131,11 @@
                 <button type="button" class="secondary" id="ttnPrevBtn" onclick="ttnChangePage(-1)">← Назад</button>
                 <span id="ttnPageInfo" class="small"></span>
                 <button type="button" class="secondary" id="ttnNextBtn" onclick="ttnChangePage(1)">Вперёд →</button>
+                <select id="ttnPageSizeSelect" class="wb-fbs-page-size" onchange="changeTtnPageSize(this.value)">
+                  <option value="30">30 / стр.</option>
+                  <option value="50" selected>50 / стр.</option>
+                  <option value="100">100 / стр.</option>
+                </select>
               </div>
             </div>
           </div>

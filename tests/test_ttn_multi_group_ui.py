@@ -32,8 +32,8 @@ def test_multi_ttn_html_has_tabs_route_and_driver_column() -> None:
     # Overlay click must not close create modal.
     overlay_line = html.split('id="createTtnModal"', 1)[1].split(">", 1)[0]
     assert "closeCreateTtnModal" not in overlay_line
-    assert "app.js?v=704" in html
-    assert "style.css?v=418" in html
+    assert "app.js?v=764" in html
+    assert "style.css?v=465" in html
 
 
 def test_multi_ttn_js_capture_apply_group_route_overlay() -> None:
@@ -167,7 +167,9 @@ def test_ttn_ui_reclusters_after_filters() -> None:
     assert "function printSelectedTtnRecords" in js
     assert "/api/supply-ttn-records/print-html" in js
     assert "TTN_PAGE_SIZE = 50" in js
+    assert "TTN_PAGE_SIZES" in js
     assert "function ttnChangePage" in js
+    assert "function changeTtnPageSize" in js
     assert "function _ttnOnFilterChange" in js
     html = HTML.read_text(encoding="utf-8")
     assert 'id="ttnSelectAll"' in html
@@ -176,12 +178,14 @@ def test_ttn_ui_reclusters_after_filters() -> None:
     assert 'id="ttnNextBtn"' in html
     assert 'id="ttnPageInfo"' in html
     assert 'id="ttnInfo"' in html
+    assert 'id="ttnPageSizeSelect"' in html
     assert "ttnChangePage(-1)" in html
+    assert "changeTtnPageSize(this.value)" in html
     assert 'class="ttn-sortable"' in html or "ttn-sortable" in html
     assert "toggleTtnSort('ttn_date')" in html
     assert "toggleTtnSort('doc_number')" in html
-    assert "app.js?v=704" in html
-    assert "style.css?v=418" in html
+    assert "app.js?v=764" in html
+    assert "style.css?v=465" in html
     css = CSS.read_text(encoding="utf-8")
     assert "#ttnTable th.ttn-sortable" in css
     assert ".ttn-sort-icon" in css
