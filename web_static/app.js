@@ -47437,8 +47437,46 @@ function _expenseBotFmtDate(iso) {
   });
 }
 
+const _EXPENSE_BOT_PANEL_IDS = {
+  categories: {
+    panel: "expenseBotCategoriesPanel",
+    body: "expenseBotCategoriesBody",
+    toggle: "expenseBotCategoriesToggle",
+  },
+  entries: {
+    panel: "expenseBotEntriesPanel",
+    body: "expenseBotEntriesBody",
+    toggle: "expenseBotEntriesToggle",
+  },
+};
+
+function setExpenseBotPanelOpen(panelKey, open) {
+  const cfg = _EXPENSE_BOT_PANEL_IDS[panelKey];
+  if (!cfg) return;
+  const panel = document.getElementById(cfg.panel);
+  const body = document.getElementById(cfg.body);
+  const toggle = document.getElementById(cfg.toggle);
+  const wantOpen = Boolean(open);
+  if (panel) panel.classList.toggle("is-collapsed", !wantOpen);
+  if (body) body.hidden = !wantOpen;
+  if (toggle) toggle.setAttribute("aria-expanded", wantOpen ? "true" : "false");
+}
+
+function toggleExpenseBotPanel(panelKey) {
+  const cfg = _EXPENSE_BOT_PANEL_IDS[panelKey];
+  if (!cfg) return;
+  const body = document.getElementById(cfg.body);
+  const currentlyOpen = Boolean(body && !body.hidden);
+  setExpenseBotPanelOpen(panelKey, !currentlyOpen);
+}
+window.toggleExpenseBotPanel = toggleExpenseBotPanel;
+window.setExpenseBotPanelOpen = setExpenseBotPanelOpen;
+
 async function loadExpenseBotSection() {
   if (!isTenantOwner()) return;
+  // Panels stay collapsed by default — tables are empty of rows until expanded.
+  setExpenseBotPanelOpen("categories", false);
+  setExpenseBotPanelOpen("entries", false);
   await Promise.all([
     loadExpenseBotSettings(),
     loadExpenseBotCategories(),
@@ -47790,6 +47828,7 @@ async function addExpenseBotCategory() {
   const shortName = shortInp ? String(shortInp.value || "").trim() : "";
   const name = inp ? String(inp.value || "").trim() : "";
   if (!name) {
+    setExpenseBotPanelOpen("categories", true);
     _expenseBotSetInfo("expenseBotCategoriesInfo", "Введите категорию (для отчёта)", "err");
     if (inp) inp.focus();
     return;
@@ -47806,9 +47845,11 @@ async function addExpenseBotCategory() {
     if (inp) inp.value = "";
     // New category is appended at the end — expand so the user sees it.
     _expenseBotCategoriesExpanded = true;
+    setExpenseBotPanelOpen("categories", true);
     await loadExpenseBotCategories();
     _expenseBotSetInfo("expenseBotCategoriesInfo", "Категория добавлена", "ok");
   } catch (err) {
+    setExpenseBotPanelOpen("categories", true);
     _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
   }
 }
@@ -48043,6 +48084,7 @@ async function submitExpenseBotAddEntry() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || `Ошибка ${res.status}`);
     closeExpenseBotAddEntryModal();
+    setExpenseBotPanelOpen("entries", true);
     await loadExpenseBotEntries({ resetPage: true });
     _expenseBotSetInfo("expenseBotEntriesInfo", "Запись добавлена", "ok");
     // Refresh open analysis so a backdated entry appears in the period.

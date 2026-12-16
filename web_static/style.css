@@ -22848,6 +22848,9 @@ body.ttn-col-resizing {
 .bots-expense-panel {
   padding: 16px;
 }
+.bots-expense-panel.is-collapsed {
+  padding-bottom: 12px;
+}
 .bots-expense-panel h4 {
   font-size: 15px;
   font-weight: 650;
@@ -22864,10 +22867,58 @@ body.ttn-col-resizing {
   font-variant-numeric: tabular-nums;
 }
 .bots-expense-panel-toolbar {
-  margin-bottom: 8px;
+  margin-bottom: 0;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+.bots-expense-panel:not(.is-collapsed) .bots-expense-panel-toolbar {
+  margin-bottom: 8px;
+}
+.bots-expense-panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  min-height: 0;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.bots-expense-panel-toggle:hover,
+.bots-expense-panel-toggle:focus-visible {
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+.bots-expense-panel-toggle:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.bots-expense-panel-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.bots-expense-panel.is-collapsed .bots-expense-panel-caret {
+  transform: rotate(-90deg);
+}
+.bots-expense-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bots-expense-panel-body[hidden] {
+  display: none !important;
 }
 .bots-expense-entries-actions {
   gap: 8px;

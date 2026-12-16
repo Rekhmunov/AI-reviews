@@ -172,6 +172,11 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert 'id="expenseBotCategoriesToggleBtn"' in html
     assert 'id="expenseBotCategoriesCount"' in html
     assert "bots-expense-panel-count" in html
+    assert 'id="expenseBotCategoriesPanel"' in html
+    assert 'id="expenseBotEntriesPanel"' in html
+    assert 'id="expenseBotCategoriesBody"' in html
+    assert 'id="expenseBotEntriesBody"' in html
+    assert 'class="panel bots-expense-panel is-collapsed"' in html
     assert "Порядок" in html
     assert "Название категории" in html
     assert 'id="expenseBotCategoryShortName"' in html
@@ -190,6 +195,9 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "nav-group-bots-header" in js
     assert "loadExpenseBotSection" in js
     assert "_expenseBotSyncCategoriesCount" in js
+    assert "function toggleExpenseBotPanel" in js
+    assert 'setExpenseBotPanelOpen("categories", false)' in js
+    assert 'setExpenseBotPanelOpen("entries", false)' in js
     assert "`Категорий: ${items.length}`" not in js
     assert "openExpenseBotAnalysisModal" in js
     assert "loadExpenseBotAnalysis" in js
