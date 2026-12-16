@@ -161,9 +161,11 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert "В MAX: сумма и комментарий" not in html
     assert "bots-expense-lead" not in html
     assert "Бот затрат" in html
-    assert "expenseBotAnalysisModal" in html
+    assert "expenseBotAnalysisModal" not in html
     assert "expenseBotSettingsModal" in html
-    assert 'id="expenseBotAnalysisBtn"' in html
+    assert 'id="expenseBotAnalysisBtn"' not in html
+    assert 'id="expenseBotAnalysisPanel"' in html
+    assert 'id="expenseBotAnalysisBody"' in html
     assert "Анализ" in html
     assert 'id="expenseBotExcelDownloadBtn"' in html
     assert 'id="expenseBotAnCategoryChart"' in html
@@ -201,7 +203,9 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert 'setExpenseBotPanelOpen("categories", false)' in js
     assert 'setExpenseBotPanelOpen("entries", false)' in js
     assert "`Категорий: ${items.length}`" not in js
-    assert "openExpenseBotAnalysisModal" in js
+    assert "openExpenseBotAnalysisModal" not in js
+    assert "closeExpenseBotAnalysisModal" not in js
+    assert 'setExpenseBotPanelOpen("analysis", true)' in js
     assert "loadExpenseBotAnalysis" in js
     assert "toggleExpenseBotAnalysisCategory" in js
     assert "bots-expense-an-caret" in js
