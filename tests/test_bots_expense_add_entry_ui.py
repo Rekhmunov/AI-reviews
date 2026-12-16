@@ -167,7 +167,61 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 def test_cache_bumps() -> None:
     assert 'href="/static/style.css?v=477"' in APP_HTML
-    assert 'src="/static/app.js?v=771"' in APP_HTML
+    assert 'src="/static/app.js?v=772"' in APP_HTML
+
+
+def test_expense_analysis_default_prev_complete_week() -> None:
+    assert "function _expenseBotPrevCompleteWeekRange" in APP_JS
+    assert "_expenseBotPrevCompleteWeekRange(_expenseBotTodayMskIso())" in APP_JS
+    assert "start.setDate(start.getDate() - 30)" not in APP_JS
+    # Spot-check Mon–Sun previous-week math in Node (same algorithm as app.js).
+    import subprocess
+
+    script = r"""
+function range(todayIso) {
+  const m = String(todayIso).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const utcNoon = Date.UTC(y, mo - 1, d, 12, 0, 0);
+  const wd = new Date(utcNoon).getUTCDay();
+  const daysFromMonday = wd === 0 ? 6 : wd - 1;
+  const currentMonday = new Date(utcNoon);
+  currentMonday.setUTCDate(currentMonday.getUTCDate() - daysFromMonday);
+  const prevMonday = new Date(currentMonday);
+  prevMonday.setUTCDate(prevMonday.getUTCDate() - 7);
+  const prevSunday = new Date(currentMonday);
+  prevSunday.setUTCDate(prevSunday.getUTCDate() - 1);
+  const iso = (dt) => {
+    const yy = dt.getUTCFullYear();
+    const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(dt.getUTCDate()).padStart(2, "0");
+    return `${yy}-${mm}-${dd}`;
+  };
+  return iso(prevMonday) + ".." + iso(prevSunday);
+}
+const cases = [
+  ["2026-03-16", "2026-03-09..2026-03-15"], // Mon
+  ["2026-03-17", "2026-03-09..2026-03-15"], // Tue
+  ["2026-03-18", "2026-03-09..2026-03-15"], // Wed
+  ["2026-03-22", "2026-03-09..2026-03-15"], // Sun — still previous
+  ["2026-03-23", "2026-03-16..2026-03-22"], // next Mon — shifts
+];
+for (const [day, want] of cases) {
+  const got = range(day);
+  if (got !== want) {
+    console.error(day, got, want);
+    process.exit(1);
+  }
+}
+"""
+    # Fix calendar: Mar 16 2026 is Monday? Check...
+    # 2026-03-16 is Monday yes. Mar 22 Sunday, Mar 23 Monday.
+    proc = subprocess.run(
+        ["node", "-e", script],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def test_expense_panel_click_toggles_whole_block() -> None:

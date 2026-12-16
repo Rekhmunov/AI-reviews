@@ -47490,22 +47490,40 @@ function onExpenseBotPanelClick(event, panelKey) {
 }
 window.onExpenseBotPanelClick = onExpenseBotPanelClick;
 
+/** Previous complete Mon–Sun week for a calendar day (YYYY-MM-DD, MSK). */
+function _expenseBotPrevCompleteWeekRange(todayIso) {
+  const raw = String(todayIso || "").trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return { from: "", to: "" };
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  // Noon UTC keeps the Y-M-D stable while we shift by whole days.
+  const utcNoon = Date.UTC(y, mo - 1, d, 12, 0, 0);
+  const wd = new Date(utcNoon).getUTCDay(); // 0=Sun … 6=Sat
+  const daysFromMonday = wd === 0 ? 6 : wd - 1;
+  const currentMonday = new Date(utcNoon);
+  currentMonday.setUTCDate(currentMonday.getUTCDate() - daysFromMonday);
+  const prevMonday = new Date(currentMonday);
+  prevMonday.setUTCDate(prevMonday.getUTCDate() - 7);
+  const prevSunday = new Date(currentMonday);
+  prevSunday.setUTCDate(prevSunday.getUTCDate() - 1);
+  const iso = (dt) => {
+    const yy = dt.getUTCFullYear();
+    const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(dt.getUTCDate()).padStart(2, "0");
+    return `${yy}-${mm}-${dd}`;
+  };
+  return { from: iso(prevMonday), to: iso(prevSunday) };
+}
+
 function _expenseBotEnsureAnalysisDates() {
   const to = document.getElementById("expenseBotAnalysisTo");
   const from = document.getElementById("expenseBotAnalysisFrom");
-  const today = new Date();
-  const iso = (d) => {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  };
-  if (to && !to.value) to.value = iso(today);
-  if (from && !from.value) {
-    const start = new Date(today);
-    start.setDate(start.getDate() - 30);
-    from.value = iso(start);
-  }
+  // Default: previous complete Mon–Sun week (MSK). Shifts on each new Monday.
+  const range = _expenseBotPrevCompleteWeekRange(_expenseBotTodayMskIso());
+  if (to && !to.value) to.value = range.to;
+  if (from && !from.value) from.value = range.from;
 }
 
 async function loadExpenseBotSection() {
