@@ -3593,6 +3593,20 @@ button.secondary.danger:hover {
   flex-shrink: 0;
   width: 120px;
   height: 120px;
+  overflow: visible;
+}
+.an-donut-seg {
+  transition: stroke-width 0.12s ease, opacity 0.12s ease;
+}
+.an-donut-center-label {
+  fill: #0f172a;
+  font-size: 9px;
+  font-weight: 600;
+}
+.an-donut-center-pct {
+  fill: #475569;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .an-legend {
