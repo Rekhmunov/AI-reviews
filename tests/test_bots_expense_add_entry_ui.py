@@ -171,7 +171,19 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 def test_cache_bumps() -> None:
     assert 'href="/static/style.css?v=479"' in APP_HTML
-    assert 'src="/static/app.js?v=775"' in APP_HTML
+    assert 'src="/static/app.js?v=776"' in APP_HTML
+
+
+def test_expense_entries_count_in_title() -> None:
+    assert 'id="expenseBotEntriesCount"' in APP_HTML
+    assert 'id="expenseBotEntriesTotal"' not in APP_HTML
+    assert "function _expenseBotSyncEntriesCount" in APP_JS
+    assert '`Всего: ${total}`' not in APP_JS
+    title = APP_HTML.split('id="expenseBotEntriesToggle"', 1)[1].split(
+        'id="expenseBotEntriesBody"', 1
+    )[0]
+    assert "Последние записи" in title
+    assert 'id="expenseBotEntriesCount"' in title
 
 
 def test_expense_analysis_export_after_refresh() -> None:

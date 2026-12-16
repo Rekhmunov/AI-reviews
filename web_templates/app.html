@@ -8210,7 +8210,10 @@
                     aria-expanded="false" aria-controls="expenseBotEntriesBody"
                     onclick="toggleExpenseBotPanel('entries')">
               <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
-              <h4 class="no-margin bots-expense-panel-title">Последние записи</h4>
+              <h4 class="no-margin bots-expense-panel-title">
+                Последние записи
+                <span id="expenseBotEntriesCount" class="bots-expense-panel-count" hidden></span>
+              </h4>
             </button>
             <div id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden>
               <div class="row bots-expense-entries-actions">
@@ -8235,7 +8238,6 @@
                 </table>
               </div>
               <div class="supplies-footer bots-expense-entries-footer">
-                <span id="expenseBotEntriesTotal" class="small supplies-total"></span>
                 <div class="supplies-pagination">
                   <button type="button" class="secondary" id="expenseBotEntriesPrevBtn"
                     onclick="changeExpenseBotEntriesPage(-1)" disabled>← Назад</button>
@@ -9905,7 +9907,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=775"></script>
+  <script src="/static/app.js?v=776"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

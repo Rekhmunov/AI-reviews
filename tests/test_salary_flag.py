@@ -30,4 +30,4 @@ def test_salary_gated_in_app_shell() -> None:
     assert 'id="nav-group-salary-header"' in html
     assert 'id="section-salary"' in html
     assert "salary_enabled: {{SALARY_ENABLED}}" in html
-    assert "app.js?v=775" in html
+    assert "app.js?v=776" in html
