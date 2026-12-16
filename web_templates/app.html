@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=469" />
+  <link rel="stylesheet" href="/static/style.css?v=470" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8125,11 +8125,11 @@
                       id="expenseBotCategoriesToggle"
                       aria-expanded="false" aria-controls="expenseBotCategoriesBody"
                       onclick="toggleExpenseBotPanel('categories')">
+                <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
                 <h4 class="no-margin bots-expense-panel-title">
                   Категории
                   <span id="expenseBotCategoriesCount" class="bots-expense-panel-count" hidden></span>
                 </h4>
-                <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
               </button>
               <div class="row bots-expense-add-row">
                 <input id="expenseBotCategoryShortName" type="text" maxlength="64"
@@ -8173,8 +8173,8 @@
                       id="expenseBotEntriesToggle"
                       aria-expanded="false" aria-controls="expenseBotEntriesBody"
                       onclick="toggleExpenseBotPanel('entries')">
-                <h4 class="no-margin bots-expense-panel-title">Последние записи</h4>
                 <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
+                <h4 class="no-margin bots-expense-panel-title">Последние записи</h4>
               </button>
               <div class="row bots-expense-entries-actions">
                 <button type="button" onclick="openExpenseBotAddEntryModal()">Добавить запись</button>
