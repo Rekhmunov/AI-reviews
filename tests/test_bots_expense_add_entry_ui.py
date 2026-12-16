@@ -170,8 +170,19 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=478"' in APP_HTML
+    assert 'href="/static/style.css?v=479"' in APP_HTML
     assert 'src="/static/app.js?v=775"' in APP_HTML
+
+
+def test_expense_analysis_export_after_refresh() -> None:
+    filters = APP_HTML.split('class="row bots-expense-analysis-filters"', 1)[1].split(
+        'id="expenseBotAnalysisInfo"', 1
+    )[0]
+    assert filters.index("Обновить") < filters.index('id="expenseBotCopyBtn"')
+    assert filters.index('id="expenseBotCopyBtn"') < filters.index(
+        'id="expenseBotExcelDownloadBtn"'
+    )
+    assert "bots-expense-analysis-export" not in APP_HTML
 
 
 def test_expense_entries_no_on_page_count() -> None:
