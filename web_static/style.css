@@ -22943,18 +22943,11 @@ body.ttn-col-resizing {
   align-items: center;
   margin: 0;
 }
-.bots-expense-add-row {
+.bots-expense-categories-actions {
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
-}
-#expenseBotCategoryShortName,
-#expenseBotCategoryName {
-  min-width: 160px;
-  max-width: 240px;
-}
-#expenseBotCategoryShortName {
-  max-width: 180px;
+  margin: 0;
 }
 .bots-expense-short-input,
 .bots-expense-name-input {
@@ -23164,21 +23157,25 @@ body.ttn-col-resizing {
   color: #475569;
   word-break: break-word;
 }
-.bots-expense-modal--add-entry {
+.bots-expense-modal--add-entry,
+.bots-expense-modal--add-category {
   max-width: 480px;
   width: 95%;
 }
-.bots-expense-add-entry-grid {
+.bots-expense-add-entry-grid,
+.bots-expense-add-category-grid {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-.bots-expense-add-entry-grid .wfg-label {
+.bots-expense-add-entry-grid .wfg-label,
+.bots-expense-add-category-grid .wfg-label {
   margin-top: 4px;
 }
 .bots-expense-add-entry-grid input,
 .bots-expense-add-entry-grid select,
-.bots-expense-add-entry-grid textarea {
+.bots-expense-add-entry-grid textarea,
+.bots-expense-add-category-grid input {
   width: 100%;
   max-width: none;
 }
@@ -23297,13 +23294,7 @@ body.ttn-col-resizing {
     justify-content: flex-start;
   }
   .bots-expense-panel-toolbar,
-  .bots-expense-add-row {
-    width: 100%;
-  }
-  #expenseBotCategoryShortName,
-  #expenseBotCategoryName {
-    min-width: 0;
-    max-width: none;
+  .bots-expense-categories-actions {
     width: 100%;
   }
   .bots-expense-analysis-kpis {

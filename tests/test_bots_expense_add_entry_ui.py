@@ -43,6 +43,23 @@ def test_add_entry_button_and_modal_ui() -> None:
     assert 'fetch("/api/bots/expense/entries"' in APP_JS
 
 
+def test_add_category_button_and_modal_ui() -> None:
+    assert "Добавить категорию" in APP_HTML
+    assert 'id="expenseBotAddCategoryModal"' in APP_HTML
+    assert 'id="expenseBotAddCategoryShortName"' in APP_HTML
+    assert 'id="expenseBotAddCategoryName"' in APP_HTML
+    assert 'id="expenseBotCategoryShortName"' not in APP_HTML
+    assert 'id="expenseBotCategoryName"' not in APP_HTML
+    cats = APP_HTML.split('id="expenseBotCategoriesPanel"', 1)[1].split(
+        'id="expenseBotEntriesPanel"', 1
+    )[0]
+    assert "Добавить категорию" in cats
+    assert "<input" not in cats
+    assert "function openExpenseBotAddCategoryModal" in APP_JS
+    assert "function submitExpenseBotAddCategory" in APP_JS
+    assert "function closeExpenseBotAddCategoryModal" in APP_JS
+
+
 def test_expense_panels_collapsed_keep_actions() -> None:
     """Categories/entries tables are collapsed; Add/Refresh stay in the toolbar."""
     assert 'id="expenseBotCategoriesBody"' in APP_HTML
@@ -56,7 +73,7 @@ def test_expense_panels_collapsed_keep_actions() -> None:
         'id="expenseBotEntriesPanel"', 1
     )[0]
     assert cats.index("bots-expense-panel-caret") < cats.index("bots-expense-panel-title")
-    assert cats.index("Добавить") < cats.index('id="expenseBotCategoriesBody"')
+    assert cats.index("Добавить категорию") < cats.index('id="expenseBotCategoriesBody"')
     assert 'id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden' in cats
     entries = APP_HTML.split('id="expenseBotEntriesPanel"', 1)[1].split(
         'id="expenseBotAddEntryModal"', 1
@@ -118,8 +135,8 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=471"' in APP_HTML
-    assert 'src="/static/app.js?v=768"' in APP_HTML
+    assert 'href="/static/style.css?v=472"' in APP_HTML
+    assert 'src="/static/app.js?v=769"' in APP_HTML
 
 
 def test_expense_section_title_matches_service_size() -> None:
