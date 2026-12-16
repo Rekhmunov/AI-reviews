@@ -25,6 +25,9 @@ class AppConfig:
     # Reviews and questions are unaffected. Re-enable via FEEDPILOT_SYNC_CHATS_ENABLED=1.
     # Temporarily off by default to save server resources; code stays in place.
     sync_chats_enabled: bool
+    # When False: hide Поставки → Планирование for everyone. Code stays in place.
+    # Re-enable via FEEDPILOT_SUPPLY_PLANNING_ENABLED=1.
+    supply_planning_enabled: bool
 
     @property
     def is_production(self) -> bool:
@@ -38,6 +41,11 @@ def sync_chats_enabled() -> bool:
     owner-only (see ``user_is_tenant_owner``).
     """
     return _env_bool("FEEDPILOT_SYNC_CHATS_ENABLED", False)
+
+
+def supply_planning_enabled() -> bool:
+    """Поставки → Планирование. Off unless ``FEEDPILOT_SUPPLY_PLANNING_ENABLED=1``."""
+    return _env_bool("FEEDPILOT_SUPPLY_PLANNING_ENABLED", False)
 
 
 def load_app_config() -> AppConfig:
@@ -58,4 +66,5 @@ def load_app_config() -> AppConfig:
         db_url=db_url,
         self_registration_enabled=self_registration_enabled,
         sync_chats_enabled=sync_chats_enabled(),
+        supply_planning_enabled=supply_planning_enabled(),
     )

@@ -19,6 +19,7 @@ class PostgresRuntimeSmokeTests(unittest.TestCase):
             db_url=dsn,
             self_registration_enabled=False,
             sync_chats_enabled=False,
+            supply_planning_enabled=False,
         )
         # The app factory should accept PostgreSQL URL configuration shape
         # and connect when explicit integration DSN is provided.
