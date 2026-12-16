@@ -26247,9 +26247,12 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
         or bool(_supply_perms.get("can_supply_certs"))
     )
     planning_on = supply_planning_enabled()
-    can_supply_planning = bool(planning_on) and (
-        is_tenant_owner or bool(user.get("can_supply_planning"))
-    )
+    # Flag off ⇒ hide for everyone, including tenant owner / admin.
+    can_supply_planning = False
+    if planning_on:
+        can_supply_planning = bool(is_tenant_owner) or bool(
+            user.get("can_supply_planning")
+        )
     can_supply_stock = is_tenant_owner or bool(user.get("can_supply_stock"))
     import json as _json_stock
     if is_tenant_owner:
@@ -26332,8 +26335,13 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
         if can_view_settings
         else ""
     )
-    _planning_link = ('<a id="nav-supply-planning" class="nav-item" href="#" onclick="showSection(\'supply-planning\')"><span class="nav-item-icon">▤</span> Планирование</a>'
-                      if can_supply_planning and can_view_supplies else "")
+    _planning_link = (
+        '<a id="nav-supply-planning" class="nav-item" href="#" '
+        'onclick="showSection(\'supply-planning\')">'
+        '<span class="nav-item-icon">▤</span> Планирование</a>'
+        if (planning_on and can_supply_planning and can_view_supplies)
+        else ""
+    )
     _stock_link = ('<a id="nav-supplies-balances" class="nav-item" href="#" onclick="showSection(\'supplies-balances\')"><span class="nav-item-icon">▤</span> Остатки</a>'
                    if can_supply_stock else "")
     _wb_link = ('<a id="nav-supplies-wb" class="nav-item" href="#" onclick="showSection(\'supplies-wb\')"><span class="nav-item-icon">▦</span> ВБ</a>'
@@ -26412,6 +26420,15 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
             "IS_ADMIN": "true" if role == ROLE_ADMIN else "false",
             "IS_SUPER_ADMIN": "true" if is_super_admin else "false",
             "IS_TENANT_OWNER": "true" if is_tenant_owner else "false",
+            "BODY_FEATURE_CLASSES": " ".join(
+                c
+                for c in (
+                    "" if planning_on else "fp-feature-planning-off",
+                    "" if salary_on else "fp-feature-salary-off",
+                    "" if chats_sync_on else "fp-feature-chats-off",
+                )
+                if c
+            ),
         },
     )
 

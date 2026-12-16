@@ -19712,6 +19712,27 @@ document.addEventListener("DOMContentLoaded", () => {
   document.body.classList.add(APP_BOOT_HIDE_CLASS);
   try {
   const permissions = getPermissions();
+  // Feature flags first (before showSection / nav init) so owner never keeps
+  // a stale «Планирование» / «Зарплата» / «Чаты» link from cached HTML.
+  if (!permissions.supply_planning_enabled) {
+    document.body.classList.add("fp-feature-planning-off");
+    document.getElementById("section-supply-planning")?.classList.add("hidden");
+    document.getElementById("nav-supply-planning")?.remove();
+    const planningPermRow = document.getElementById("managerSupplyPlanningAccessRow");
+    if (planningPermRow) planningPermRow.style.display = "none";
+  }
+  if (!permissions.salary_enabled) {
+    document.body.classList.add("fp-feature-salary-off");
+    document.getElementById("section-salary")?.classList.add("hidden");
+    document.getElementById("section-salary-settings")?.classList.add("hidden");
+    const salaryPerm = document.getElementById("managerSalaryPermSection");
+    if (salaryPerm) salaryPerm.style.display = "none";
+  }
+  if (!permissions.sync_chats_enabled) {
+    document.body.classList.add("fp-feature-chats-off");
+    document.getElementById("section-chats")?.classList.add("hidden");
+    document.getElementById("nav-chats")?.remove();
+  }
   if (!permissions.can_view_analytics) {
     document.getElementById("section-analytics")?.classList.add("hidden");
   }
@@ -19774,11 +19795,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if (!permissions.salary_enabled || (!permissions.can_view_salary && !isTenantOwner())) {
     document.getElementById("section-salary")?.classList.add("hidden");
-  }
-  if (!permissions.salary_enabled) {
-    document.getElementById("section-salary-settings")?.classList.add("hidden");
-    const salaryPerm = document.getElementById("managerSalaryPermSection");
-    if (salaryPerm) salaryPerm.style.display = "none";
   }
   const savedSettingsTab = readStoredUiState(ACTIVE_SETTINGS_TAB_STORAGE_KEY);
   let initialSettingsTab = SETTINGS_TAB_IDS.includes(savedSettingsTab) ? savedSettingsTab : "sources";
@@ -19949,14 +19965,6 @@ document.addEventListener("DOMContentLoaded", () => {
   if (permissions.can_view_any_supply || permissions.can_supply_stock || permissions.can_supply_planning) {
     const suppliesNavLabel = document.getElementById("nav-section-supplies");
     if (suppliesNavLabel) suppliesNavLabel.style.display = "flex";
-  }
-  // Планирование: temporarily hidden for everyone unless feature flag is on.
-  if (!permissions.supply_planning_enabled) {
-    document.getElementById("section-supply-planning")?.classList.add("hidden");
-    const navPlanning = document.getElementById("nav-supply-planning");
-    if (navPlanning) navPlanning.style.display = "none";
-    const planningPermRow = document.getElementById("managerSupplyPlanningAccessRow");
-    if (planningPermRow) planningPermRow.style.display = "none";
   }
   if (permissions.can_view_supplies) {
     // "Удалить поставки" — только для владельцев/админов, не для менеджеров

@@ -923,6 +923,24 @@ tr.review-row-contradiction:hover td {
   display: none;
 }
 
+/* Feature flags: force-hide even if stale HTML still rendered the nav link. */
+body.fp-feature-planning-off #nav-supply-planning,
+body.fp-feature-planning-off #section-supply-planning,
+body.fp-feature-planning-off #managerSupplyPlanningAccessRow {
+  display: none !important;
+}
+body.fp-feature-salary-off #nav-group-salary-header,
+body.fp-feature-salary-off #nav-group-salary,
+body.fp-feature-salary-off #section-salary,
+body.fp-feature-salary-off #section-salary-settings,
+body.fp-feature-salary-off #managerSalaryPermSection {
+  display: none !important;
+}
+body.fp-feature-chats-off #nav-chats,
+body.fp-feature-chats-off #section-chats {
+  display: none !important;
+}
+
 .status-badge {
   display: inline-block;
   padding: 2px 8px;

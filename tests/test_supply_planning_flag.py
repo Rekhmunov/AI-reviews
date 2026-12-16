@@ -23,10 +23,17 @@ def test_supply_planning_gated_in_app_shell() -> None:
     cfg = (ROOT / "review_processor" / "config.py").read_text(encoding="utf-8")
     assert "def supply_planning_enabled(" in cfg
     assert 'FEEDPILOT_SUPPLY_PLANNING_ENABLED"' in cfg or "FEEDPILOT_SUPPLY_PLANNING_ENABLED" in cfg
-    assert "bool(planning_on) and (" in web
-    assert '"SUPPLY_PLANNING_ENABLED"' in web or "SUPPLY_PLANNING_ENABLED" in web
+    assert "fp-feature-planning-off" in web
+    assert "NAV_SUPPLIES_PLANNING" in web
+    assert "planning_on and can_supply_planning" in web
+    assert "SUPPLY_PLANNING_ENABLED" in web
     assert "supply_planning_enabled" in js
     assert "permissions.supply_planning_enabled" in js
+    assert "fp-feature-planning-off" in js
     assert 'id="section-supply-planning"' in html
     assert "supply_planning_enabled: {{SUPPLY_PLANNING_ENABLED}}" in html
-    assert "app.js?v=765" in html
+    assert "BODY_FEATURE_CLASSES" in html
+    assert "app.js?v=766" in html
+    assert "style.css?v=466" in html
+    css = (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
+    assert "body.fp-feature-planning-off #nav-supply-planning" in css
