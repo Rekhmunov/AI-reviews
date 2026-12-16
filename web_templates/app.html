@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=477" />
+  <link rel="stylesheet" href="/static/style.css?v=478" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8182,9 +8182,6 @@
               </h4>
             </button>
             <div id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden>
-              <div class="row bots-expense-categories-actions">
-                <button type="button" onclick="openExpenseBotAddCategoryModal()">Добавить категорию</button>
-              </div>
               <div id="expenseBotCategoriesInfo" class="small bots-expense-info"></div>
               <div class="table-wrap">
                 <table class="bots-expense-table">
@@ -8201,8 +8198,9 @@
                   </tbody>
                 </table>
               </div>
-              <div id="expenseBotCategoriesToggleWrap" class="bots-expense-categories-toggle hidden">
-                <button type="button" class="secondary" id="expenseBotCategoriesToggleBtn"
+              <div id="expenseBotCategoriesToggleWrap" class="row bots-expense-categories-footer">
+                <button type="button" onclick="openExpenseBotAddCategoryModal()">Добавить категорию</button>
+                <button type="button" class="secondary hidden" id="expenseBotCategoriesToggleBtn"
                   onclick="toggleExpenseBotCategoriesExpand()">Показать ещё</button>
               </div>
             </div>
@@ -9910,7 +9908,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=772"></script>
+  <script src="/static/app.js?v=773"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

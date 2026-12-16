@@ -47685,14 +47685,13 @@ function _expenseBotSyncCategoriesCount(n) {
 
 function _renderExpenseBotCategories() {
   const tbody = document.getElementById("expenseBotCategoriesTbody");
-  const toggleWrap = document.getElementById("expenseBotCategoriesToggleWrap");
   const toggleBtn = document.getElementById("expenseBotCategoriesToggleBtn");
   if (!tbody) return;
   const items = Array.isArray(_expenseBotCategories) ? _expenseBotCategories : [];
   _expenseBotSyncCategoriesCount(items.length);
   if (!items.length) {
     tbody.innerHTML = '<tr><td colspan="4" class="muted">Категорий пока нет — добавьте первую</td></tr>';
-    if (toggleWrap) toggleWrap.classList.add("hidden");
+    if (toggleBtn) toggleBtn.classList.add("hidden");
     // Keep info line for save/error toasts only — not for the count.
     const info = document.getElementById("expenseBotCategoriesInfo");
     if (info && !info.classList.contains("ok") && !info.classList.contains("err")) {
@@ -47747,15 +47746,15 @@ function _renderExpenseBotCategories() {
     `;
   }).join("");
 
-  if (toggleWrap && toggleBtn) {
+  if (toggleBtn) {
     if (items.length > EXPENSE_BOT_CATEGORIES_VISIBLE) {
-      toggleWrap.classList.remove("hidden");
+      toggleBtn.classList.remove("hidden");
       const hiddenCount = items.length - EXPENSE_BOT_CATEGORIES_VISIBLE;
       toggleBtn.textContent = _expenseBotCategoriesExpanded
         ? "Свернуть"
         : `Показать ещё ${hiddenCount}`;
     } else {
-      toggleWrap.classList.add("hidden");
+      toggleBtn.classList.add("hidden");
     }
   }
   const info = document.getElementById("expenseBotCategoriesInfo");
@@ -47786,8 +47785,8 @@ async function loadExpenseBotCategories() {
     _expenseBotCategories = [];
     _expenseBotSyncCategoriesCount(0);
     tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(err.message || err)}</td></tr>`;
-    const toggleWrap = document.getElementById("expenseBotCategoriesToggleWrap");
-    if (toggleWrap) toggleWrap.classList.add("hidden");
+    const toggleBtn = document.getElementById("expenseBotCategoriesToggleBtn");
+    if (toggleBtn) toggleBtn.classList.add("hidden");
     _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
   }
 }

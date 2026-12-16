@@ -22942,11 +22942,11 @@ body.ttn-col-resizing {
   align-items: center;
   margin: 0;
 }
-.bots-expense-categories-actions {
+.bots-expense-categories-footer {
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
-  margin: 0;
+  margin-top: 8px;
 }
 .bots-expense-short-input,
 .bots-expense-name-input {
@@ -23272,12 +23272,7 @@ body.ttn-col-resizing {
   opacity: 0.35;
   cursor: default;
 }
-.bots-expense-categories-toggle {
-  margin-top: 8px;
-  display: flex;
-  justify-content: flex-start;
-}
-.bots-expense-categories-toggle.hidden {
+#expenseBotCategoriesToggleBtn.hidden {
   display: none;
 }
 .bots-expense-settings-grid input[readonly] {
@@ -23315,7 +23310,7 @@ body.ttn-col-resizing {
     justify-content: flex-start;
   }
   .bots-expense-panel-toolbar,
-  .bots-expense-categories-actions {
+  .bots-expense-categories-footer {
     width: 100%;
   }
   .bots-expense-analysis-kpis {

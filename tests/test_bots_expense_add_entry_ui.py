@@ -55,6 +55,10 @@ def test_add_category_button_and_modal_ui() -> None:
     )[0]
     assert "Добавить категорию" in cats
     assert cats.index('id="expenseBotCategoriesBody"') < cats.index("Добавить категорию")
+    footer = cats.split('id="expenseBotCategoriesToggleWrap"', 1)[1]
+    assert footer.index("Добавить категорию") < footer.index(
+        'id="expenseBotCategoriesToggleBtn"'
+    )
     assert "function openExpenseBotAddCategoryModal" in APP_JS
     assert "function submitExpenseBotAddCategory" in APP_JS
     assert "function closeExpenseBotAddCategoryModal" in APP_JS
@@ -166,8 +170,8 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=477"' in APP_HTML
-    assert 'src="/static/app.js?v=772"' in APP_HTML
+    assert 'href="/static/style.css?v=478"' in APP_HTML
+    assert 'src="/static/app.js?v=773"' in APP_HTML
 
 
 def test_expense_analysis_default_prev_complete_week() -> None:
