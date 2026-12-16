@@ -22840,13 +22840,6 @@ body.ttn-col-resizing {
   gap: 8px;
   align-items: center;
 }
-.bots-expense-lead {
-  margin: 0 0 12px;
-  max-width: 560px;
-  color: #64748b;
-  font-size: 14px;
-  line-height: 1.4;
-}
 .bots-expense-stack {
   display: flex;
   flex-direction: column;

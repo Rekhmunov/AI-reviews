@@ -158,6 +158,8 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert 'id="nav-group-bots-header"' in html
     assert 'id="nav-bots-expense"' in html
     assert 'id="section-bots-expense"' in html
+    assert "В MAX: сумма и комментарий" not in html
+    assert "bots-expense-lead" not in html
     assert "Бот затрат" in html
     assert "expenseBotAnalysisModal" in html
     assert "expenseBotSettingsModal" in html
