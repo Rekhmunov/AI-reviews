@@ -23094,17 +23094,21 @@ body.ttn-col-resizing {
   min-height: 36px;
   padding: 6px 8px;
   margin: 0;
-  border: none;
+  border: 0;
   border-radius: 8px;
-  background: transparent;
+  background: none;
+  box-shadow: none;
   cursor: pointer;
   text-align: left;
   font: inherit;
   color: inherit;
   transition: background 0.12s ease;
 }
-.bots-expense-an-cat-head:hover {
+.bots-expense-an-cat-head:hover,
+.bots-expense-an-cat-head:focus-visible {
   background: #f1f5f9;
+  box-shadow: none;
+  transform: none;
 }
 .bots-expense-an-cat-head:focus-visible {
   outline: 2px solid #93c5fd;
@@ -23112,6 +23116,8 @@ body.ttn-col-resizing {
 }
 .bots-expense-an-cat-head:active {
   background: #e2e8f0;
+  box-shadow: none;
+  transform: none;
 }
 .bots-expense-an-caret {
   width: 0;
