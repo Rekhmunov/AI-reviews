@@ -171,7 +171,12 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 def test_cache_bumps() -> None:
     assert 'href="/static/style.css?v=478"' in APP_HTML
-    assert 'src="/static/app.js?v=773"' in APP_HTML
+    assert 'src="/static/app.js?v=774"' in APP_HTML
+
+
+def test_expense_analysis_no_period_echo() -> None:
+    assert '`Период: ${dateFrom' not in APP_JS
+    assert "За выбранный период записей нет" in APP_JS
 
 
 def test_expense_analysis_default_prev_complete_week() -> None:
