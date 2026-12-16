@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=475" />
+  <link rel="stylesheet" href="/static/style.css?v=476" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8119,7 +8119,7 @@
 
         <div class="bots-expense-stack">
           <div class="panel bots-expense-panel" id="expenseBotAnalysisPanel" data-panel="analysis">
-            <div class="row row-between bots-expense-panel-toolbar">
+            <div class="row bots-expense-panel-toolbar">
               <button type="button" class="bots-expense-panel-toggle"
                       id="expenseBotAnalysisToggle"
                       aria-expanded="true" aria-controls="expenseBotAnalysisBody"
@@ -8127,9 +8127,6 @@
                 <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
                 <h4 class="no-margin bots-expense-panel-title">Анализ</h4>
               </button>
-              <div class="row bots-expense-analysis-actions">
-                <button type="button" class="secondary" onclick="loadExpenseBotAnalysis()">Обновить</button>
-              </div>
             </div>
             <div id="expenseBotAnalysisBody" class="bots-expense-panel-body">
               <div class="row bots-expense-analysis-filters">
@@ -8137,6 +8134,7 @@
                 <input id="expenseBotAnalysisFrom" type="date" onchange="loadExpenseBotAnalysis()" />
                 <label class="wfg-label" for="expenseBotAnalysisTo">По</label>
                 <input id="expenseBotAnalysisTo" type="date" onchange="loadExpenseBotAnalysis()" />
+                <button type="button" class="secondary" onclick="loadExpenseBotAnalysis()">Обновить</button>
               </div>
 
               <div id="expenseBotAnalysisInfo" class="small bots-expense-info"></div>
@@ -8173,7 +8171,7 @@
           </div>
 
           <div class="panel bots-expense-panel is-collapsed" id="expenseBotCategoriesPanel" data-panel="categories">
-            <div class="row row-between bots-expense-panel-toolbar">
+            <div class="row bots-expense-panel-toolbar">
               <button type="button" class="bots-expense-panel-toggle"
                       id="expenseBotCategoriesToggle"
                       aria-expanded="false" aria-controls="expenseBotCategoriesBody"
@@ -8184,11 +8182,11 @@
                   <span id="expenseBotCategoriesCount" class="bots-expense-panel-count" hidden></span>
                 </h4>
               </button>
+            </div>
+            <div id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden>
               <div class="row bots-expense-categories-actions">
                 <button type="button" onclick="openExpenseBotAddCategoryModal()">Добавить категорию</button>
               </div>
-            </div>
-            <div id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden>
               <div id="expenseBotCategoriesInfo" class="small bots-expense-info"></div>
               <div class="table-wrap">
                 <table class="bots-expense-table">
@@ -8213,7 +8211,7 @@
           </div>
 
           <div class="panel bots-expense-panel is-collapsed" id="expenseBotEntriesPanel" data-panel="entries">
-            <div class="row row-between bots-expense-panel-toolbar">
+            <div class="row bots-expense-panel-toolbar">
               <button type="button" class="bots-expense-panel-toggle"
                       id="expenseBotEntriesToggle"
                       aria-expanded="false" aria-controls="expenseBotEntriesBody"
@@ -8221,12 +8219,12 @@
                 <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
                 <h4 class="no-margin bots-expense-panel-title">Последние записи</h4>
               </button>
+            </div>
+            <div id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden>
               <div class="row bots-expense-entries-actions">
                 <button type="button" onclick="openExpenseBotAddEntryModal()">Добавить запись</button>
                 <button type="button" class="secondary" onclick="loadExpenseBotEntries()">Обновить</button>
               </div>
-            </div>
-            <div id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden>
               <div id="expenseBotEntriesInfo" class="small bots-expense-info"></div>
               <div class="table-wrap">
                 <table class="bots-expense-table">
