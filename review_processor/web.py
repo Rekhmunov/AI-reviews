@@ -2032,8 +2032,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         if conversation is None:
             raise HTTPException(status_code=404, detail="Диалог не найден")
         kind = str(conversation.get("kind") or "").strip().lower()
-        if kind == "chat" and not user_is_tenant_owner(user):
-            raise HTTPException(status_code=403, detail="Чаты доступны только основному пользователю")
+        if kind == "chat":
+            if not sync_chats_enabled():
+                raise HTTPException(status_code=403, detail="Чаты временно отключены")
+            if not user_is_tenant_owner(user):
+                raise HTTPException(status_code=403, detail="Чаты доступны только основному пользователю")
         if str(user.get("role") or "").strip().lower() not in TENANT_MANAGER_ROLES:
             return
         scope = _manager_allowed_conversation_accounts(user) or {"question": [], "chat": []}
@@ -3306,8 +3309,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             normalized_kind = kind_key
         else:
             raise HTTPException(status_code=400, detail="Тип должен быть: вопрос, чат или все")
-        if normalized_kind == "chat" and not user_is_tenant_owner(user):
-            raise HTTPException(status_code=403, detail="Чаты доступны только основному пользователю")
+        if normalized_kind == "chat":
+            if not sync_chats_enabled():
+                raise HTTPException(status_code=403, detail="Чаты временно отключены")
+            if not user_is_tenant_owner(user):
+                raise HTTPException(status_code=403, detail="Чаты доступны только основному пользователю")
         status_key = (status or "").strip().lower()
         if not status_key or status_key == "all":
             normalized_status = None
@@ -5349,7 +5355,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         user_id = int(user.get("id") or 0)
 
         chats_on = sync_chats_enabled()
-        owner_sees_chats = user_is_tenant_owner(user)
+        owner_sees_chats = bool(chats_on) and user_is_tenant_owner(user)
         if role in ROLE_CAN_ACCESS_SETTINGS:
             return {
                 "can_view_feedback": True,
@@ -26253,8 +26259,9 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
         can_view_feedback = True
         can_view_reviews = True
         can_view_questions = True
-    # Chats page is owner-only. Managers keep reviews and questions.
-    can_view_chats = bool(is_tenant_owner)
+    # Chats: owner-only and only while FEEDPILOT_SYNC_CHATS_ENABLED is on.
+    # When the flag is off, sync is skipped and the nav item is hidden for all.
+    can_view_chats = bool(chats_sync_on) and bool(is_tenant_owner)
     if can_view_chats:
         can_view_feedback = True
     can_view_salary = is_tenant_owner or bool(user.get("can_salary"))

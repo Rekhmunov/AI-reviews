@@ -545,8 +545,12 @@ function isTenantOwner() {
 }
 
 function isChatSyncEnabled() {
-  // Chats section is owner-only. Marketplace sync is a separate server flag.
-  return Boolean(getPermissions().can_view_chats) && isTenantOwner();
+  // Chats: owner-only + server flag FEEDPILOT_SYNC_CHATS_ENABLED.
+  // When the flag is off, sync is skipped server-side and the UI stays hidden.
+  const perms = getPermissions();
+  return Boolean(perms.sync_chats_enabled)
+    && Boolean(perms.can_view_chats)
+    && isTenantOwner();
 }
 
 function canViewSection(section) {
@@ -19740,7 +19744,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const channelMap = [
     { section: "section-reviews",       nav: "nav-reviews",       can: permissions.can_view_reviews },
     { section: "section-conversations", nav: "nav-conversations",  can: permissions.can_view_questions },
-    { section: "section-chats",         nav: "nav-chats",          can: permissions.can_view_chats && isTenantOwner() },
+    { section: "section-chats",         nav: "nav-chats",          can: isChatSyncEnabled() },
   ];
   for (const ch of channelMap) {
     if (!ch.can) {
