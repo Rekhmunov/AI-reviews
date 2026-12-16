@@ -47822,17 +47822,40 @@ async function moveExpenseBotCategory(categoryId, direction) {
 }
 window.moveExpenseBotCategory = moveExpenseBotCategory;
 
-async function addExpenseBotCategory() {
-  const shortInp = document.getElementById("expenseBotCategoryShortName");
-  const inp = document.getElementById("expenseBotCategoryName");
+function openExpenseBotAddCategoryModal() {
+  const modal = document.getElementById("expenseBotAddCategoryModal");
+  if (!modal) return;
+  const shortInp = document.getElementById("expenseBotAddCategoryShortName");
+  const nameInp = document.getElementById("expenseBotAddCategoryName");
+  const saveBtn = document.getElementById("expenseBotAddCategorySaveBtn");
+  if (shortInp) shortInp.value = "";
+  if (nameInp) nameInp.value = "";
+  if (saveBtn) saveBtn.disabled = false;
+  _expenseBotSetInfo("expenseBotAddCategoryInfo", "");
+  modal.classList.remove("hidden");
+  setTimeout(() => (shortInp || nameInp)?.focus(), 0);
+}
+window.openExpenseBotAddCategoryModal = openExpenseBotAddCategoryModal;
+
+function closeExpenseBotAddCategoryModal() {
+  const modal = document.getElementById("expenseBotAddCategoryModal");
+  if (modal) modal.classList.add("hidden");
+}
+window.closeExpenseBotAddCategoryModal = closeExpenseBotAddCategoryModal;
+
+async function submitExpenseBotAddCategory() {
+  const shortInp = document.getElementById("expenseBotAddCategoryShortName");
+  const nameInp = document.getElementById("expenseBotAddCategoryName");
+  const saveBtn = document.getElementById("expenseBotAddCategorySaveBtn");
   const shortName = shortInp ? String(shortInp.value || "").trim() : "";
-  const name = inp ? String(inp.value || "").trim() : "";
+  const name = nameInp ? String(nameInp.value || "").trim() : "";
   if (!name) {
-    setExpenseBotPanelOpen("categories", true);
-    _expenseBotSetInfo("expenseBotCategoriesInfo", "Введите категорию (для отчёта)", "err");
-    if (inp) inp.focus();
+    _expenseBotSetInfo("expenseBotAddCategoryInfo", "Введите категорию (для отчёта)", "err");
+    nameInp?.focus();
     return;
   }
+  if (saveBtn) saveBtn.disabled = true;
+  _expenseBotSetInfo("expenseBotAddCategoryInfo", "Сохранение…");
   try {
     const res = await fetch("/api/bots/expense/categories", {
       method: "POST",
@@ -47841,19 +47864,19 @@ async function addExpenseBotCategory() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || "Не удалось добавить");
-    if (shortInp) shortInp.value = "";
-    if (inp) inp.value = "";
+    closeExpenseBotAddCategoryModal();
     // New category is appended at the end — expand so the user sees it.
     _expenseBotCategoriesExpanded = true;
     setExpenseBotPanelOpen("categories", true);
     await loadExpenseBotCategories();
     _expenseBotSetInfo("expenseBotCategoriesInfo", "Категория добавлена", "ok");
   } catch (err) {
-    setExpenseBotPanelOpen("categories", true);
-    _expenseBotSetInfo("expenseBotCategoriesInfo", err.message || String(err), "err");
+    _expenseBotSetInfo("expenseBotAddCategoryInfo", err.message || String(err), "err");
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
   }
 }
-window.addExpenseBotCategory = addExpenseBotCategory;
+window.submitExpenseBotAddCategory = submitExpenseBotAddCategory;
 
 async function deleteExpenseBotCategory(categoryId) {
   if (!categoryId) return;

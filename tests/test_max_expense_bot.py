@@ -179,7 +179,9 @@ def test_bots_expense_nav_owner_only_ui() -> None:
     assert 'class="panel bots-expense-panel is-collapsed"' in html
     assert "Порядок" in html
     assert "Название категории" in html
-    assert 'id="expenseBotCategoryShortName"' in html
+    assert 'id="expenseBotAddCategoryShortName"' in html
+    assert 'id="expenseBotAddCategoryModal"' in html
+    assert "Добавить категорию" in html
     assert 'src="/static/app.js?v=' in html
     assert 'href="/static/style.css?v=' in html
     # Cache busters change often; pin only that assets are still wired.

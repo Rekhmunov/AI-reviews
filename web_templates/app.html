@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=471" />
+  <link rel="stylesheet" href="/static/style.css?v=472" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8131,16 +8131,8 @@
                   <span id="expenseBotCategoriesCount" class="bots-expense-panel-count" hidden></span>
                 </h4>
               </button>
-              <div class="row bots-expense-add-row">
-                <input id="expenseBotCategoryShortName" type="text" maxlength="64"
-                  placeholder="Название в боте" title="Компактное название для кнопок в Max"
-                  autocomplete="off"
-                  onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('expenseBotCategoryName')?.focus();}" />
-                <input id="expenseBotCategoryName" type="text" maxlength="120"
-                  placeholder="Категория (в отчёт)" title="Полное название категории для отчёта"
-                  autocomplete="off"
-                  onkeydown="if(event.key==='Enter'){event.preventDefault();addExpenseBotCategory();}" />
-                <button type="button" onclick="addExpenseBotCategory()">Добавить</button>
+              <div class="row bots-expense-categories-actions">
+                <button type="button" onclick="openExpenseBotAddCategoryModal()">Добавить категорию</button>
               </div>
             </div>
             <div id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden>
@@ -8254,6 +8246,36 @@
               <button type="button" class="secondary" onclick="closeExpenseBotSettingsModal()">Закрыть</button>
               <button type="button" class="secondary" onclick="saveExpenseBotSettings()">Сохранить</button>
               <button type="button" onclick="registerExpenseBotWebhook()">Подключить webhook</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="expenseBotAddCategoryModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="expenseBotAddCategoryTitle"
+             onclick="if(event.target===this)closeExpenseBotAddCategoryModal()">
+          <div class="modal-card bots-expense-modal bots-expense-modal--add-category">
+            <div class="row row-between bots-expense-modal-head">
+              <h4 id="expenseBotAddCategoryTitle" class="no-margin">Добавить категорию</h4>
+              <button type="button" class="icon-btn secondary" onclick="closeExpenseBotAddCategoryModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div class="bots-expense-add-category-grid">
+              <label class="wfg-label" for="expenseBotAddCategoryShortName">Название в боте</label>
+              <input id="expenseBotAddCategoryShortName" type="text" maxlength="64"
+                placeholder="На кнопках в Max" title="Компактное название для кнопок в Max"
+                autocomplete="off"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('expenseBotAddCategoryName')?.focus();}" />
+              <div class="small muted">Короткое название на кнопках в боте. Можно оставить пустым.</div>
+
+              <label class="wfg-label" for="expenseBotAddCategoryName">Категория (в отчёт)</label>
+              <input id="expenseBotAddCategoryName" type="text" maxlength="120"
+                placeholder="Полное название" title="Полное название категории для отчёта"
+                autocomplete="off"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();submitExpenseBotAddCategory();}" />
+            </div>
+            <div id="expenseBotAddCategoryInfo" class="small bots-expense-modal-info"></div>
+            <div class="row bots-expense-modal-actions">
+              <button type="button" class="secondary" onclick="closeExpenseBotAddCategoryModal()">Отмена</button>
+              <button type="button" id="expenseBotAddCategorySaveBtn" onclick="submitExpenseBotAddCategory()">Сохранить</button>
             </div>
           </div>
         </div>
@@ -9890,7 +9912,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=768"></script>
+  <script src="/static/app.js?v=769"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
