@@ -118,5 +118,12 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=470"' in APP_HTML
+    assert 'href="/static/style.css?v=471"' in APP_HTML
     assert 'src="/static/app.js?v=768"' in APP_HTML
+
+
+def test_expense_section_title_matches_service_size() -> None:
+    assert 'class="section-title bots-expense-title"' in APP_HTML
+    block = STYLE.split(".bots-expense-title {", 1)[1].split("}", 1)[0]
+    assert "font-size: 24px" in block
+    assert "font-weight: 700" in block
