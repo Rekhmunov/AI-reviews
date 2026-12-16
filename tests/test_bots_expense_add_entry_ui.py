@@ -86,6 +86,35 @@ def test_expense_panels_collapsed_keep_actions() -> None:
     assert 'id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden' in entries
 
 
+def test_expense_analysis_panel_above_categories_expanded() -> None:
+    """Analysis is an inline panel above categories; open by default; no modal/button."""
+    assert 'id="expenseBotAnalysisPanel"' in APP_HTML
+    assert 'id="expenseBotAnalysisBody"' in APP_HTML
+    assert 'id="expenseBotAnalysisBtn"' not in APP_HTML
+    assert 'id="expenseBotAnalysisModal"' not in APP_HTML
+    assert "openExpenseBotAnalysisModal" not in APP_JS
+    assert 'setExpenseBotPanelOpen("analysis", true)' in APP_JS
+    stack = APP_HTML.split('class="bots-expense-stack"', 1)[1].split(
+        'id="expenseBotSettingsModal"', 1
+    )[0]
+    assert stack.index('id="expenseBotAnalysisPanel"') < stack.index(
+        'id="expenseBotCategoriesPanel"'
+    )
+    assert stack.index('id="expenseBotCategoriesPanel"') < stack.index(
+        'id="expenseBotEntriesPanel"'
+    )
+    analysis = stack.split('id="expenseBotAnalysisPanel"', 1)[1].split(
+        'id="expenseBotCategoriesPanel"', 1
+    )[0]
+    assert 'is-collapsed' not in analysis.split(">", 1)[0]
+    assert 'id="expenseBotAnalysisBody" class="bots-expense-panel-body"' in analysis
+    assert " hidden" not in analysis.split('id="expenseBotAnalysisBody"', 1)[1].split(
+        ">", 1
+    )[0]
+    assert 'aria-expanded="true"' in analysis
+    assert "Обновить" in analysis
+
+
 def test_create_entry_api_wired() -> None:
     assert "class ExpenseBotEntryCreateRequest" in WEB_PY
     assert '@app.post("/api/bots/expense/entries")' in WEB_PY
@@ -135,8 +164,8 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=472"' in APP_HTML
-    assert 'src="/static/app.js?v=769"' in APP_HTML
+    assert 'href="/static/style.css?v=473"' in APP_HTML
+    assert 'src="/static/app.js?v=770"' in APP_HTML
 
 
 def test_expense_section_title_matches_service_size() -> None:

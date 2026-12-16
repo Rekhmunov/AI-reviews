@@ -47438,6 +47438,11 @@ function _expenseBotFmtDate(iso) {
 }
 
 const _EXPENSE_BOT_PANEL_IDS = {
+  analysis: {
+    panel: "expenseBotAnalysisPanel",
+    body: "expenseBotAnalysisBody",
+    toggle: "expenseBotAnalysisToggle",
+  },
   categories: {
     panel: "expenseBotCategoriesPanel",
     body: "expenseBotCategoriesBody",
@@ -47472,15 +47477,36 @@ function toggleExpenseBotPanel(panelKey) {
 window.toggleExpenseBotPanel = toggleExpenseBotPanel;
 window.setExpenseBotPanelOpen = setExpenseBotPanelOpen;
 
+function _expenseBotEnsureAnalysisDates() {
+  const to = document.getElementById("expenseBotAnalysisTo");
+  const from = document.getElementById("expenseBotAnalysisFrom");
+  const today = new Date();
+  const iso = (d) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+  if (to && !to.value) to.value = iso(today);
+  if (from && !from.value) {
+    const start = new Date(today);
+    start.setDate(start.getDate() - 30);
+    from.value = iso(start);
+  }
+}
+
 async function loadExpenseBotSection() {
   if (!isTenantOwner()) return;
-  // Panels stay collapsed by default — tables are empty of rows until expanded.
+  // Analysis stays open; categories/entries stay collapsed until expanded.
+  setExpenseBotPanelOpen("analysis", true);
   setExpenseBotPanelOpen("categories", false);
   setExpenseBotPanelOpen("entries", false);
+  _expenseBotEnsureAnalysisDates();
   await Promise.all([
     loadExpenseBotSettings(),
     loadExpenseBotCategories(),
     loadExpenseBotEntries(),
+    loadExpenseBotAnalysis(),
   ]);
 }
 window.loadExpenseBotSection = loadExpenseBotSection;
@@ -48110,9 +48136,9 @@ async function submitExpenseBotAddEntry() {
     setExpenseBotPanelOpen("entries", true);
     await loadExpenseBotEntries({ resetPage: true });
     _expenseBotSetInfo("expenseBotEntriesInfo", "Запись добавлена", "ok");
-    // Refresh open analysis so a backdated entry appears in the period.
-    const analysisModal = document.getElementById("expenseBotAnalysisModal");
-    if (analysisModal && !analysisModal.classList.contains("hidden")) {
+    // Refresh analysis so a backdated entry appears in the period.
+    const analysisBody = document.getElementById("expenseBotAnalysisBody");
+    if (analysisBody && !analysisBody.hidden) {
       loadExpenseBotAnalysis().catch(() => {});
     }
   } catch (err) {
@@ -48245,37 +48271,6 @@ async function loadExpenseBotAnalysis() {
   }
 }
 window.loadExpenseBotAnalysis = loadExpenseBotAnalysis;
-
-function openExpenseBotAnalysisModal() {
-  const modal = document.getElementById("expenseBotAnalysisModal");
-  if (!modal) return;
-  const to = document.getElementById("expenseBotAnalysisTo");
-  const from = document.getElementById("expenseBotAnalysisFrom");
-  const today = new Date();
-  const iso = (d) => {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  };
-  if (to && !to.value) to.value = iso(today);
-  if (from && !from.value) {
-    const start = new Date(today);
-    start.setDate(start.getDate() - 30);
-    from.value = iso(start);
-  }
-  _expenseBotSetInfo("expenseBotAnalysisInfo", "");
-  modal.classList.remove("hidden");
-  _expenseBotUpdateExportBtnsVisibility();
-  loadExpenseBotAnalysis();
-}
-window.openExpenseBotAnalysisModal = openExpenseBotAnalysisModal;
-
-function closeExpenseBotAnalysisModal() {
-  const modal = document.getElementById("expenseBotAnalysisModal");
-  if (modal) modal.classList.add("hidden");
-}
-window.closeExpenseBotAnalysisModal = closeExpenseBotAnalysisModal;
 
 async function _expenseBotWriteClipboard(text) {
   const value = String(text || "");

@@ -23003,8 +23003,18 @@ body.ttn-col-resizing {
 .bots-expense-modal--settings {
   max-width: 520px;
 }
-.bots-expense-modal--analysis {
-  max-width: 640px;
+.bots-expense-analysis-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+}
+.bots-expense-analysis-export {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 4px;
 }
 .bots-expense-analysis-filters {
   gap: 8px;
