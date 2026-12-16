@@ -34,10 +34,10 @@ def test_add_entry_button_and_modal_ui() -> None:
     assert 'id="expenseBotAddEntryCategory"' in APP_HTML
     assert 'id="expenseBotAddEntryAmount"' in APP_HTML
     assert 'id="expenseBotAddEntryComment"' in APP_HTML
-    toolbar = APP_HTML.split("Последние записи", 1)[1].split(
+    body = APP_HTML.split('id="expenseBotEntriesBody"', 1)[1].split(
         'id="expenseBotEntriesInfo"', 1
     )[0]
-    assert toolbar.index("Добавить запись") < toolbar.index("Обновить")
+    assert body.index("Добавить запись") < body.index("Обновить")
     assert "function openExpenseBotAddEntryModal" in APP_JS
     assert "function submitExpenseBotAddEntry" in APP_JS
     assert 'fetch("/api/bots/expense/entries"' in APP_JS
@@ -54,14 +54,14 @@ def test_add_category_button_and_modal_ui() -> None:
         'id="expenseBotEntriesPanel"', 1
     )[0]
     assert "Добавить категорию" in cats
-    assert "<input" not in cats
+    assert cats.index('id="expenseBotCategoriesBody"') < cats.index("Добавить категорию")
     assert "function openExpenseBotAddCategoryModal" in APP_JS
     assert "function submitExpenseBotAddCategory" in APP_JS
     assert "function closeExpenseBotAddCategoryModal" in APP_JS
 
 
-def test_expense_panels_collapsed_keep_actions() -> None:
-    """Categories/entries tables are collapsed; Add/Refresh stay in the toolbar."""
+def test_expense_panels_actions_inside_body() -> None:
+    """Panel action buttons live in the body and hide with the collapsed content."""
     assert 'id="expenseBotCategoriesBody"' in APP_HTML
     assert 'id="expenseBotEntriesBody"' in APP_HTML
     assert 'class="panel bots-expense-panel is-collapsed"' in APP_HTML
@@ -73,7 +73,7 @@ def test_expense_panels_collapsed_keep_actions() -> None:
         'id="expenseBotEntriesPanel"', 1
     )[0]
     assert cats.index("bots-expense-panel-caret") < cats.index("bots-expense-panel-title")
-    assert cats.index("Добавить категорию") < cats.index('id="expenseBotCategoriesBody"')
+    assert cats.index('id="expenseBotCategoriesBody"') < cats.index("Добавить категорию")
     assert 'id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden' in cats
     entries = APP_HTML.split('id="expenseBotEntriesPanel"', 1)[1].split(
         'id="expenseBotAddEntryModal"', 1
@@ -81,8 +81,8 @@ def test_expense_panels_collapsed_keep_actions() -> None:
     assert entries.index("bots-expense-panel-caret") < entries.index(
         "bots-expense-panel-title"
     )
-    assert entries.index("Добавить запись") < entries.index('id="expenseBotEntriesBody"')
-    assert entries.index("Обновить") < entries.index('id="expenseBotEntriesBody"')
+    assert entries.index('id="expenseBotEntriesBody"') < entries.index("Добавить запись")
+    assert entries.index('id="expenseBotEntriesBody"') < entries.index("Обновить")
     assert 'id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden' in entries
 
 
@@ -112,7 +112,9 @@ def test_expense_analysis_panel_above_categories_expanded() -> None:
         ">", 1
     )[0]
     assert 'aria-expanded="true"' in analysis
-    assert "Обновить" in analysis
+    assert analysis.index('id="expenseBotAnalysisBody"') < analysis.index("Обновить")
+    toolbar = analysis.split('id="expenseBotAnalysisBody"', 1)[0]
+    assert "Обновить" not in toolbar
 
 
 def test_create_entry_api_wired() -> None:
@@ -164,7 +166,7 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=475"' in APP_HTML
+    assert 'href="/static/style.css?v=476"' in APP_HTML
     assert 'src="/static/app.js?v=770"' in APP_HTML
 
 
