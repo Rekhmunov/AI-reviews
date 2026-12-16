@@ -11185,10 +11185,12 @@ function _anDonut(svgId, segments) {
   const cx = 60, cy = 60, r = 44, sw = 20;
   const circumference = 2 * Math.PI * r;
   let offset = 0;
+  const segNodes = [];
   // Start from top (-90deg)
   for (const seg of segments) {
     if (!seg.value) continue;
     const frac = seg.value / total;
+    const pct = Math.round(frac * 100);
     const dash = frac * circumference;
     const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
     circle.setAttribute("cx", cx); circle.setAttribute("cy", cy);
@@ -11198,8 +11200,57 @@ function _anDonut(svgId, segments) {
     circle.setAttribute("stroke-dashoffset", circumference * 0.25 - offset * circumference);
     circle.setAttribute("transform", `rotate(-90 ${cx} ${cy})`);
     circle.setAttribute("stroke-linecap", "butt");
+    circle.classList.add("an-donut-seg");
+    circle.style.cursor = "pointer";
+    const tip = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    tip.textContent = `${String(seg.label || "")} — ${pct}%`;
+    circle.appendChild(tip);
+    segNodes.push({ circle, label: String(seg.label || ""), pct });
     svg.appendChild(circle);
     offset += frac;
+  }
+
+  const center = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  center.classList.add("an-donut-center");
+  center.setAttribute("opacity", "0");
+  center.setAttribute("pointer-events", "none");
+  const labelEl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  labelEl.setAttribute("x", String(cx));
+  labelEl.setAttribute("y", String(cy - 6));
+  labelEl.setAttribute("text-anchor", "middle");
+  labelEl.classList.add("an-donut-center-label");
+  const pctEl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  pctEl.setAttribute("x", String(cx));
+  pctEl.setAttribute("y", String(cy + 12));
+  pctEl.setAttribute("text-anchor", "middle");
+  pctEl.classList.add("an-donut-center-pct");
+  center.appendChild(labelEl);
+  center.appendChild(pctEl);
+  svg.appendChild(center);
+
+  const setHover = (active) => {
+    for (const node of segNodes) {
+      const on = active && node.circle === active.circle;
+      node.circle.setAttribute("stroke-width", String(on ? sw + 4 : sw));
+      node.circle.setAttribute("opacity", active && !on ? "0.35" : "1");
+    }
+    if (active) {
+      const raw = active.label || "";
+      labelEl.textContent = raw.length > 18 ? `${raw.slice(0, 17)}…` : raw;
+      pctEl.textContent = `${active.pct}%`;
+      center.setAttribute("opacity", "1");
+    } else {
+      labelEl.textContent = "";
+      pctEl.textContent = "";
+      center.setAttribute("opacity", "0");
+    }
+  };
+
+  for (const node of segNodes) {
+    node.circle.addEventListener("mouseenter", () => setHover(node));
+    node.circle.addEventListener("mouseleave", () => setHover(null));
+    node.circle.addEventListener("focus", () => setHover(node));
+    node.circle.addEventListener("blur", () => setHover(null));
   }
 }
 

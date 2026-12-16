@@ -170,8 +170,19 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=480"' in APP_HTML
-    assert 'src="/static/app.js?v=776"' in APP_HTML
+    assert 'href="/static/style.css?v=481"' in APP_HTML
+    assert 'src="/static/app.js?v=777"' in APP_HTML
+
+
+def test_an_donut_hover_shows_category_pct() -> None:
+    block = APP_JS.split("function _anDonut(", 1)[1].split(
+        "function _anLegend(", 1
+    )[0]
+    assert "an-donut-center" in block
+    assert "an-donut-center-pct" in block
+    assert "mouseenter" in block
+    assert "an-donut-seg" in STYLE
+    assert "an-donut-center-label" in STYLE
 
 
 def test_expense_action_buttons_match_refresh_style() -> None:
