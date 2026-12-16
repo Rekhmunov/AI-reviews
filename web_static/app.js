@@ -47959,8 +47959,20 @@ const _expenseBotEntriesState = {
   total: 0,
 };
 
+function _expenseBotSyncEntriesCount(n) {
+  const countEl = document.getElementById("expenseBotEntriesCount");
+  if (!countEl) return;
+  const total = Math.max(0, Number(n) || 0);
+  if (total > 0) {
+    countEl.textContent = String(total);
+    countEl.hidden = false;
+  } else {
+    countEl.textContent = "";
+    countEl.hidden = true;
+  }
+}
+
 function _expenseBotSyncEntriesPager() {
-  const totalEl = document.getElementById("expenseBotEntriesTotal");
   const pageInfo = document.getElementById("expenseBotEntriesPageInfo");
   const prevBtn = document.getElementById("expenseBotEntriesPrevBtn");
   const nextBtn = document.getElementById("expenseBotEntriesNextBtn");
@@ -47968,9 +47980,7 @@ function _expenseBotSyncEntriesPager() {
   const total = Number(_expenseBotEntriesState.total || 0);
   const page = Number(_expenseBotEntriesState.page || 1);
   const pages = Math.max(1, Number(_expenseBotEntriesState.pages || 1));
-  if (totalEl) {
-    totalEl.textContent = total ? `Всего: ${total}` : "";
-  }
+  _expenseBotSyncEntriesCount(total);
   if (pageInfo) pageInfo.textContent = `${page} / ${pages}`;
   if (prevBtn) prevBtn.disabled = page <= 1 || total === 0;
   if (nextBtn) nextBtn.disabled = page >= pages || total === 0;
