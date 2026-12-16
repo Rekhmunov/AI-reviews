@@ -22847,6 +22847,12 @@ body.ttn-col-resizing {
   gap: 12px;
   flex-wrap: wrap;
 }
+.bots-expense-entries-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+}
 .bots-expense-add-row {
   gap: 8px;
   flex-wrap: wrap;
@@ -23048,6 +23054,13 @@ body.ttn-col-resizing {
   font-size: 13px;
   line-height: 1.35;
 }
+.bots-expense-an-entry-date {
+  flex-shrink: 0;
+  min-width: 108px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .bots-expense-an-entry-amount {
   flex-shrink: 0;
   min-width: 72px;
@@ -23060,6 +23073,30 @@ body.ttn-col-resizing {
   min-width: 0;
   color: #475569;
   word-break: break-word;
+}
+.bots-expense-modal--add-entry {
+  max-width: 480px;
+  width: 95%;
+}
+.bots-expense-add-entry-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bots-expense-add-entry-grid .wfg-label {
+  margin-top: 4px;
+}
+.bots-expense-add-entry-grid input,
+.bots-expense-add-entry-grid select,
+.bots-expense-add-entry-grid textarea {
+  width: 100%;
+  max-width: none;
+}
+.bots-expense-modal-info.err {
+  color: #b91c1c;
+}
+.bots-expense-modal-info.ok {
+  color: #15803d;
 }
 #expenseBotExcelDownloadBtn.hidden,
 #expenseBotCopyBtn.hidden {

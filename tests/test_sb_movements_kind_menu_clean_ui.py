@@ -30,4 +30,4 @@ def test_kind_menu_has_no_hard_border() -> None:
 
 
 def test_style_cache_bump() -> None:
-    assert 'href="/static/style.css?v=464"' in HTML
+    assert 'href="/static/style.css?v=465"' in HTML

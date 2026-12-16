@@ -316,6 +316,17 @@ class ExpenseBotCategoryReorderRequest(BaseModel):
     ids: list[int] = Field(default_factory=list)
 
 
+class ExpenseBotEntryCreateRequest(BaseModel):
+    category_id: int = Field(ge=1)
+    amount: float = Field(gt=0)
+    comment: str = Field(default="", max_length=2000)
+    entry_date: str | None = Field(
+        default=None,
+        max_length=10,
+        description="YYYY-MM-DD (MSK). Empty = now.",
+    )
+
+
 class SyncCapabilitiesRequest(BaseModel):
     account_id: int = Field(ge=1, description="Marketplace account ID for capabilities check")
 
@@ -9503,6 +9514,35 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "ok": True,
             "items": [_expense_bot_category_item(i) for i in items],
         }
+
+    @app.post("/api/bots/expense/entries")
+    def expense_bot_create_entry(
+        request: Request,
+        body: ExpenseBotEntryCreateRequest,
+    ) -> dict[str, object]:
+        """Manual cabinet entry (supports backdated entry_date for analysis periods)."""
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        cat = expense_bot_mod.get_category(
+            repository,
+            owner_user_id=owner_id,
+            category_id=int(body.category_id),
+        )
+        if not cat:
+            raise HTTPException(status_code=400, detail="Категория не найдена")
+        try:
+            row = expense_bot_mod.create_entry(
+                repository,
+                owner_user_id=owner_id,
+                category_id=int(cat["id"]),
+                category_name=str(cat.get("name") or ""),
+                amount=body.amount,
+                comment=str(body.comment or "").strip(),
+                entry_date=body.entry_date,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": _serialize_expense_entry(row)}
 
     @app.get("/api/bots/expense/entries")
     def expense_bot_list_entries(
