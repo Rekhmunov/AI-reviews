@@ -43,6 +43,27 @@ def test_add_entry_button_and_modal_ui() -> None:
     assert 'fetch("/api/bots/expense/entries"' in APP_JS
 
 
+def test_expense_panels_collapsed_keep_actions() -> None:
+    """Categories/entries tables are collapsed; Add/Refresh stay in the toolbar."""
+    assert 'id="expenseBotCategoriesBody"' in APP_HTML
+    assert 'id="expenseBotEntriesBody"' in APP_HTML
+    assert 'class="panel bots-expense-panel is-collapsed"' in APP_HTML
+    assert "bots-expense-panel-toggle" in STYLE
+    assert "function toggleExpenseBotPanel" in APP_JS
+    assert 'setExpenseBotPanelOpen("categories", false)' in APP_JS
+    cats = APP_HTML.split('id="expenseBotCategoriesPanel"', 1)[1].split(
+        'id="expenseBotEntriesPanel"', 1
+    )[0]
+    assert cats.index("Добавить") < cats.index('id="expenseBotCategoriesBody"')
+    assert 'id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden' in cats
+    entries = APP_HTML.split('id="expenseBotEntriesPanel"', 1)[1].split(
+        'id="expenseBotAddEntryModal"', 1
+    )[0]
+    assert entries.index("Добавить запись") < entries.index('id="expenseBotEntriesBody"')
+    assert entries.index("Обновить") < entries.index('id="expenseBotEntriesBody"')
+    assert 'id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden' in entries
+
+
 def test_create_entry_api_wired() -> None:
     assert "class ExpenseBotEntryCreateRequest" in WEB_PY
     assert '@app.post("/api/bots/expense/entries")' in WEB_PY
@@ -92,5 +113,5 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=468"' in APP_HTML
-    assert 'src="/static/app.js?v=767"' in APP_HTML
+    assert 'href="/static/style.css?v=469"' in APP_HTML
+    assert 'src="/static/app.js?v=768"' in APP_HTML

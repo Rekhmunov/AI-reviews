@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=468" />
+  <link rel="stylesheet" href="/static/style.css?v=469" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8119,12 +8119,18 @@
         </div>
 
         <div class="bots-expense-stack">
-          <div class="panel bots-expense-panel">
+          <div class="panel bots-expense-panel is-collapsed" id="expenseBotCategoriesPanel" data-panel="categories">
             <div class="row row-between bots-expense-panel-toolbar">
-              <h4 class="no-margin bots-expense-panel-title">
-                Категории
-                <span id="expenseBotCategoriesCount" class="bots-expense-panel-count" hidden></span>
-              </h4>
+              <button type="button" class="bots-expense-panel-toggle"
+                      id="expenseBotCategoriesToggle"
+                      aria-expanded="false" aria-controls="expenseBotCategoriesBody"
+                      onclick="toggleExpenseBotPanel('categories')">
+                <h4 class="no-margin bots-expense-panel-title">
+                  Категории
+                  <span id="expenseBotCategoriesCount" class="bots-expense-panel-count" hidden></span>
+                </h4>
+                <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
+              </button>
               <div class="row bots-expense-add-row">
                 <input id="expenseBotCategoryShortName" type="text" maxlength="64"
                   placeholder="Название в боте" title="Компактное название для кнопок в Max"
@@ -8137,68 +8143,78 @@
                 <button type="button" onclick="addExpenseBotCategory()">Добавить</button>
               </div>
             </div>
-            <div id="expenseBotCategoriesInfo" class="small bots-expense-info"></div>
-            <div class="table-wrap">
-              <table class="bots-expense-table">
-                <thead>
-                  <tr>
-                    <th class="bots-expense-col-order">Порядок</th>
-                    <th class="bots-expense-col-short" title="Компактное название на кнопках в Max">Название категории</th>
-                    <th>Категория</th>
-                    <th class="bots-expense-col-actions">Действия</th>
-                  </tr>
-                </thead>
-                <tbody id="expenseBotCategoriesTbody">
-                  <tr><td colspan="4" class="muted">Загрузка…</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div id="expenseBotCategoriesToggleWrap" class="bots-expense-categories-toggle hidden">
-              <button type="button" class="secondary" id="expenseBotCategoriesToggleBtn"
-                onclick="toggleExpenseBotCategoriesExpand()">Показать ещё</button>
+            <div id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden>
+              <div id="expenseBotCategoriesInfo" class="small bots-expense-info"></div>
+              <div class="table-wrap">
+                <table class="bots-expense-table">
+                  <thead>
+                    <tr>
+                      <th class="bots-expense-col-order">Порядок</th>
+                      <th class="bots-expense-col-short" title="Компактное название на кнопках в Max">Название категории</th>
+                      <th>Категория</th>
+                      <th class="bots-expense-col-actions">Действия</th>
+                    </tr>
+                  </thead>
+                  <tbody id="expenseBotCategoriesTbody">
+                    <tr><td colspan="4" class="muted">Загрузка…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div id="expenseBotCategoriesToggleWrap" class="bots-expense-categories-toggle hidden">
+                <button type="button" class="secondary" id="expenseBotCategoriesToggleBtn"
+                  onclick="toggleExpenseBotCategoriesExpand()">Показать ещё</button>
+              </div>
             </div>
           </div>
 
-          <div class="panel bots-expense-panel">
+          <div class="panel bots-expense-panel is-collapsed" id="expenseBotEntriesPanel" data-panel="entries">
             <div class="row row-between bots-expense-panel-toolbar">
-              <h4 class="no-margin">Последние записи</h4>
+              <button type="button" class="bots-expense-panel-toggle"
+                      id="expenseBotEntriesToggle"
+                      aria-expanded="false" aria-controls="expenseBotEntriesBody"
+                      onclick="toggleExpenseBotPanel('entries')">
+                <h4 class="no-margin bots-expense-panel-title">Последние записи</h4>
+                <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
+              </button>
               <div class="row bots-expense-entries-actions">
                 <button type="button" onclick="openExpenseBotAddEntryModal()">Добавить запись</button>
                 <button type="button" class="secondary" onclick="loadExpenseBotEntries()">Обновить</button>
               </div>
             </div>
-            <div id="expenseBotEntriesInfo" class="small bots-expense-info"></div>
-            <div class="table-wrap">
-              <table class="bots-expense-table">
-                <thead>
-                  <tr>
-                    <th>Дата</th>
-                    <th>Категория</th>
-                    <th>Сумма</th>
-                    <th>Комментарий</th>
-                    <th class="bots-expense-col-actions">Действия</th>
-                  </tr>
-                </thead>
-                <tbody id="expenseBotEntriesTbody">
-                  <tr><td colspan="5" class="muted">Пока нет записей</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="supplies-footer bots-expense-entries-footer">
-              <span id="expenseBotEntriesTotal" class="small supplies-total"></span>
-              <div class="supplies-pagination">
-                <button type="button" class="secondary" id="expenseBotEntriesPrevBtn"
-                  onclick="changeExpenseBotEntriesPage(-1)" disabled>← Назад</button>
-                <span id="expenseBotEntriesPageInfo" class="small">1 / 1</span>
-                <button type="button" class="secondary" id="expenseBotEntriesNextBtn"
-                  onclick="changeExpenseBotEntriesPage(1)" disabled>Вперёд →</button>
-                <select id="expenseBotEntriesPageSizeSelect" class="wb-fbs-page-size"
-                  onchange="changeExpenseBotEntriesPageSize(this.value)"
-                  aria-label="Записей на страницу">
-                  <option value="10" selected>10 / стр.</option>
-                  <option value="50">50 / стр.</option>
-                  <option value="100">100 / стр.</option>
-                </select>
+            <div id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden>
+              <div id="expenseBotEntriesInfo" class="small bots-expense-info"></div>
+              <div class="table-wrap">
+                <table class="bots-expense-table">
+                  <thead>
+                    <tr>
+                      <th>Дата</th>
+                      <th>Категория</th>
+                      <th>Сумма</th>
+                      <th>Комментарий</th>
+                      <th class="bots-expense-col-actions">Действия</th>
+                    </tr>
+                  </thead>
+                  <tbody id="expenseBotEntriesTbody">
+                    <tr><td colspan="5" class="muted">Пока нет записей</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="supplies-footer bots-expense-entries-footer">
+                <span id="expenseBotEntriesTotal" class="small supplies-total"></span>
+                <div class="supplies-pagination">
+                  <button type="button" class="secondary" id="expenseBotEntriesPrevBtn"
+                    onclick="changeExpenseBotEntriesPage(-1)" disabled>← Назад</button>
+                  <span id="expenseBotEntriesPageInfo" class="small">1 / 1</span>
+                  <button type="button" class="secondary" id="expenseBotEntriesNextBtn"
+                    onclick="changeExpenseBotEntriesPage(1)" disabled>Вперёд →</button>
+                  <select id="expenseBotEntriesPageSizeSelect" class="wb-fbs-page-size"
+                    onchange="changeExpenseBotEntriesPageSize(this.value)"
+                    aria-label="Записей на страницу">
+                    <option value="10" selected>10 / стр.</option>
+                    <option value="50">50 / стр.</option>
+                    <option value="100">100 / стр.</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>
@@ -9874,7 +9890,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=767"></script>
+  <script src="/static/app.js?v=768"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
