@@ -232,7 +232,7 @@ function _permissionsMatch(newPerms) {
   const keys = [
     "can_view_feedback", "can_view_reviews", "can_view_questions",
     "can_view_chats", "sync_chats_enabled", "can_view_supplies", "can_view_any_supply",
-    "can_supply_planning", "can_supply_stock", "can_view_salary",
+    "can_supply_planning", "supply_planning_enabled", "can_supply_stock", "can_view_salary",
   ];
   return keys.every(k => Boolean(cur[k]) === Boolean(newPerms[k]));
 }
@@ -528,6 +528,7 @@ function getPermissions() {
     can_view_chats:     _b("can_view_chats", false),
     sync_chats_enabled: _b("sync_chats_enabled", false),
     can_supply_planning: _b("can_supply_planning", false),
+    supply_planning_enabled: _b("supply_planning_enabled", false),
     can_supply_stock: _b("can_supply_stock", false),
     can_stock_productions: (window.APP_PERMISSIONS || {}).can_stock_productions ?? null,
     can_view_salary:          _b("can_view_salary", false),
@@ -572,7 +573,10 @@ function canViewSection(section) {
   if (section === "supplies-poa") return permissions.can_view_supplies;
   if (section === "supplies-certificates") return permissions.can_view_supplies;
   if (section === "supplies-settings") return permissions.can_view_settings || permissions.can_view_supplies;
-  if (section === "supply-planning") return isTenantOwner() || permissions.can_supply_planning;
+  if (section === "supply-planning") {
+    return Boolean(permissions.supply_planning_enabled)
+      && (isTenantOwner() || permissions.can_supply_planning);
+  }
   if (section === "supplies-balances") return isTenantOwner() || permissions.can_supply_stock;
   return true;
 }
@@ -12494,7 +12498,8 @@ function collectManagerSupplyPermissionsFromModal() {
     can_supply_settings: Boolean(document.getElementById("managerSupplySettings")?.checked),
     can_supply_poa: Boolean(document.getElementById("managerSupplyPoa")?.checked),
     can_supply_certs: Boolean(document.getElementById("managerSupplyCerts")?.checked),
-    can_supply_planning: Boolean(document.getElementById("managerSupplyPlanningAccess")?.checked),
+    can_supply_planning: Boolean(getPermissions().supply_planning_enabled)
+      && Boolean(document.getElementById("managerSupplyPlanningAccess")?.checked),
     can_supply_stock: Boolean(document.getElementById("managerSupplyStockAccess")?.checked),
     stock_productions: _collectStockProductions(),
   };
@@ -19930,6 +19935,14 @@ document.addEventListener("DOMContentLoaded", () => {
   if (permissions.can_view_any_supply || permissions.can_supply_stock || permissions.can_supply_planning) {
     const suppliesNavLabel = document.getElementById("nav-section-supplies");
     if (suppliesNavLabel) suppliesNavLabel.style.display = "flex";
+  }
+  // Планирование: temporarily hidden for everyone unless feature flag is on.
+  if (!permissions.supply_planning_enabled) {
+    document.getElementById("section-supply-planning")?.classList.add("hidden");
+    const navPlanning = document.getElementById("nav-supply-planning");
+    if (navPlanning) navPlanning.style.display = "none";
+    const planningPermRow = document.getElementById("managerSupplyPlanningAccessRow");
+    if (planningPermRow) planningPermRow.style.display = "none";
   }
   if (permissions.can_view_supplies) {
     // "Удалить поставки" — только для владельцев/админов, не для менеджеров

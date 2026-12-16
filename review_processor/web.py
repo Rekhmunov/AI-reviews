@@ -27,7 +27,12 @@ from pydantic import BaseModel, Field
 from .auth import create_session_token, hash_password, verify_password
 
 _log = logging.getLogger(__name__)
-from .config import AppConfig, load_app_config, sync_chats_enabled
+from .config import (
+    AppConfig,
+    load_app_config,
+    supply_planning_enabled,
+    sync_chats_enabled,
+)
 from .repository import (
     AI_USAGE_ALERT_THRESHOLD,
     AI_USAGE_DAILY_LIMIT,
@@ -5355,6 +5360,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         user_id = int(user.get("id") or 0)
 
         chats_on = sync_chats_enabled()
+        planning_on = supply_planning_enabled()
         owner_sees_chats = bool(chats_on) and user_is_tenant_owner(user)
         if role in ROLE_CAN_ACCESS_SETTINGS:
             return {
@@ -5365,7 +5371,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 "can_view_supplies": True,
                 "can_view_any_supply": True,
                 "can_view_salary": True,
+                "can_supply_planning": bool(planning_on),
                 "sync_chats_enabled": chats_on,
+                "supply_planning_enabled": planning_on,
             }
 
         _perms = repository.list_manager_permissions(manager_user_id=user_id)
@@ -5388,7 +5396,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 or bool(_supply_perms.get("can_supply_poa"))
                 or bool(_supply_perms.get("can_supply_settings"))
                 or bool(_supply_perms.get("can_supply_certs"))
-                or bool(user.get("can_supply_planning"))
+                or (bool(planning_on) and bool(user.get("can_supply_planning")))
                 or bool(user.get("can_supply_stock"))
             )
 
@@ -5399,7 +5407,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "can_view_chats": can_view_chats,
             "can_view_supplies": can_view_supplies,
             "can_view_any_supply": can_view_any_supply,
-            "can_supply_planning": bool(user.get("can_supply_planning")) or role in ROLE_CAN_ACCESS_SETTINGS,
+            "can_supply_planning": bool(planning_on) and (
+                bool(user.get("can_supply_planning")) or role in ROLE_CAN_ACCESS_SETTINGS
+            ),
             "can_supply_stock": bool(user.get("can_supply_stock")) or role in ROLE_CAN_ACCESS_SETTINGS,
             "stock_productions": (lambda: (
                 __import__("json").loads(str(user.get("stock_productions") or "[]"))
@@ -5408,6 +5418,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "can_salary_report": bool(user.get("can_salary_report")),
             "can_salary_zp_export": bool(user.get("can_salary_zp_export")),
             "sync_chats_enabled": chats_on,
+            "supply_planning_enabled": planning_on,
             "salary_productions": (lambda: (
                 __import__("json").loads(str(user.get("salary_productions") or "[]"))
             ) if not (role in ROLE_CAN_ACCESS_SETTINGS) else None)(),
@@ -7142,12 +7153,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Применимо только для менеджера")
         try:
             sources = {str(k): v for k, v in (payload.supply_sources or {}).items()}
+            planning_allowed = bool(supply_planning_enabled()) and bool(payload.can_supply_planning)
             has_any_supply = (
                 payload.can_supplies
                 or payload.can_supply_settings
                 or payload.can_supply_poa
                 or payload.can_supply_certs
-                or payload.can_supply_planning
+                or planning_allowed
                 or payload.can_supply_stock
                 or any(
                     (
@@ -7173,7 +7185,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             with repository._connect() as _conn:
                 _conn.execute(
                     repository._sql("UPDATE users SET can_supply_planning = ? WHERE id = ?"),
-                    (repository._bool_db(payload.can_supply_planning), target_user_id),
+                    (repository._bool_db(planning_allowed), target_user_id),
                 )
             repository._ensure_supply_tables()
             repository.set_user_can_supply_stock(
@@ -26220,7 +26232,10 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
         role in ROLE_CAN_ACCESS_SETTINGS
         or bool(_supply_perms.get("can_supply_certs"))
     )
-    can_supply_planning = is_tenant_owner or bool(user.get("can_supply_planning"))
+    planning_on = supply_planning_enabled()
+    can_supply_planning = bool(planning_on) and (
+        is_tenant_owner or bool(user.get("can_supply_planning"))
+    )
     can_supply_stock = is_tenant_owner or bool(user.get("can_supply_stock"))
     import json as _json_stock
     if is_tenant_owner:
@@ -26361,6 +26376,7 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
             "CAN_VIEW_CHATS": "true" if can_view_chats else "false",
             "SYNC_CHATS_ENABLED": "true" if chats_sync_on else "false",
             "CAN_SUPPLY_PLANNING": "true" if can_supply_planning else "false",
+            "SUPPLY_PLANNING_ENABLED": "true" if planning_on else "false",
             "CAN_SUPPLY_STOCK": "true" if can_supply_stock else "false",
             "CAN_STOCK_PRODUCTIONS": _stock_prods_js,
             "CAN_VIEW_SALARY": "true" if can_view_salary else "false",
