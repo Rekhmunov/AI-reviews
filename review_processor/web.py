@@ -30,6 +30,7 @@ _log = logging.getLogger(__name__)
 from .config import (
     AppConfig,
     load_app_config,
+    salary_enabled,
     supply_planning_enabled,
     sync_chats_enabled,
 )
@@ -5361,6 +5362,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
         chats_on = sync_chats_enabled()
         planning_on = supply_planning_enabled()
+        salary_on = salary_enabled()
         owner_sees_chats = bool(chats_on) and user_is_tenant_owner(user)
         if role in ROLE_CAN_ACCESS_SETTINGS:
             return {
@@ -5370,10 +5372,14 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 "can_view_chats": owner_sees_chats,
                 "can_view_supplies": True,
                 "can_view_any_supply": True,
-                "can_view_salary": True,
+                "can_view_salary": bool(salary_on),
+                "can_view_salary_settings": bool(salary_on),
+                "can_view_salary_report": bool(salary_on),
+                "can_view_salary_zp_export": bool(salary_on),
                 "can_supply_planning": bool(planning_on),
                 "sync_chats_enabled": chats_on,
                 "supply_planning_enabled": planning_on,
+                "salary_enabled": salary_on,
             }
 
         _perms = repository.list_manager_permissions(manager_user_id=user_id)
@@ -5414,11 +5420,15 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "stock_productions": (lambda: (
                 __import__("json").loads(str(user.get("stock_productions") or "[]"))
             ) if not (role in ROLE_CAN_ACCESS_SETTINGS) else None)(),
-            "can_view_salary": bool(user.get("can_salary")),
-            "can_salary_report": bool(user.get("can_salary_report")),
-            "can_salary_zp_export": bool(user.get("can_salary_zp_export")),
+            "can_view_salary": bool(salary_on) and bool(user.get("can_salary")),
+            "can_view_salary_settings": bool(salary_on) and bool(user.get("can_salary_settings")),
+            "can_view_salary_report": bool(salary_on) and bool(user.get("can_salary_report")),
+            "can_view_salary_zp_export": bool(salary_on) and bool(user.get("can_salary_zp_export")),
+            "can_salary_report": bool(salary_on) and bool(user.get("can_salary_report")),
+            "can_salary_zp_export": bool(salary_on) and bool(user.get("can_salary_zp_export")),
             "sync_chats_enabled": chats_on,
             "supply_planning_enabled": planning_on,
+            "salary_enabled": salary_on,
             "salary_productions": (lambda: (
                 __import__("json").loads(str(user.get("salary_productions") or "[]"))
             ) if not (role in ROLE_CAN_ACCESS_SETTINGS) else None)(),
@@ -7205,6 +7215,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         request: Request,
     ) -> dict[str, object]:
         owner = _require_tenant_owner(request)
+        if not salary_enabled():
+            raise HTTPException(status_code=403, detail="Зарплата временно отключена")
         target = _target_user_for_admin_scope(actor=owner, target_user_id=target_user_id)
         if int(target["id"]) == int(owner["id"]):
             raise HTTPException(status_code=400, detail="Для владельца права не меняются")
@@ -7826,6 +7838,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     def _require_salary_access(request: Request) -> dict[str, object]:
         """Allow tenant owner OR manager with can_salary."""
+        if not salary_enabled():
+            raise HTTPException(status_code=403, detail="Зарплата временно отключена")
         user = _require_user(request)
         role = str(user.get("role") or "").strip().lower()
         if role in ROLE_CAN_ACCESS_SETTINGS:
@@ -26279,10 +26293,19 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
     can_view_chats = bool(chats_sync_on) and bool(is_tenant_owner)
     if can_view_chats:
         can_view_feedback = True
-    can_view_salary = is_tenant_owner or bool(user.get("can_salary"))
-    can_view_salary_settings = is_tenant_owner or bool(user.get("can_salary_settings"))
-    can_view_salary_report = is_tenant_owner or bool(user.get("can_salary_report"))
-    can_view_salary_zp_export = is_tenant_owner or bool(user.get("can_salary_zp_export"))
+    salary_on = salary_enabled()
+    can_view_salary = bool(salary_on) and (
+        is_tenant_owner or bool(user.get("can_salary"))
+    )
+    can_view_salary_settings = bool(salary_on) and (
+        is_tenant_owner or bool(user.get("can_salary_settings"))
+    )
+    can_view_salary_report = bool(salary_on) and (
+        is_tenant_owner or bool(user.get("can_salary_report"))
+    )
+    can_view_salary_zp_export = bool(salary_on) and (
+        is_tenant_owner or bool(user.get("can_salary_zp_export"))
+    )
     import json as _json_salary
     _raw_prods = user.get("salary_productions")
     if is_tenant_owner:
@@ -26383,6 +26406,7 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
             "CAN_VIEW_SALARY_SETTINGS": "true" if can_view_salary_settings else "false",
             "CAN_VIEW_SALARY_REPORT": "true" if can_view_salary_report else "false",
             "CAN_VIEW_SALARY_ZP_EXPORT": "true" if can_view_salary_zp_export else "false",
+            "SALARY_ENABLED": "true" if salary_on else "false",
             "CAN_SALARY_PRODUCTIONS": _salary_prods_js,
             "HIDE_FEEDBACK_SECTION": "" if (can_view_feedback or can_view_settings or can_view_analytics) else "style=\"display:none\"",
             "IS_ADMIN": "true" if role == ROLE_ADMIN else "false",

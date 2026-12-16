@@ -28,6 +28,9 @@ class AppConfig:
     # When False: hide Поставки → Планирование for everyone. Code stays in place.
     # Re-enable via FEEDPILOT_SUPPLY_PLANNING_ENABLED=1.
     supply_planning_enabled: bool
+    # When False: hide Зарплата (nav + sections + team grants) for everyone.
+    # Re-enable via FEEDPILOT_SALARY_ENABLED=1.
+    salary_enabled: bool
 
     @property
     def is_production(self) -> bool:
@@ -46,6 +49,11 @@ def sync_chats_enabled() -> bool:
 def supply_planning_enabled() -> bool:
     """Поставки → Планирование. Off unless ``FEEDPILOT_SUPPLY_PLANNING_ENABLED=1``."""
     return _env_bool("FEEDPILOT_SUPPLY_PLANNING_ENABLED", False)
+
+
+def salary_enabled() -> bool:
+    """Зарплата section. Off unless ``FEEDPILOT_SALARY_ENABLED=1``."""
+    return _env_bool("FEEDPILOT_SALARY_ENABLED", False)
 
 
 def load_app_config() -> AppConfig:
@@ -67,4 +75,5 @@ def load_app_config() -> AppConfig:
         self_registration_enabled=self_registration_enabled,
         sync_chats_enabled=sync_chats_enabled(),
         supply_planning_enabled=supply_planning_enabled(),
+        salary_enabled=salary_enabled(),
     )

@@ -232,7 +232,8 @@ function _permissionsMatch(newPerms) {
   const keys = [
     "can_view_feedback", "can_view_reviews", "can_view_questions",
     "can_view_chats", "sync_chats_enabled", "can_view_supplies", "can_view_any_supply",
-    "can_supply_planning", "supply_planning_enabled", "can_supply_stock", "can_view_salary",
+    "can_supply_planning", "supply_planning_enabled", "can_supply_stock",
+    "can_view_salary", "salary_enabled",
   ];
   return keys.every(k => Boolean(cur[k]) === Boolean(newPerms[k]));
 }
@@ -535,6 +536,7 @@ function getPermissions() {
     can_view_salary_settings: _b("can_view_salary_settings", false),
     can_view_salary_report: _b("can_view_salary_report", false),
     can_view_salary_zp_export: _b("can_view_salary_zp_export", false),
+    salary_enabled:           _b("salary_enabled", false),
     can_salary_productions: (window.APP_PERMISSIONS || {}).can_salary_productions ?? null,
     is_admin:           _b("is_admin", false),
   };
@@ -562,8 +564,14 @@ function canViewSection(section) {
   if (section === "reviews")      return permissions.can_view_reviews;
   if (section === "conversations") return permissions.can_view_questions;
   if (section === "chats")        return isChatSyncEnabled();
-  if (section === "salary")         return permissions.can_view_salary || isTenantOwner();
-  if (section === "salary-settings") return isTenantOwner() || permissions.can_view_salary_settings;
+  if (section === "salary") {
+    return Boolean(permissions.salary_enabled)
+      && (permissions.can_view_salary || isTenantOwner());
+  }
+  if (section === "salary-settings") {
+    return Boolean(permissions.salary_enabled)
+      && (isTenantOwner() || permissions.can_view_salary_settings);
+  }
   if (section === "bots-expense") return isTenantOwner();
   if (section === "ads-campaigns" || section === "ads-sources") return isTenantOwner();
   if (section === "supplies-wb")  return permissions.can_view_wb_supplies || (permissions.can_view_supplies && isTenantOwner());
@@ -697,10 +705,11 @@ function initNavGroups() {
     _applyNavGroup("supplies", collapsed, false);
   }
 
-  // Salary section: visible only if user has salary access or is tenant owner
+  // Salary section: feature flag + user salary access / tenant owner
   const salaryHeader = document.getElementById("nav-group-salary-header");
   const salaryWrapper = document.getElementById("nav-group-salary");
-  const hasSalaryAccess = perms.can_view_salary || perms.can_view_salary_settings || isTenantOwner();
+  const hasSalaryAccess = Boolean(perms.salary_enabled)
+    && (perms.can_view_salary || perms.can_view_salary_settings || isTenantOwner());
   if (hasSalaryAccess) {
     if (salaryHeader) salaryHeader.style.display = "";
     // Set nav item visibility BEFORE _applyNavGroup so scrollHeight
@@ -19763,8 +19772,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const feedbackLabel = document.querySelector(".sidebar-nav .nav-section-label");
     if (feedbackLabel) feedbackLabel.style.display = "none";
   }
-  if (!permissions.can_view_salary && !isTenantOwner()) {
+  if (!permissions.salary_enabled || (!permissions.can_view_salary && !isTenantOwner())) {
     document.getElementById("section-salary")?.classList.add("hidden");
+  }
+  if (!permissions.salary_enabled) {
+    document.getElementById("section-salary-settings")?.classList.add("hidden");
+    const salaryPerm = document.getElementById("managerSalaryPermSection");
+    if (salaryPerm) salaryPerm.style.display = "none";
   }
   const savedSettingsTab = readStoredUiState(ACTIVE_SETTINGS_TAB_STORAGE_KEY);
   let initialSettingsTab = SETTINGS_TAB_IDS.includes(savedSettingsTab) ? savedSettingsTab : "sources";
