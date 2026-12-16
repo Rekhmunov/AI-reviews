@@ -20455,6 +20455,102 @@ window.loadSupplyContractors = loadSupplyContractors;
 
 // ── Supply PoA Records ────────────────────────────────────────────────────
 let _poaRecords = [];
+const POA_PAGE_SIZES = [30, 50, 100];
+let _poaPage = 1;
+let _poaPageSize = 50;
+
+function _poaOnFilterChange() {
+  _poaPage = 1;
+  renderPoATable();
+}
+window._poaOnFilterChange = _poaOnFilterChange;
+
+function _poaFilteredRows() {
+  const cf = (document.getElementById("poaContractorFilter")?.value || "").trim();
+  const df = (document.getElementById("poaDriverFilter")?.value || "").trim();
+  const sq = (document.getElementById("poaSearch")?.value || "").toLowerCase();
+
+  let rows = _poaRecords;
+  if (cf) rows = rows.filter(r => String(r.contractor_id) === cf);
+  if (df) {
+    if (df.startsWith("d:")) {
+      const driverId = df.slice(2);
+      rows = rows.filter(r => String(r.driver_id) === driverId);
+    } else if (df.startsWith("m:")) {
+      const manualName = df.slice(2);
+      rows = rows.filter(r => (r.driver_manual_name || "").trim() === manualName);
+    }
+  }
+  if (sq) {
+    rows = rows.filter(r =>
+      (r.le_short||"").toLowerCase().includes(sq) ||
+      (r.c_name||"").toLowerCase().includes(sq) ||
+      (r.d_full||"").toLowerCase().includes(sq) ||
+      (r.driver_manual_name||"").toLowerCase().includes(sq)
+    );
+  }
+  return rows;
+}
+
+function _poaTotalPages(total) {
+  const size = Math.max(1, Number(_poaPageSize) || 50);
+  return Math.max(1, Math.ceil(Math.max(0, Number(total) || 0) / size));
+}
+
+function _poaPageSlice(rows) {
+  const total = (rows || []).length;
+  const size = Math.max(1, Number(_poaPageSize) || 50);
+  const pages = _poaTotalPages(total);
+  if (_poaPage > pages) _poaPage = pages;
+  if (_poaPage < 1) _poaPage = 1;
+  const start = (_poaPage - 1) * size;
+  return {
+    total,
+    pages,
+    page: _poaPage,
+    start,
+    rows: (rows || []).slice(start, start + size),
+  };
+}
+
+function _poaSyncPagination(total) {
+  const pages = _poaTotalPages(total);
+  if (_poaPage > pages) _poaPage = pages;
+  const info = document.getElementById("poaInfo");
+  const pageInfo = document.getElementById("poaPageInfo");
+  const prevBtn = document.getElementById("poaPrevBtn");
+  const nextBtn = document.getElementById("poaNextBtn");
+  const sizeSel = document.getElementById("poaPageSizeSelect");
+  if (info) {
+    info.textContent = total
+      ? `Всего: ${total}`
+      : "Доверенности не найдены";
+  }
+  if (pageInfo) pageInfo.textContent = `${_poaPage} / ${pages}`;
+  if (prevBtn) prevBtn.disabled = _poaPage <= 1;
+  if (nextBtn) nextBtn.disabled = _poaPage >= pages || total === 0;
+  if (sizeSel && String(sizeSel.value) !== String(_poaPageSize)) {
+    sizeSel.value = String(_poaPageSize);
+  }
+}
+
+function poaChangePage(delta) {
+  const total = _poaFilteredRows().length;
+  const pages = _poaTotalPages(total);
+  const next = Math.max(1, Math.min(pages, _poaPage + Number(delta || 0)));
+  if (next === _poaPage) return;
+  _poaPage = next;
+  renderPoATable();
+}
+window.poaChangePage = poaChangePage;
+
+function changePoaPageSize(v) {
+  const n = Number(v) || 50;
+  _poaPageSize = POA_PAGE_SIZES.includes(n) ? n : 50;
+  _poaPage = 1;
+  renderPoATable();
+}
+window.changePoaPageSize = changePoaPageSize;
 
 async function loadPoARecords() {
   const res = await fetch("/api/supply-poa-records").catch(() => null);
@@ -20477,7 +20573,7 @@ function _populatePoAFilters() {
     .sort((a, b) => (a[1]||"").localeCompare(b[1]||"", "ru"))
     .forEach(([id, name]) => contractorOpts.push({ value: String(id), label: name }));
 
-  ssPopulate("poaContractorFilterWrap", contractorOpts, () => renderPoATable());
+  ssPopulate("poaContractorFilterWrap", contractorOpts, () => _poaOnFilterChange());
 
   // Drivers: catalog (d:id) + manual (m:name)
   const driverOpts = [{ value: "", label: "Все водители" }];
@@ -20497,43 +20593,25 @@ function _populatePoAFilters() {
     .sort((a, b) => a.localeCompare(b, "ru"))
     .forEach(name => driverOpts.push({ value: `m:${name}`, label: name }));
 
-  ssPopulate("poaDriverFilterWrap", driverOpts, () => renderPoATable());
+  ssPopulate("poaDriverFilterWrap", driverOpts, () => _poaOnFilterChange());
 }
 
 function renderPoATable() {
   const tbody = document.getElementById("poaTbody");
   if (!tbody) return;
-  const cf = (document.getElementById("poaContractorFilter")?.value || "").trim();
-  const df = (document.getElementById("poaDriverFilter")?.value || "").trim();
-  const sq = (document.getElementById("poaSearch")?.value || "").toLowerCase();
+  const filtered = _poaFilteredRows();
+  const page = _poaPageSlice(filtered);
+  _poaSyncPagination(page.total);
 
-  let rows = _poaRecords;
-  if (cf) rows = rows.filter(r => String(r.contractor_id) === cf);
-  if (df) {
-    if (df.startsWith("d:")) {
-      const driverId = df.slice(2);
-      rows = rows.filter(r => String(r.driver_id) === driverId);
-    } else if (df.startsWith("m:")) {
-      const manualName = df.slice(2);
-      rows = rows.filter(r => (r.driver_manual_name || "").trim() === manualName);
-    }
-  }
-  if (sq) rows = rows.filter(r =>
-    (r.le_short||"").toLowerCase().includes(sq) ||
-    (r.c_name||"").toLowerCase().includes(sq) ||
-    (r.d_full||"").toLowerCase().includes(sq) ||
-    (r.driver_manual_name||"").toLowerCase().includes(sq)
-  );
-
-  if (!rows.length) {
+  if (!page.total) {
     tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Доверенности не найдены</td></tr>';
     return;
   }
   tbody.innerHTML = "";
-  rows.forEach((r, i) => {
+  page.rows.forEach((r, i) => {
     const tr = document.createElement("tr");
     tr.innerHTML = `
-      <td>${i+1}</td>
+      <td>${page.start + i + 1}</td>
       <td>${esc(r.poa_date||"")}</td>
       <td>${esc(r.le_short||"")}</td>
       <td>${esc(r.c_name||"")}</td>
@@ -22423,8 +22501,11 @@ function _ttnFilteredRows() {
 }
 
 let _ttnSelectedIds = new Set();
+const TTN_PAGE_SIZES = [30, 50, 100];
+/** @deprecated kept for tests / callers; use `_ttnPageSize`. */
 const TTN_PAGE_SIZE = 50;
 let _ttnPage = 1;
+let _ttnPageSize = 50;
 
 function _ttnOnFilterChange() {
   _ttnPage = 1;
@@ -22433,20 +22514,22 @@ function _ttnOnFilterChange() {
 window._ttnOnFilterChange = _ttnOnFilterChange;
 
 function _ttnTotalPages(total) {
-  return Math.max(1, Math.ceil(Math.max(0, Number(total) || 0) / TTN_PAGE_SIZE));
+  const size = Math.max(1, Number(_ttnPageSize) || TTN_PAGE_SIZE);
+  return Math.max(1, Math.ceil(Math.max(0, Number(total) || 0) / size));
 }
 
 function _ttnPageSlice(rows) {
   const total = (rows || []).length;
+  const size = Math.max(1, Number(_ttnPageSize) || TTN_PAGE_SIZE);
   const pages = _ttnTotalPages(total);
   if (_ttnPage > pages) _ttnPage = pages;
   if (_ttnPage < 1) _ttnPage = 1;
-  const start = (_ttnPage - 1) * TTN_PAGE_SIZE;
+  const start = (_ttnPage - 1) * size;
   return {
     total,
     pages,
     page: _ttnPage,
-    rows: (rows || []).slice(start, start + TTN_PAGE_SIZE),
+    rows: (rows || []).slice(start, start + size),
   };
 }
 
@@ -22457,6 +22540,7 @@ function _ttnSyncPagination(total) {
   const pageInfo = document.getElementById("ttnPageInfo");
   const prevBtn = document.getElementById("ttnPrevBtn");
   const nextBtn = document.getElementById("ttnNextBtn");
+  const sizeSel = document.getElementById("ttnPageSizeSelect");
   if (info) {
     info.textContent = total
       ? `Всего: ${total}`
@@ -22465,6 +22549,9 @@ function _ttnSyncPagination(total) {
   if (pageInfo) pageInfo.textContent = `${_ttnPage} / ${pages}`;
   if (prevBtn) prevBtn.disabled = _ttnPage <= 1;
   if (nextBtn) nextBtn.disabled = _ttnPage >= pages || total === 0;
+  if (sizeSel && String(sizeSel.value) !== String(_ttnPageSize)) {
+    sizeSel.value = String(_ttnPageSize);
+  }
 }
 
 function ttnChangePage(delta) {
@@ -22476,6 +22563,14 @@ function ttnChangePage(delta) {
   renderTtnTable();
 }
 window.ttnChangePage = ttnChangePage;
+
+function changeTtnPageSize(v) {
+  const n = Number(v) || 50;
+  _ttnPageSize = TTN_PAGE_SIZES.includes(n) ? n : 50;
+  _ttnPage = 1;
+  renderTtnTable();
+}
+window.changeTtnPageSize = changeTtnPageSize;
 
 function _ttnSyncSelectAllCheckbox(visibleRows) {
   const master = document.getElementById("ttnSelectAll");
