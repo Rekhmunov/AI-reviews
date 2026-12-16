@@ -47575,16 +47575,34 @@ let _expenseBotCategories = [];
 let _expenseBotCategoriesExpanded = false;
 let _expenseBotCategoriesReorderBusy = false;
 
+function _expenseBotSyncCategoriesCount(n) {
+  const countEl = document.getElementById("expenseBotCategoriesCount");
+  if (!countEl) return;
+  const total = Math.max(0, Number(n) || 0);
+  if (total > 0) {
+    countEl.textContent = String(total);
+    countEl.hidden = false;
+  } else {
+    countEl.textContent = "";
+    countEl.hidden = true;
+  }
+}
+
 function _renderExpenseBotCategories() {
   const tbody = document.getElementById("expenseBotCategoriesTbody");
   const toggleWrap = document.getElementById("expenseBotCategoriesToggleWrap");
   const toggleBtn = document.getElementById("expenseBotCategoriesToggleBtn");
   if (!tbody) return;
   const items = Array.isArray(_expenseBotCategories) ? _expenseBotCategories : [];
+  _expenseBotSyncCategoriesCount(items.length);
   if (!items.length) {
     tbody.innerHTML = '<tr><td colspan="4" class="muted">Категорий пока нет — добавьте первую</td></tr>';
     if (toggleWrap) toggleWrap.classList.add("hidden");
-    _expenseBotSetInfo("expenseBotCategoriesInfo", "");
+    // Keep info line for save/error toasts only — not for the count.
+    const info = document.getElementById("expenseBotCategoriesInfo");
+    if (info && !info.classList.contains("ok") && !info.classList.contains("err")) {
+      _expenseBotSetInfo("expenseBotCategoriesInfo", "");
+    }
     return;
   }
   const showAll = _expenseBotCategoriesExpanded || items.length <= EXPENSE_BOT_CATEGORIES_VISIBLE;
@@ -47645,7 +47663,10 @@ function _renderExpenseBotCategories() {
       toggleWrap.classList.add("hidden");
     }
   }
-  _expenseBotSetInfo("expenseBotCategoriesInfo", `Категорий: ${items.length}`);
+  const info = document.getElementById("expenseBotCategoriesInfo");
+  if (info && !info.classList.contains("ok") && !info.classList.contains("err")) {
+    _expenseBotSetInfo("expenseBotCategoriesInfo", "");
+  }
 }
 
 function toggleExpenseBotCategoriesExpand() {
@@ -47668,6 +47689,7 @@ async function loadExpenseBotCategories() {
     _renderExpenseBotCategories();
   } catch (err) {
     _expenseBotCategories = [];
+    _expenseBotSyncCategoriesCount(0);
     tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(err.message || err)}</td></tr>`;
     const toggleWrap = document.getElementById("expenseBotCategoriesToggleWrap");
     if (toggleWrap) toggleWrap.classList.add("hidden");

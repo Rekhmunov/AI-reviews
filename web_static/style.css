@@ -22852,6 +22852,17 @@ body.ttn-col-resizing {
   font-size: 15px;
   font-weight: 650;
 }
+.bots-expense-panel-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.bots-expense-panel-count {
+  color: #64748b;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .bots-expense-panel-toolbar {
   margin-bottom: 8px;
   align-items: center;

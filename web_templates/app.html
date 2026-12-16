@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=467" />
+  <link rel="stylesheet" href="/static/style.css?v=468" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8121,7 +8121,10 @@
         <div class="bots-expense-stack">
           <div class="panel bots-expense-panel">
             <div class="row row-between bots-expense-panel-toolbar">
-              <h4 class="no-margin">Категории</h4>
+              <h4 class="no-margin bots-expense-panel-title">
+                Категории
+                <span id="expenseBotCategoriesCount" class="bots-expense-panel-count" hidden></span>
+              </h4>
               <div class="row bots-expense-add-row">
                 <input id="expenseBotCategoryShortName" type="text" maxlength="64"
                   placeholder="Название в боте" title="Компактное название для кнопок в Max"
@@ -9871,7 +9874,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=766"></script>
+  <script src="/static/app.js?v=767"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
