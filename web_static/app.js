@@ -47477,6 +47477,19 @@ function toggleExpenseBotPanel(panelKey) {
 window.toggleExpenseBotPanel = toggleExpenseBotPanel;
 window.setExpenseBotPanelOpen = setExpenseBotPanelOpen;
 
+function onExpenseBotPanelClick(event, panelKey) {
+  if (!event || !panelKey) return;
+  const cfg = _EXPENSE_BOT_PANEL_IDS[panelKey];
+  if (!cfg) return;
+  const body = document.getElementById(cfg.body);
+  // Clicks inside expanded content should not collapse the panel.
+  if (body && !body.hidden && body.contains(event.target)) return;
+  // Toolbar button already toggles via its own handler.
+  if (event.target.closest && event.target.closest(".bots-expense-panel-toggle")) return;
+  toggleExpenseBotPanel(panelKey);
+}
+window.onExpenseBotPanelClick = onExpenseBotPanelClick;
+
 function _expenseBotEnsureAnalysisDates() {
   const to = document.getElementById("expenseBotAnalysisTo");
   const from = document.getElementById("expenseBotAnalysisFrom");

@@ -22878,30 +22878,29 @@ body.ttn-col-resizing {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.bots-expense-panel-toolbar {
-  margin-bottom: 0;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.bots-expense-panel:not(.is-collapsed) .bots-expense-panel-toolbar {
-  margin-bottom: 8px;
-}
-.bots-expense-panel-toggle {
-  display: inline-flex;
+.bots-expense-panel-toolbar.bots-expense-panel-toggle {
+  display: flex;
+  width: 100%;
   align-items: center;
   gap: 8px;
-  margin: 0;
-  padding: 0;
+  margin: 0 0 0;
+  padding: 4px 0;
   border: 0;
+  border-radius: 0;
   background: none;
   box-shadow: none;
-  min-height: 0;
+  min-height: 40px;
   height: auto;
   line-height: 1.25;
   color: inherit;
   cursor: pointer;
   text-align: left;
+}
+.bots-expense-panel:not(.is-collapsed) .bots-expense-panel-toolbar {
+  margin-bottom: 8px;
+}
+.bots-expense-panel.is-collapsed {
+  cursor: pointer;
 }
 .bots-expense-panel-toggle:hover,
 .bots-expense-panel-toggle:focus-visible {

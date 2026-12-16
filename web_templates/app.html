@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=476" />
+  <link rel="stylesheet" href="/static/style.css?v=477" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8118,16 +8118,15 @@
         </div>
 
         <div class="bots-expense-stack">
-          <div class="panel bots-expense-panel" id="expenseBotAnalysisPanel" data-panel="analysis">
-            <div class="row bots-expense-panel-toolbar">
-              <button type="button" class="bots-expense-panel-toggle"
-                      id="expenseBotAnalysisToggle"
-                      aria-expanded="true" aria-controls="expenseBotAnalysisBody"
-                      onclick="toggleExpenseBotPanel('analysis')">
-                <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
-                <h4 class="no-margin bots-expense-panel-title">Анализ</h4>
-              </button>
-            </div>
+          <div class="panel bots-expense-panel" id="expenseBotAnalysisPanel" data-panel="analysis"
+               onclick="onExpenseBotPanelClick(event, 'analysis')">
+            <button type="button" class="bots-expense-panel-toolbar bots-expense-panel-toggle"
+                    id="expenseBotAnalysisToggle"
+                    aria-expanded="true" aria-controls="expenseBotAnalysisBody"
+                    onclick="toggleExpenseBotPanel('analysis')">
+              <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
+              <h4 class="no-margin bots-expense-panel-title">Анализ</h4>
+            </button>
             <div id="expenseBotAnalysisBody" class="bots-expense-panel-body">
               <div class="row bots-expense-analysis-filters">
                 <label class="wfg-label" for="expenseBotAnalysisFrom">С</label>
@@ -8170,19 +8169,18 @@
             </div>
           </div>
 
-          <div class="panel bots-expense-panel is-collapsed" id="expenseBotCategoriesPanel" data-panel="categories">
-            <div class="row bots-expense-panel-toolbar">
-              <button type="button" class="bots-expense-panel-toggle"
-                      id="expenseBotCategoriesToggle"
-                      aria-expanded="false" aria-controls="expenseBotCategoriesBody"
-                      onclick="toggleExpenseBotPanel('categories')">
-                <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
-                <h4 class="no-margin bots-expense-panel-title">
-                  Категории
-                  <span id="expenseBotCategoriesCount" class="bots-expense-panel-count" hidden></span>
-                </h4>
-              </button>
-            </div>
+          <div class="panel bots-expense-panel is-collapsed" id="expenseBotCategoriesPanel" data-panel="categories"
+               onclick="onExpenseBotPanelClick(event, 'categories')">
+            <button type="button" class="bots-expense-panel-toolbar bots-expense-panel-toggle"
+                    id="expenseBotCategoriesToggle"
+                    aria-expanded="false" aria-controls="expenseBotCategoriesBody"
+                    onclick="toggleExpenseBotPanel('categories')">
+              <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
+              <h4 class="no-margin bots-expense-panel-title">
+                Категории
+                <span id="expenseBotCategoriesCount" class="bots-expense-panel-count" hidden></span>
+              </h4>
+            </button>
             <div id="expenseBotCategoriesBody" class="bots-expense-panel-body" hidden>
               <div class="row bots-expense-categories-actions">
                 <button type="button" onclick="openExpenseBotAddCategoryModal()">Добавить категорию</button>
@@ -8210,16 +8208,15 @@
             </div>
           </div>
 
-          <div class="panel bots-expense-panel is-collapsed" id="expenseBotEntriesPanel" data-panel="entries">
-            <div class="row bots-expense-panel-toolbar">
-              <button type="button" class="bots-expense-panel-toggle"
-                      id="expenseBotEntriesToggle"
-                      aria-expanded="false" aria-controls="expenseBotEntriesBody"
-                      onclick="toggleExpenseBotPanel('entries')">
-                <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
-                <h4 class="no-margin bots-expense-panel-title">Последние записи</h4>
-              </button>
-            </div>
+          <div class="panel bots-expense-panel is-collapsed" id="expenseBotEntriesPanel" data-panel="entries"
+               onclick="onExpenseBotPanelClick(event, 'entries')">
+            <button type="button" class="bots-expense-panel-toolbar bots-expense-panel-toggle"
+                    id="expenseBotEntriesToggle"
+                    aria-expanded="false" aria-controls="expenseBotEntriesBody"
+                    onclick="toggleExpenseBotPanel('entries')">
+              <span class="bots-expense-panel-caret" aria-hidden="true">▾</span>
+              <h4 class="no-margin bots-expense-panel-title">Последние записи</h4>
+            </button>
             <div id="expenseBotEntriesBody" class="bots-expense-panel-body" hidden>
               <div class="row bots-expense-entries-actions">
                 <button type="button" onclick="openExpenseBotAddEntryModal()">Добавить запись</button>
@@ -9913,7 +9910,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=770"></script>
+  <script src="/static/app.js?v=771"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
