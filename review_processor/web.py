@@ -5919,6 +5919,35 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=status, detail=msg) from exc
         return payload
 
+    @app.get("/api/ads/campaigns/{advert_id}/stats")
+    def get_ads_campaign_stats(
+        advert_id: int,
+        request: Request,
+        source_id: int,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> dict[str, object]:
+        """Daily DRR, views, bid and autopilot log for one campaign."""
+        owner = _require_tenant_owner(request)
+        try:
+            if date_from or date_to:
+                d_from = ads_wb_mod.parse_iso_date(date_from, field="date_from")
+                d_to = ads_wb_mod.parse_iso_date(date_to, field="date_to")
+            else:
+                d_from, d_to = ads_wb_mod.default_period()
+            return ads_autopilot_mod.campaign_stats_history(
+                repository,
+                user_id=_tenant_owner_id(owner),
+                source_id=int(source_id),
+                advert_id=int(advert_id),
+                date_from=d_from,
+                date_to=d_to,
+            )
+        except ValueError as exc:
+            msg = str(exc)
+            status = 404 if "не найдена" in msg.lower() else 400
+            raise HTTPException(status_code=status, detail=msg) from exc
+
     @app.get("/api/ads/autopilot/settings")
     def get_ads_autopilot_settings(request: Request) -> dict[str, object]:
         owner = _require_tenant_owner(request)

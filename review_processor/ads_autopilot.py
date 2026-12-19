@@ -1671,3 +1671,113 @@ class AdsAutopilotDailyScheduler:
                     _log.info("AdsAutopilotDailyScheduler: ran=%s", ran)
             except Exception as exc:  # noqa: BLE001
                 _log.warning("AdsAutopilotDailyScheduler loop error: %s", exc)
+
+
+def _log_created_msk_date(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        stamp = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    return msk_now(stamp).date()
+
+
+def bid_kopecks_on_day(
+    day: date,
+    *,
+    current_bid_kopecks: int | None,
+    changes: list[dict[str, Any]],
+) -> int | None:
+    """Bid at the end of a Moscow day, walking applied changes backward."""
+    bid = current_bid_kopecks
+    ordered = sorted(
+        changes,
+        key=lambda item: str(item.get("created_at") or ""),
+    )
+    for change in reversed(ordered):
+        change_day = _log_created_msk_date(change.get("created_at"))
+        if change_day is None or change_day <= day:
+            break
+        old_bid = change.get("old_bid_kopecks")
+        try:
+            bid = int(old_bid) if old_bid is not None else bid
+        except (TypeError, ValueError):
+            pass
+    return bid
+
+
+def campaign_stats_history(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    date_from: date,
+    date_to: date,
+) -> dict[str, Any]:
+    """Daily DRR, views and reconstructed bid, plus this campaign's autopilot log."""
+    detail = ads_wb.get_campaign_detail(
+        repo,
+        user_id=user_id,
+        source_id=source_id,
+        advert_id=advert_id,
+        date_from=date_from,
+        date_to=date_to,
+        live=False,
+    )
+    camp = _load_campaign(
+        repo, user_id=user_id, source_id=source_id, advert_id=advert_id
+    )
+    current_bid = _primary_search_bid_kopecks(camp) if camp else None
+    logs = list_log(
+        repo,
+        user_id=user_id,
+        source_id=source_id,
+        advert_id=advert_id,
+        limit=200,
+    )
+    changes = [
+        row
+        for row in logs
+        if row.get("applied")
+        and str(row.get("action") or "") in ("lower", "raise")
+        and row.get("old_bid_kopecks") is not None
+    ]
+    daily = []
+    for row in detail.get("daily") or []:
+        raw_day = str(row.get("date") or "")[:10]
+        try:
+            day = date.fromisoformat(raw_day)
+        except ValueError:
+            continue
+        daily.append(
+            {
+                "date": raw_day,
+                "drr_pct": row.get("drr_pct"),
+                "views": int(row.get("views") or 0),
+                "bid_kopecks": bid_kopecks_on_day(
+                    day,
+                    current_bid_kopecks=current_bid,
+                    changes=changes,
+                ),
+            }
+        )
+    campaign = detail.get("campaign") or {}
+    return {
+        "campaign": {
+            "source_id": source_id,
+            "advert_id": advert_id,
+            "name": campaign.get("name") or f"РК {advert_id}",
+        },
+        "date_from": date_from.isoformat(),
+        "date_to": date_to.isoformat(),
+        "current_bid_kopecks": current_bid,
+        "daily": daily,
+        "log": logs,
+    }

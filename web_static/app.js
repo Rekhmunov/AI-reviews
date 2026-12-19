@@ -48512,7 +48512,7 @@ const ADS_CAMPAIGNS_DEFAULT_COL_WIDTHS = {
   sum_price: 136,
   orders: 96,
   drr: 96,
-  autopilot: 124,
+  autopilot: 168,
 };
 const ADS_STATUS_FILTER_OPTIONS = [
   { value: "9", label: "Активна" },
@@ -48801,6 +48801,7 @@ function _adsLoadCampaignsColWidths() {
   } catch (_err) {
     /* ignore */
   }
+  if (defaults.autopilot < 156) defaults.autopilot = 168;
   return defaults;
 }
 
@@ -49087,12 +49088,27 @@ function _adsPaintCampaigns(items, kpi, opts) {
       <td class="ads-campaigns-num">${esc(ordersLabel)}</td>
       <td class="ads-campaigns-num" title="ДРР = расход / сумма заказов × 100">${esc(_adsFormatDrr(row.drr_pct))}</td>
       <td>
-        <button type="button" class="secondary ads-campaigns-ap-btn"
-          data-ads-ap="1"
-          title="Настройки автопилота">${esc(apLabel)}</button>
+        <div class="ads-campaigns-ap-cell">
+          <button type="button" class="secondary ads-campaigns-ap-btn"
+            data-ads-ap="1"
+            title="Настройки автопилота">${esc(apLabel)}</button>
+          <button type="button" class="ads-campaigns-stats-btn"
+            data-ads-stats="1"
+            title="Статистика кампании"
+            aria-label="Статистика кампании">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M4 19h16v2H4v-2Zm2-3h2v-6H6v6Zm5 0h2V8h-2v8Zm5 0h2V5h-2v11Z"/>
+            </svg>
+          </button>
+        </div>
       </td>
     `;
     tr.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("[data-ads-stats]")) {
+        ev.stopPropagation();
+        openAdsCampaignStats(Number(row.source_id), Number(row.advert_id), row.name || "");
+        return;
+      }
       if (ev.target && ev.target.closest && ev.target.closest("[data-ads-ap]")) {
         ev.stopPropagation();
         openAdsAutopilotModal(Number(row.source_id), Number(row.advert_id), row.name || "");
@@ -49859,6 +49875,136 @@ function closeAdsAutopilotLog() {
   document.getElementById("adsAutopilotLogModal")?.classList.add("hidden");
 }
 window.closeAdsAutopilotLog = closeAdsAutopilotLog;
+
+function closeAdsCampaignStats() {
+  document.getElementById("adsCampaignStatsModal")?.classList.add("hidden");
+}
+window.closeAdsCampaignStats = closeAdsCampaignStats;
+
+function _adsFormatMskTime(value) {
+  if (!value) return "—";
+  const stamp = new Date(value);
+  if (Number.isNaN(stamp.getTime())) return "—";
+  return stamp.toLocaleString("ru-RU", {
+    timeZone: "Europe/Moscow",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function _adsFormatDay(value) {
+  const raw = String(value || "").slice(0, 10);
+  const parts = raw.split("-");
+  if (parts.length !== 3) return raw || "—";
+  return `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
+
+function _adsStatsDelta(current, previous, kind) {
+  if (current == null || previous == null) return "";
+  const now = Number(current);
+  const before = Number(previous);
+  if (!Number.isFinite(now) || !Number.isFinite(before)) return "";
+  const diff = Math.round((now - before) * 100) / 100;
+  if (diff === 0) return `<span class="ads-stats-delta">0</span>`;
+  const sign = diff > 0 ? "+" : "−";
+  const abs = Math.abs(diff).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
+  let tone = "";
+  if (kind === "drr") tone = diff > 0 ? " is-bad" : " is-good";
+  return `<span class="ads-stats-delta${tone}">${sign}${abs}</span>`;
+}
+
+function _adsStatsBidText(kopecks) {
+  if (kopecks == null || kopecks === "") return "—";
+  const n = Number(kopecks);
+  if (!Number.isFinite(n)) return "—";
+  return `${(n / 100).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₽`;
+}
+
+function _adsStatsLogTitle(row) {
+  const action = String(row?.action || "");
+  const applied = !!row?.applied;
+  if (action === "lower") return applied ? "Ставка снижена" : "Решение: снизить ставку";
+  if (action === "raise") return applied ? "Ставка повышена" : "Решение: повысить ставку";
+  if (action === "hold") return "Без изменений";
+  if (action === "pause") return "Пауза не выполнялась";
+  return action || "Событие";
+}
+
+async function openAdsCampaignStats(sourceId, advertId, name) {
+  const modal = document.getElementById("adsCampaignStatsModal");
+  const title = document.getElementById("adsCampaignStatsTitle");
+  const periodEl = document.getElementById("adsCampaignStatsPeriod");
+  const dailyBody = document.getElementById("adsCampaignStatsDailyTbody");
+  const logBody = document.getElementById("adsCampaignStatsLogTbody");
+  if (title) title.textContent = `Статистика · ${name || advertId}`;
+  if (periodEl) periodEl.textContent = "Загрузка…";
+  if (dailyBody) dailyBody.innerHTML = `<tr><td colspan="4" class="small">Загрузка…</td></tr>`;
+  if (logBody) logBody.innerHTML = `<tr><td colspan="4" class="small">Загрузка…</td></tr>`;
+  modal?.classList.remove("hidden");
+  const period = _adsReadPeriod();
+  try {
+    const q = new URLSearchParams({
+      source_id: String(sourceId),
+      date_from: period.dateFrom,
+      date_to: period.dateTo,
+    });
+    const res = await fetch(`/api/ads/campaigns/${advertId}/stats?${q}`, {
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (periodEl) periodEl.textContent = data.detail || "Не удалось загрузить статистику";
+      if (dailyBody) dailyBody.innerHTML = `<tr><td colspan="4" class="small">Нет данных</td></tr>`;
+      if (logBody) logBody.innerHTML = `<tr><td colspan="4" class="small">Нет данных</td></tr>`;
+      return;
+    }
+    if (periodEl) {
+      periodEl.textContent = `Период ${_adsFormatDay(data.date_from)} — ${_adsFormatDay(data.date_to)}`;
+    }
+    const daily = Array.isArray(data.daily) ? data.daily : [];
+    if (dailyBody) {
+      if (!daily.length) {
+        dailyBody.innerHTML = `<tr><td colspan="4" class="small">Нет статистики за выбранный период</td></tr>`;
+      } else {
+        dailyBody.innerHTML = daily.map((row, index) => {
+          const prev = index > 0 ? daily[index - 1] : null;
+          const bidRub = row.bid_kopecks == null ? null : Number(row.bid_kopecks) / 100;
+          const prevBid = prev?.bid_kopecks == null ? null : Number(prev.bid_kopecks) / 100;
+          return `<tr>
+            <td>${esc(_adsFormatDay(row.date))}</td>
+            <td class="ads-campaigns-num">${esc(_adsFormatDrr(row.drr_pct))} ${_adsStatsDelta(row.drr_pct, prev?.drr_pct, "drr")}</td>
+            <td class="ads-campaigns-num">${esc(_adsStatsBidText(row.bid_kopecks))} ${_adsStatsDelta(bidRub, prevBid, "bid")}</td>
+            <td class="ads-campaigns-num">${esc(_adsFormatCount(row.views))} ${_adsStatsDelta(row.views, prev?.views, "views")}</td>
+          </tr>`;
+        }).join("");
+      }
+    }
+    const logs = Array.isArray(data.log) ? data.log : [];
+    if (logBody) {
+      if (!logs.length) {
+        logBody.innerHTML = `<tr><td colspan="4" class="small">Пока нет записей по этой кампании</td></tr>`;
+      } else {
+        logBody.innerHTML = logs.map((row) => {
+          const bid = row.old_bid_kopecks != null || row.new_bid_kopecks != null
+            ? `${_adsStatsBidText(row.old_bid_kopecks)} → ${_adsStatsBidText(row.new_bid_kopecks)}`
+            : "—";
+          return `<tr>
+            <td class="small">${esc(_adsFormatMskTime(row.created_at))}</td>
+            <td>${esc(_adsStatsLogTitle(row))}</td>
+            <td class="small">${esc(bid)}</td>
+            <td class="small">${esc(row.reason || "—")}</td>
+          </tr>`;
+        }).join("");
+      }
+    }
+  } catch (err) {
+    if (periodEl) periodEl.textContent = err.message || String(err);
+  }
+}
+window.openAdsCampaignStats = openAdsCampaignStats;
 
 async function exportAdsCampaigns() {
   const { dateFrom, dateTo, sourceId } = _adsReadPeriod();
