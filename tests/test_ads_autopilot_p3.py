@@ -280,6 +280,7 @@ def test_p3_wiring_money_safe() -> None:
     assert "Поиск и рекомендации считаются отдельно" not in APP_HTML
     assert "заказов нет, посчитать не можем" in APP_JS
     assert 'lines.join("\\n")' in APP_JS
+    assert "_adsStatsBidText(row.old_bid_kopecks)" in APP_JS
     assert "zone_drr" in APP_JS
     assert "def campaign_zone_drr(" in ADS_AP
     assert "KIND_HIGH_DRR" in ADS_AP

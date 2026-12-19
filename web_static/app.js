@@ -49945,7 +49945,7 @@ async function loadAdsAutopilotLog() {
     tbody.innerHTML = items.map((row) => {
       const bid =
         row.old_bid_kopecks != null || row.new_bid_kopecks != null
-          ? `${row.old_bid_kopecks ?? "—"} → ${row.new_bid_kopecks ?? "—"}`
+          ? `${_adsStatsBidText(row.old_bid_kopecks)} → ${_adsStatsBidText(row.new_bid_kopecks)}`
           : "—";
       const ts = row.created_at ? String(row.created_at).replace("T", " ").slice(0, 19) : "—";
       return `<tr>
