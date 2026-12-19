@@ -116,6 +116,10 @@ def test_p2_wiring() -> None:
         tag = APP_HTML[start:APP_HTML.index(">", start)]
         assert "onclick=" not in tag
     assert "Откуда заказы" in APP_HTML
+    assert "https://cmp.wildberries.ru/campaigns/edit/" in APP_JS
+    assert "data-ads-portal" in APP_JS
+    assert 'id="adsCampaignDetailPortal"' in APP_HTML
+    assert "Открыть кампанию на портале Wildberries" in APP_JS
     assert "adsDetailOrderZonesTbody" in APP_HTML
     assert "placement_orders" in APP_JS
     assert "def _campaign_placement_orders(" in ADS_WB

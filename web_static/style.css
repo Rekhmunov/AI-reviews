@@ -23854,12 +23854,53 @@ body.is-col-resizing .ads-campaigns-table thead th .col-resize-handle {
 .ads-campaigns-table tbody tr.is-ap-on:hover {
   background: #dcfce7;
 }
+.ads-campaigns-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 .ads-campaigns-name {
   font-weight: 500;
   color: #0f172a;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+}
+.ads-campaign-detail-title {
+  flex: 1 1 auto;
+}
+.ads-campaign-detail-title h4 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ads-campaigns-portal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border: 1px solid #d9e8f7;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  text-decoration: none;
+}
+.ads-campaigns-portal-btn:hover {
+  background: #f2f8ff;
+  border-color: #c2d9f2;
+  color: #1d4ed8;
+}
+.ads-campaigns-portal-btn:focus-visible {
+  outline: 2px solid #2495ee;
+  outline-offset: 2px;
+}
+.ads-campaigns-portal-btn.hidden {
+  display: none;
 }
 .ads-campaigns-id {
   color: #64748b;
