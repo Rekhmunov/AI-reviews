@@ -145,6 +145,84 @@ def test_setting_int_keeps_zero() -> None:
     assert start == date(2026, 12, 14)
 
 
+def _daily_rule(**kwargs):
+    base = {
+        "user_id": 1,
+        "source_id": 2,
+        "advert_id": 10,
+        "enabled": True,
+        "daily_enabled": True,
+        "daily_hour_msk": 10,
+        "daily_lag_days": 1,
+        "daily_window_days": 7,
+        "last_daily_run_date": None,
+    }
+    base.update(kwargs)
+    return base
+
+
+def test_due_campaigns_sync_whole_source_once(monkeypatch) -> None:
+    rules = [
+        _daily_rule(advert_id=10, daily_window_days=7),
+        _daily_rule(advert_id=11, daily_window_days=14),
+        _daily_rule(advert_id=12, daily_hour_msk=23),
+    ]
+    syncs: list[dict] = []
+    runs: list[dict] = []
+
+    monkeypatch.setattr(ap, "list_daily_enabled_rules", lambda repo: rules)
+    monkeypatch.setattr(
+        ap.ads_wb,
+        "sync_wb_sources",
+        lambda repo, **kwargs: syncs.append(kwargs) or {"ok": True},
+    )
+    monkeypatch.setattr(
+        ap,
+        "run_campaign_daily_cycle",
+        lambda repo, **kwargs: runs.append(kwargs) or {"ok": True, "skipped": False},
+    )
+
+    now = datetime(2026, 12, 20, 10, 5, tzinfo=MSK)
+    summary = ap.run_due_daily_cycles(object(), now=now)
+
+    assert summary["due_count"] == 2
+    assert summary["synced_sources"] == 1
+    assert len(syncs) == 1
+    assert syncs[0]["source_id"] == 2
+    assert syncs[0].get("advert_id") is None
+    assert syncs[0]["date_from"] == date(2026, 12, 6)
+    assert syncs[0]["date_to"] == date(2026, 12, 20)
+    assert [item["advert_id"] for item in runs] == [10, 11]
+    assert all(item["sync"] is False for item in runs)
+
+
+def test_later_hour_syncs_source_again(monkeypatch) -> None:
+    rules = [_daily_rule(advert_id=12, daily_hour_msk=23)]
+    syncs: list[dict] = []
+    monkeypatch.setattr(ap, "list_daily_enabled_rules", lambda repo: rules)
+    monkeypatch.setattr(
+        ap.ads_wb,
+        "sync_wb_sources",
+        lambda repo, **kwargs: syncs.append(kwargs) or {"ok": True},
+    )
+    monkeypatch.setattr(
+        ap,
+        "run_campaign_daily_cycle",
+        lambda repo, **kwargs: {"ok": True, "skipped": False},
+    )
+
+    morning = ap.run_due_daily_cycles(
+        object(), now=datetime(2026, 12, 20, 10, 5, tzinfo=MSK)
+    )
+    evening = ap.run_due_daily_cycles(
+        object(), now=datetime(2026, 12, 20, 23, 5, tzinfo=MSK)
+    )
+    assert morning["due_count"] == 0
+    assert morning["synced_sources"] == 0
+    assert evening["due_count"] == 1
+    assert len(syncs) == 1
+
+
 def test_msk_now_converts_utc() -> None:
     utc_dt = datetime(2026, 12, 14, 20, 0, tzinfo=UTC)
     local = ap.msk_now(utc_dt)

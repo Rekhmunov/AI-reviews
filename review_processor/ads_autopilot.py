@@ -1878,6 +1878,7 @@ def run_campaign_daily_cycle(
     advert_id: int,
     now: datetime | None = None,
     force: bool = False,
+    sync: bool = True,
 ) -> dict[str, Any]:
     """Sync and evaluate one campaign using that campaign's schedule and DRR window."""
     ensure_autopilot_tables(repo)
@@ -1903,23 +1904,24 @@ def run_campaign_daily_cycle(
         window_days=_setting_int(rule.get("daily_window_days"), DEFAULT_DAILY_WINDOW_DAYS),
     )
     sync_error: str | None = None
-    try:
-        ads_wb.sync_wb_sources(
-            repo,
-            user_id=user_id,
-            date_from=min(date_from, current.date()),
-            date_to=current.date(),
-            source_id=int(source_id),
-            advert_id=int(advert_id),
-        )
-    except Exception as exc:  # noqa: BLE001
-        sync_error = str(exc)
-        _log.warning(
-            "ads campaign daily sync failed user=%s advert=%s: %s",
-            user_id,
-            advert_id,
-            exc,
-        )
+    if sync:
+        try:
+            ads_wb.sync_wb_sources(
+                repo,
+                user_id=user_id,
+                date_from=min(date_from, current.date()),
+                date_to=current.date(),
+                source_id=int(source_id),
+                advert_id=int(advert_id),
+            )
+        except Exception as exc:  # noqa: BLE001
+            sync_error = str(exc)
+            _log.warning(
+                "ads campaign daily sync failed user=%s advert=%s: %s",
+                user_id,
+                advert_id,
+                exc,
+            )
     result = evaluate_campaign(
         repo,
         user_id=user_id,
@@ -1964,10 +1966,30 @@ def list_daily_enabled_rules(repo: ReviewRepository) -> list[dict[str, Any]]:
     return [_row_to_rule(repo, row) for row in rows]
 
 
+def _daily_source_sync_period(
+    rules: list[dict[str, Any]], *, today: date
+) -> tuple[date, date]:
+    """Cover every due campaign window, and today, within the WB 31-day limit."""
+    starts: list[date] = []
+    for rule in rules:
+        start, _end = drr_eval_window(
+            today=today,
+            lag_days=_setting_int(rule.get("daily_lag_days"), DEFAULT_DAILY_LAG_DAYS),
+            window_days=_setting_int(rule.get("daily_window_days"), DEFAULT_DAILY_WINDOW_DAYS),
+        )
+        starts.append(start)
+    date_from = min(starts) if starts else today
+    date_to = today
+    max_span = ads_wb.FULLSTATS_MAX_DAYS
+    if (date_to - date_from).days + 1 > max_span:
+        date_from = date_to - timedelta(days=max_span - 1)
+    return date_from, date_to
+
+
 def run_due_daily_cycles(
     repo: ReviewRepository, *, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Run due daily cycles for individual campaigns, not for the whole account."""
+    """Sync each due source once, then evaluate only its due autopilot campaigns."""
     current = msk_now(now)
     due: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
@@ -1977,7 +1999,7 @@ def run_due_daily_cycles(
         _log.warning("ads daily: list campaign rules failed: %s", exc)
         return {"ok": False, "error": str(exc), "ran": 0, "results": []}
 
-    synced_sources: set[tuple[int, int, str, str]] = set()
+    grouped: dict[tuple[int, int], list[dict[str, Any]]] = {}
     for rule in candidates:
         if not _rule_daily_due(rule, now=current):
             continue
@@ -1987,29 +2009,58 @@ def run_due_daily_cycles(
         if uid <= 0 or sid <= 0 or aid <= 0:
             continue
         due.append(rule)
+        grouped.setdefault((uid, sid), []).append(rule)
+
+    synced_sources = 0
+    for (uid, sid), rules in grouped.items():
+        sync_from, sync_to = _daily_source_sync_period(rules, today=current.date())
+        sync_error: str | None = None
         try:
-            results.append(
-                run_campaign_daily_cycle(
+            ads_wb.sync_wb_sources(
+                repo,
+                user_id=uid,
+                source_id=sid,
+                date_from=sync_from,
+                date_to=sync_to,
+            )
+            synced_sources += 1
+        except Exception as exc:  # noqa: BLE001
+            sync_error = str(exc)
+            _log.warning(
+                "ads daily source sync failed user=%s source=%s: %s",
+                uid,
+                sid,
+                exc,
+            )
+        for rule in rules:
+            aid = int(rule.get("advert_id") or 0)
+            try:
+                item = run_campaign_daily_cycle(
                     repo,
                     user_id=uid,
                     source_id=sid,
                     advert_id=aid,
                     now=current,
                     force=False,
+                    sync=False,
                 )
-            )
-        except Exception as exc:  # noqa: BLE001
-            _log.exception("ads campaign daily cycle failed user=%s advert=%s", uid, aid)
-            results.append(
-                {"ok": False, "user_id": uid, "advert_id": aid, "error": str(exc)}
-            )
+                if sync_error and not item.get("sync_error"):
+                    item["sync_error"] = sync_error
+                results.append(item)
+            except Exception as exc:  # noqa: BLE001
+                _log.exception(
+                    "ads campaign daily cycle failed user=%s advert=%s", uid, aid
+                )
+                results.append(
+                    {"ok": False, "user_id": uid, "advert_id": aid, "error": str(exc)}
+                )
     return {
         "ok": True,
         "ran": len(results),
         "due_count": len(due),
         "msk_now": current.isoformat(),
         "results": results,
-        "synced_sources": len(synced_sources),
+        "synced_sources": synced_sources,
     }
 
 
