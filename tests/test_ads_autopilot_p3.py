@@ -204,7 +204,9 @@ def test_p3_wiring_money_safe() -> None:
     assert "adsAutopilotModal" in APP_HTML
     assert ">Deadband" not in APP_HTML
     assert "Dry-run" not in APP_HTML
-    assert "Пробный режим" in APP_HTML
+    assert "Пробный режим" not in APP_HTML
+    assert "adsApDryRun" not in APP_HTML
+    assert "adsApDryRun" not in APP_JS
     assert "Допустимое отклонение от цели" not in APP_HTML
     assert "Минимальная ставка" not in APP_HTML
     assert "Максимальная ставка" not in APP_HTML

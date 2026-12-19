@@ -1131,7 +1131,7 @@ def list_campaigns_with_stats(
                 "roas": calc_roas(spend, revenue),
                 "ctr_pct": calc_ctr_pct(clicks, views),
                 "autopilot_enabled": bool(rule.get("enabled")),
-                "autopilot_dry_run": bool(rule.get("dry_run", True)) if rule else True,
+                "autopilot_dry_run": False,
                 "autopilot_target_drr_pct": rule.get("target_drr_pct") if rule else None,
                 "last_synced_at": d.get("last_synced_at"),
             }

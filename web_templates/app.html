@@ -7914,10 +7914,6 @@
                   <span>Включить автопилот для этой кампании</span>
                 </label>
                 <label class="ads-ap-check">
-                  <input type="checkbox" id="adsApDryRun" checked />
-                  <span>Пробный режим: только журнал, ставки не меняются</span>
-                </label>
-                <label class="ads-ap-check">
                   <input type="checkbox" id="adsApConfirm" />
                   <span>Подтверждаю изменение ставки для этой кампании</span>
                 </label>
@@ -7962,7 +7958,6 @@
               <div class="ads-ap-actions">
                 <button type="button" class="secondary" onclick="evaluateAdsAutopilotOnce()">Проверить решение</button>
                 <button type="button" class="secondary" onclick="runAdsAutopilotForCampaign()">Запустить для этой кампании</button>
-                <button type="button" class="secondary" onclick="closeAdsAutopilotModal()">Отмена</button>
                 <button type="button" onclick="saveAdsAutopilotRule()">Сохранить</button>
               </div>
             </div>
@@ -7985,7 +7980,6 @@
                       <th>Действие</th>
                       <th>ДРР</th>
                       <th>Ставка</th>
-                      <th>Пробный режим</th>
                       <th>Причина</th>
                     </tr>
                   </thead>
@@ -9885,7 +9879,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=784"></script>
+  <script src="/static/app.js?v=785"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
