@@ -329,7 +329,7 @@ def _rule_defaults(account: dict[str, Any]) -> dict[str, Any]:
         "min_bid_kopecks": MIN_BID_KOPECKS,
         "daily_spend_cap": 0.0,
         "allow_raise": False,
-        "allow_pause": True,
+        "allow_pause": False,
         "step_kopecks": DEFAULT_STEP_KOPECKS,
         "step_pct": DEFAULT_STEP_PCT,
         "cooldown_minutes": DEFAULT_COOLDOWN_MIN,
@@ -363,9 +363,9 @@ def _row_to_rule(repo: ReviewRepository, row: Any) -> dict[str, Any]:
         "deadband_pct": float(d.get("deadband_pct") or DEFAULT_DEADBAND_PCT),
         "max_bid_kopecks": int(d.get("max_bid_kopecks") or 0),
         "min_bid_kopecks": int(d.get("min_bid_kopecks") or MIN_BID_KOPECKS),
-        "daily_spend_cap": float(d.get("daily_spend_cap") or 0),
+        "daily_spend_cap": 0.0,
         "allow_raise": bool(d.get("allow_raise")),
-        "allow_pause": bool(d.get("allow_pause", True)),
+        "allow_pause": False,
         "step_kopecks": int(d.get("step_kopecks") or DEFAULT_STEP_KOPECKS),
         "step_pct": step_pct,
         "cooldown_minutes": int(d.get("cooldown_minutes") or DEFAULT_COOLDOWN_MIN),
@@ -1174,18 +1174,6 @@ def evaluate_campaign(
 
     # In-app alerts (cooldown inside emit_alert). Skip force-preview noise.
     if not force:
-        if decision["action"] == "pause" and "лимит" in str(decision.get("reason") or "").lower():
-            ads_alerts.emit_alert(
-                repo,
-                user_id=user_id,
-                source_id=source_id,
-                advert_id=advert_id,
-                kind=ads_alerts.KIND_DAILY_CAP,
-                severity="warning",
-                title="Дневной лимит расхода",
-                message=str(decision.get("reason") or "Достигнут daily_spend_cap"),
-                details={"today_spend": today_spend, "dry_run": dry_run, "applied": applied},
-            )
         drr_val = decision.get("drr_pct")
         target = float(rule.get("target_drr_pct") or 0)
         if (
@@ -1204,19 +1192,6 @@ def evaluate_campaign(
                 title="Высокий ДРР",
                 message=f"ДРР {drr_val}% при цели {target}% (РК {advert_id})",
                 details={"drr_pct": drr_val, "target_drr_pct": target},
-            )
-        daily_cap = float(rule.get("daily_spend_cap") or 0)
-        if daily_cap > 0 and today_spend >= daily_cap * 0.8 and today_spend < daily_cap:
-            ads_alerts.emit_alert(
-                repo,
-                user_id=user_id,
-                source_id=source_id,
-                advert_id=advert_id,
-                kind=ads_alerts.KIND_ANOMALY_SPEND,
-                severity="info",
-                title="80% дневного лимита",
-                message=f"Расход сегодня {today_spend:.0f} ₽ из {daily_cap:.0f} ₽",
-                details={"today_spend": today_spend, "daily_spend_cap": daily_cap},
             )
         if apply_error and not dry_run:
             ads_alerts.emit_alert(
