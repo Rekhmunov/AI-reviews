@@ -22,6 +22,10 @@ def test_calc_drr_and_period_guards() -> None:
     assert ads_wb.calc_drr_pct(100, 1000) == 10.0
     assert ads_wb.calc_drr_pct(0, 1000) == 0.0
     assert ads_wb.calc_drr_pct(50, 0) is None
+    assert ads_wb.calc_roas(951919.28, 12772902) == 13.42
+    assert ads_wb.calc_roas(0, 1000) is None
+    assert ads_wb.calc_ctr_pct(382, 10000) == 3.82
+    assert ads_wb.calc_ctr_pct(10, 0) is None
     assert ads_wb.status_label(9) == "Активна"
     assert ads_wb.status_label(11) == "Пауза"
 

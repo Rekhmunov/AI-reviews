@@ -48620,23 +48620,31 @@ function _adsComputeKpi(items) {
   let revenue = 0;
   let orders = 0;
   let views = 0;
+  let clicks = 0;
   for (const row of items || []) {
     const s = Number(row?.spend);
     const r = Number(row?.sum_price);
     const o = Number(row?.orders);
     const v = Number(row?.views);
+    const c = Number(row?.clicks);
     if (Number.isFinite(s)) spend += s;
     if (Number.isFinite(r)) revenue += r;
     if (Number.isFinite(o)) orders += o;
     if (Number.isFinite(v)) views += v;
+    if (Number.isFinite(c)) clicks += c;
   }
   const drr = revenue > 0 ? Math.round((spend / revenue) * 10000) / 100 : null;
+  const roas = spend > 0 ? Math.round((revenue / spend) * 100) / 100 : null;
+  const ctr = views > 0 ? Math.round((clicks / views) * 10000) / 100 : null;
   return {
     spend: Math.round(spend * 100) / 100,
     sum_price: Math.round(revenue * 100) / 100,
     orders,
     views,
+    clicks,
     drr_pct: drr,
+    roas,
+    ctr_pct: ctr,
     campaigns: (items || []).length,
   };
 }
@@ -49035,13 +49043,19 @@ function _adsFormatCount(value) {
 function _adsPaintCampaigns(items, kpi, opts) {
   const tbody = document.getElementById("adsCampaignsTbody");
   const spendEl = document.getElementById("adsKpiSpend");
+  const sumPriceEl = document.getElementById("adsKpiSumPrice");
   const viewsEl = document.getElementById("adsKpiViews");
   const drrEl = document.getElementById("adsKpiDrr");
+  const roasEl = document.getElementById("adsKpiRoas");
+  const ctrEl = document.getElementById("adsKpiCtr");
   const ordersEl = document.getElementById("adsKpiOrders");
   const campsEl = document.getElementById("adsKpiCampaigns");
   if (spendEl) spendEl.textContent = _adsFormatMoney(kpi?.spend);
+  if (sumPriceEl) sumPriceEl.textContent = _adsFormatMoney(kpi?.sum_price);
   if (viewsEl) viewsEl.textContent = _adsFormatCount(kpi?.views);
   if (drrEl) drrEl.textContent = _adsFormatDrr(kpi?.drr_pct);
+  if (roasEl) roasEl.textContent = _adsFormatRoas(kpi?.roas);
+  if (ctrEl) ctrEl.textContent = _adsFormatDrr(kpi?.ctr_pct);
   if (ordersEl) ordersEl.textContent = _adsFormatCount(kpi?.orders);
   if (campsEl) campsEl.textContent = _adsFormatCount(kpi?.campaigns || items.length || 0);
   if (!tbody) return;
@@ -49112,6 +49126,13 @@ function _adsFormatDrr(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return "—";
   return n.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + "%";
+}
+
+function _adsFormatRoas(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function _adsTodayIso() {
