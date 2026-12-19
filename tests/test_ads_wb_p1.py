@@ -93,6 +93,51 @@ def test_extract_advert_ids() -> None:
     assert [a for a, _ in pairs] == [11, 22, 33]
 
 
+def test_aggregate_v4_fullstats_splits_placements() -> None:
+    days, zones = ads_wb.aggregate_v4_fullstats(
+        [
+            {
+                "advertId": 7,
+                "date": "2026-12-18",
+                "placement": "search",
+                "conversionType": "direct",
+                "views": 100,
+                "clicks": 10,
+                "orders": 1,
+                "sum": 50,
+                "sumPrice": 500,
+            },
+            {
+                "advertId": 7,
+                "date": "2026-12-18",
+                "placement": "recommendation",
+                "conversionType": "direct",
+                "views": 40,
+                "clicks": 4,
+                "orders": 2,
+                "sum": 20,
+                "sumPrice": 400,
+            },
+            {
+                "advertId": 7,
+                "date": "2026-12-18",
+                "placement": "search",
+                "conversionType": "associated",
+                "views": 0,
+                "clicks": 0,
+                "orders": 1,
+                "sum": 0,
+                "sumPrice": 100,
+            },
+        ]
+    )
+    assert days[7][0]["sum"] == 70
+    assert days[7][0]["sum_price"] == 1000
+    assert zones[(7, "2026-12-18", "search")]["spend"] == 50
+    assert zones[(7, "2026-12-18", "search")]["sum_price"] == 600
+    assert zones[(7, "2026-12-18", "recommendations")]["spend"] == 20
+
+
 def test_day_metrics_aggregate_apps() -> None:
     item = {
         "advertId": 1,

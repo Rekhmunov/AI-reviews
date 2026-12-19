@@ -49715,8 +49715,15 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
       if (el) el.checked = !!val;
     };
     setChk("adsApEnabled", rule.enabled);
-    set("adsApTargetDrr", rule.target_drr_pct ?? 10);
-    set("adsApStepPct", rule.step_pct != null && Number(rule.step_pct) > 0 ? rule.step_pct : 5);
+    const places = data.placements || {};
+    const searchBox = document.getElementById("adsApSearchFields");
+    const recoBox = document.getElementById("adsApRecoFields");
+    if (searchBox) searchBox.hidden = !!places.combined || places.search === false;
+    if (recoBox) recoBox.hidden = !places.recommendations;
+    set("adsApTargetDrrSearch", rule.target_drr_search_pct ?? rule.target_drr_pct ?? 10);
+    set("adsApStepPctSearch", rule.step_pct_search > 0 ? rule.step_pct_search : (rule.step_pct > 0 ? rule.step_pct : 5));
+    set("adsApTargetDrrReco", rule.target_drr_reco_pct ?? rule.target_drr_pct ?? 10);
+    set("adsApStepPctReco", rule.step_pct_reco > 0 ? rule.step_pct_reco : (rule.step_pct > 0 ? rule.step_pct : 5));
     setChk("adsApConfirm", !!rule.confirm_ack_at);
     setChk("adsApDailyEnabled", rule.daily_enabled);
     set("adsApDailyHour", rule.daily_hour_msk ?? 23);
@@ -49741,12 +49748,16 @@ async function saveAdsAutopilotRule() {
   const payload = {
     enabled,
     dry_run: false,
-    target_drr_pct: Number(document.getElementById("adsApTargetDrr")?.value || 0),
+    target_drr_pct: Number(document.getElementById("adsApTargetDrrSearch")?.value || 0),
+    target_drr_search_pct: Number(document.getElementById("adsApTargetDrrSearch")?.value || 0),
+    target_drr_reco_pct: Number(document.getElementById("adsApTargetDrrReco")?.value || 0),
     deadband_pct: 0,
     max_bid_kopecks: 0,
     min_bid_kopecks: 50,
     daily_spend_cap: 0,
-    step_pct: Number(document.getElementById("adsApStepPct")?.value || 0),
+    step_pct: Number(document.getElementById("adsApStepPctSearch")?.value || 0),
+    step_pct_search: Number(document.getElementById("adsApStepPctSearch")?.value || 0),
+    step_pct_reco: Number(document.getElementById("adsApStepPctReco")?.value || 0),
     allow_raise: false,
     allow_pause: false,
     daily_enabled: !!document.getElementById("adsApDailyEnabled")?.checked,
@@ -49798,16 +49809,21 @@ async function evaluateAdsAutopilotOnce() {
       _adsSetInfo("adsAutopilotFormInfo", data.reason || "Пропущено", "");
       return;
     }
-    const d = data.decision || {};
-    const actionLabel = {
-      hold: "без изменений",
-      lower: "снизить ставку",
-      raise: "повысить ставку",
-      pause: "пауза отключена",
-    }[String(d.action || "")] || (d.action || "—");
+    const decisions = Array.isArray(data.decisions) && data.decisions.length
+      ? data.decisions
+      : [data.decision || {}];
+    const lines = decisions.map((d) => {
+      const actionLabel = {
+        hold: "без изменений",
+        lower: "снизить ставку",
+        raise: "повысить ставку",
+        pause: "пауза отключена",
+      }[String(d.action || "")] || (d.action || "—");
+      return `${actionLabel}: ${d.reason || ""}`;
+    });
     _adsSetInfo(
       "adsAutopilotFormInfo",
-      `Решение: ${actionLabel}. ${d.reason || ""} ${data.applied ? "Изменение записано." : "Запись в Wildberries не выполнялась."}`,
+      `${lines.join(" ")} ${data.applied ? "Изменение записано." : "Запись в Wildberries не выполнялась."}`,
       "ok"
     );
   } catch (err) {
@@ -49837,11 +49853,14 @@ async function runAdsAutopilotForCampaign() {
       _adsSetInfo("adsAutopilotFormInfo", data.reason || "Пропущено", "");
       return;
     }
-    const decision = data.evaluate?.decision || {};
+    const decisions = Array.isArray(data.evaluate?.decisions) ? data.evaluate.decisions : [];
+    const reasons = decisions.length
+      ? decisions.map((item) => item.reason || "").filter(Boolean).join(" ")
+      : (data.evaluate?.decision?.reason || "");
     const syncErr = data.sync_error ? ` Обновление данных: ${data.sync_error}` : "";
     _adsSetInfo(
       "adsAutopilotFormInfo",
-      `Прогон завершён за ${data.date_from} — ${data.date_to}. ${decision.reason || ""}${syncErr}`,
+      `Прогон завершён за ${data.date_from} — ${data.date_to}. ${reasons}${syncErr}`,
       data.sync_error ? "err" : "ok"
     );
     await loadAdsCampaignsFromCache();

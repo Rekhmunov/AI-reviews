@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=486" />
+  <link rel="stylesheet" href="/static/style.css?v=487" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -7916,19 +7916,29 @@
               </div>
 
               <h5 class="ads-ap-section-title">Цель и ставки</h5>
-              <div class="ads-ap-grid">
+              <div class="ads-ap-grid" id="adsApSearchFields">
                 <div class="ads-ap-field">
-                  <label for="adsApTargetDrr">Целевая доля рекламных расходов, %</label>
-                  <input id="adsApTargetDrr" type="number" min="0.1" step="0.1" value="10" />
+                  <label for="adsApTargetDrrSearch">Целевая доля расходов в поиске, %</label>
+                  <input id="adsApTargetDrrSearch" type="number" min="0.1" step="0.1" value="10" />
                 </div>
                 <div class="ads-ap-field">
-                  <label for="adsApStepPct">Шаг изменения ставки, % от текущей</label>
-                  <input id="adsApStepPct" type="number" min="0.5" max="50" step="0.5" value="5" />
+                  <label for="adsApStepPctSearch">Шаг снижения ставки в поиске, % от текущей</label>
+                  <input id="adsApStepPctSearch" type="number" min="0.5" max="50" step="0.5" value="5" />
                 </div>
-                <div class="ads-ap-field ads-ap-field-span">
-                  <label for="adsApDailyWindow">Сколько дней смотреть долю рекламных расходов</label>
-                  <input id="adsApDailyWindow" type="number" min="1" max="31" step="1" value="7" />
+              </div>
+              <div class="ads-ap-grid" id="adsApRecoFields">
+                <div class="ads-ap-field">
+                  <label for="adsApTargetDrrReco">Целевая доля расходов в рекомендациях, %</label>
+                  <input id="adsApTargetDrrReco" type="number" min="0.1" step="0.1" value="10" />
                 </div>
+                <div class="ads-ap-field">
+                  <label for="adsApStepPctReco">Шаг снижения ставки в рекомендациях, % от текущей</label>
+                  <input id="adsApStepPctReco" type="number" min="0.5" max="50" step="0.5" value="5" />
+                </div>
+              </div>
+              <div class="ads-ap-field">
+                <label for="adsApDailyWindow">Сколько дней смотреть долю рекламных расходов</label>
+                <input id="adsApDailyWindow" type="number" min="1" max="31" step="1" value="7" />
               </div>
 
               <h5 class="ads-ap-section-title">Расписание этой кампании</h5>
@@ -7948,7 +7958,7 @@
                   <input id="adsApDailyLag" type="number" min="0" max="30" step="1" value="1" />
                 </div>
               </div>
-              <p id="adsApDailyHint" class="ads-ap-hint">Если фактическая доля расходов выше цели, автопилот один раз в сутки снижает ставку на заданный процент. Снижение происходит в час запуска по Москве, если включён ежедневный прогон. Если доля расходов не выше цели, ставку не меняем. Кампанию не останавливаем и баланс не пополняем.</p>
+              <p id="adsApDailyHint" class="ads-ap-hint">Поиск и рекомендации считаются отдельно. Если доля расходов зоны выше её цели, автопилот один раз в сутки снижает только ставку этой зоны. Если Wildberries не даёт снизить ставку ниже минимума, сервис оставляет текущую ставку и рекламу не отключает.</p>
 
               <div id="adsAutopilotFormInfo" class="ads-ap-info"></div>
               <div class="ads-ap-actions">
@@ -9915,7 +9925,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=788"></script>
+  <script src="/static/app.js?v=789"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

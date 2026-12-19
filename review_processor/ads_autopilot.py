@@ -150,6 +150,12 @@ def ensure_autopilot_tables(repo: ReviewRepository) -> None:
             f"ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS daily_lag_days INTEGER NOT NULL DEFAULT {DEFAULT_DAILY_LAG_DAYS}",
             f"ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS daily_window_days INTEGER NOT NULL DEFAULT {DEFAULT_DAILY_WINDOW_DAYS}",
             "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS last_daily_run_date DATE",
+            "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS target_drr_search_pct DOUBLE PRECISION",
+            "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS target_drr_reco_pct DOUBLE PRECISION",
+            "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS step_pct_search DOUBLE PRECISION",
+            "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS step_pct_reco DOUBLE PRECISION",
+            "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS floor_search_kopecks INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS floor_reco_kopecks INTEGER NOT NULL DEFAULT 0",
         ):
             try:
                 conn.execute(stmt)
@@ -332,6 +338,12 @@ def _rule_defaults(account: dict[str, Any]) -> dict[str, Any]:
         "allow_pause": False,
         "step_kopecks": DEFAULT_STEP_KOPECKS,
         "step_pct": DEFAULT_STEP_PCT,
+        "target_drr_search_pct": 10.0,
+        "target_drr_reco_pct": 10.0,
+        "step_pct_search": DEFAULT_STEP_PCT,
+        "step_pct_reco": DEFAULT_STEP_PCT,
+        "floor_search_kopecks": 0,
+        "floor_reco_kopecks": 0,
         "cooldown_minutes": DEFAULT_COOLDOWN_MIN,
         "max_actions_per_day": DEFAULT_MAX_ACTIONS_DAY,
         "daily_enabled": False,
@@ -368,6 +380,12 @@ def _row_to_rule(repo: ReviewRepository, row: Any) -> dict[str, Any]:
         "allow_pause": False,
         "step_kopecks": int(d.get("step_kopecks") or DEFAULT_STEP_KOPECKS),
         "step_pct": step_pct,
+        "target_drr_search_pct": float(d.get("target_drr_search_pct") or d.get("target_drr_pct") or 10),
+        "target_drr_reco_pct": float(d.get("target_drr_reco_pct") or d.get("target_drr_pct") or 10),
+        "step_pct_search": float(d.get("step_pct_search") or step_pct),
+        "step_pct_reco": float(d.get("step_pct_reco") or step_pct),
+        "floor_search_kopecks": int(d.get("floor_search_kopecks") or 0),
+        "floor_reco_kopecks": int(d.get("floor_reco_kopecks") or 0),
         "cooldown_minutes": int(d.get("cooldown_minutes") or DEFAULT_COOLDOWN_MIN),
         "max_actions_per_day": int(d.get("max_actions_per_day") or DEFAULT_MAX_ACTIONS_DAY),
         "daily_enabled": bool(d.get("daily_enabled")),
@@ -477,6 +495,30 @@ def upsert_rule(
         "allow_pause": False,
         "step_kopecks": int(current.get("step_kopecks") or DEFAULT_STEP_KOPECKS),
         "step_pct": float(payload.get("step_pct", current.get("step_pct") or 0)),
+        "target_drr_search_pct": float(
+            payload.get(
+                "target_drr_search_pct",
+                current.get("target_drr_search_pct") or current.get("target_drr_pct") or 10,
+            )
+        ),
+        "target_drr_reco_pct": float(
+            payload.get(
+                "target_drr_reco_pct",
+                current.get("target_drr_reco_pct") or current.get("target_drr_pct") or 10,
+            )
+        ),
+        "step_pct_search": float(
+            payload.get(
+                "step_pct_search",
+                current.get("step_pct_search") or current.get("step_pct") or 0,
+            )
+        ),
+        "step_pct_reco": float(
+            payload.get(
+                "step_pct_reco",
+                current.get("step_pct_reco") or current.get("step_pct") or 0,
+            )
+        ),
         "cooldown_minutes": int(
             payload.get("cooldown_minutes", current["cooldown_minutes"])
         ),
@@ -514,6 +556,11 @@ def upsert_rule(
         merged["step_pct"] = 0.0
     if merged["step_pct"] > 50:
         merged["step_pct"] = 50.0
+    for key in ("step_pct_search", "step_pct_reco"):
+        if merged[key] < 0:
+            merged[key] = 0.0
+        if merged[key] > 50:
+            merged[key] = 50.0
 
     if enabled:
         if bid_type and bid_type not in ("manual", "unified"):
@@ -603,7 +650,8 @@ def upsert_rule(
                 """
                 UPDATE ads_autopilot_rules
                 SET daily_enabled = ?, daily_hour_msk = ?, daily_lag_days = ?,
-                    daily_window_days = ?, updated_at = ?
+                    daily_window_days = ?, target_drr_search_pct = ?, target_drr_reco_pct = ?,
+                    step_pct_search = ?, step_pct_reco = ?, updated_at = ?
                 WHERE user_id = ? AND source_id = ? AND advert_id = ?
                 """
             ),
@@ -612,6 +660,10 @@ def upsert_rule(
                 merged["daily_hour_msk"],
                 merged["daily_lag_days"],
                 merged["daily_window_days"],
+                merged["target_drr_search_pct"],
+                merged["target_drr_reco_pct"],
+                merged["step_pct_search"],
+                merged["step_pct_reco"],
                 now,
                 user_id,
                 int(source_id),
@@ -797,16 +849,54 @@ def _nm_settings_list(camp: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _primary_search_bid_kopecks(camp: dict[str, Any]) -> int | None:
+    return _placement_bid_kopecks(camp, "search")
+
+
+def _placement_bid_kopecks(camp: dict[str, Any], placement: str) -> int | None:
     rows = _nm_settings_list(camp)
     if not rows:
         return None
     first = rows[0]
     bids = first.get("bids_kopecks") if isinstance(first.get("bids_kopecks"), dict) else {}
-    val = bids.get("search")
+    key = "recommendations" if placement == "recommendations" else "search"
+    val = bids.get(key)
+    if val is None and placement == "combined":
+        val = bids.get("search")
     try:
         return int(val) if val is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def campaign_placements(camp: dict[str, Any] | None) -> dict[str, bool]:
+    if not camp:
+        return {"search": True, "recommendations": False, "combined": False}
+    raw = camp.get("placements_json")
+    if raw is None:
+        raw = camp.get("placements")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    bid_type = str(camp.get("bid_type") or "").strip().lower()
+    if bid_type == "unified":
+        return {"search": False, "recommendations": False, "combined": True}
+    search = bool(raw.get("search"))
+    reco = bool(raw.get("recommendations"))
+    if not search and not reco:
+        search = True
+    return {"search": search, "recommendations": reco, "combined": False}
+
+
+def _is_min_bid_error(message: str) -> bool:
+    text = str(message or "").lower()
+    return any(
+        token in text
+        for token in ("минимал", "minimum", "min bid", "ниже минимал", "less than min")
+    )
 
 
 def _placements_for_bid_change(camp: dict[str, Any]) -> list[str]:
@@ -834,9 +924,9 @@ def _placements_for_bid_change(camp: dict[str, Any]) -> list[str]:
 
 
 def _build_nm_bid_payload(
-    camp: dict[str, Any], *, new_bid_kopecks: int
+    camp: dict[str, Any], *, new_bid_kopecks: int, placement: str | None = None
 ) -> list[dict[str, Any]]:
-    placements = _placements_for_bid_change(camp)
+    placements = [placement] if placement else _placements_for_bid_change(camp)
     payload: list[dict[str, Any]] = []
     for row in _nm_settings_list(camp):
         nm_id = int(row.get("nm_id") or row.get("nmId") or 0)
@@ -861,12 +951,13 @@ def _persist_local_bids(
     advert_id: int,
     camp: dict[str, Any],
     new_bid_kopecks: int,
+    placement: str | None = None,
 ) -> None:
     """Keep local nm_settings_json in sync after a successful live bid change."""
     rows = _nm_settings_list(camp)
     if not rows:
         return
-    placements = set(_placements_for_bid_change(camp))
+    placements = {placement} if placement else set(_placements_for_bid_change(camp))
     updated: list[dict[str, Any]] = []
     for row in rows:
         copy = dict(row)
@@ -920,7 +1011,10 @@ def apply_live_decision(
             new_bid = int(decision.get("new_bid_kopecks") or 0)
             if new_bid <= 0:
                 return False, "Новая ставка не задана"
-            nm_bids = _build_nm_bid_payload(camp, new_bid_kopecks=new_bid)
+            placement = str(decision.get("placement") or "") or None
+            nm_bids = _build_nm_bid_payload(
+                camp, new_bid_kopecks=new_bid, placement=placement
+            )
             if not nm_bids:
                 return False, "Нет NM для смены ставки"
             client.set_nm_bids(advert_id, nm_bids)
@@ -931,6 +1025,7 @@ def apply_live_decision(
                 advert_id=advert_id,
                 camp=camp,
                 new_bid_kopecks=new_bid,
+                placement=placement,
             )
             return True, None
         return False, f"Неизвестное действие: {action}"
@@ -949,6 +1044,7 @@ def decide_action(
     actions_today: int,
     last_action_at: datetime | None,
     now: datetime | None = None,
+    floor_kopecks: int = 0,
 ) -> dict[str, Any]:
     """Pure decision — no I/O. Never raises when data is thin."""
     now = now or _utc_now()
@@ -986,8 +1082,16 @@ def decide_action(
             return {**base, "action": "hold", "reason": "нет текущей ставки для снижения"}
         if step <= 0:
             return {**base, "action": "hold", "reason": "не задан шаг изменения ставки"}
+        if floor_kopecks > 0 and int(current_bid_kopecks) <= int(floor_kopecks):
+            return {
+                **base,
+                "action": "hold",
+                "reason": "ставка уже на минимальной ставке Wildberries",
+            }
         new_bid = max(min_bid, int(current_bid_kopecks) - step)
-        if new_bid == int(current_bid_kopecks):
+        if floor_kopecks > 0:
+            new_bid = max(new_bid, int(floor_kopecks))
+        if new_bid >= int(current_bid_kopecks):
             return {**base, "action": "hold", "reason": "ставка уже на минимуме"}
         return {
             **base,
@@ -1045,6 +1149,139 @@ def _append_log(
         )
 
 
+def _placement_period_metrics(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    placement: str,
+    date_from: date,
+    date_to: date,
+) -> dict[str, float] | None:
+    ads_wb.ensure_ads_campaign_tables(repo)
+    lookup = "search" if placement == "combined" else placement
+    with repo._connect() as conn:
+        row = conn.execute(
+            repo._sql(
+                """
+                SELECT
+                    COALESCE(SUM(spend), 0) AS spend,
+                    COALESCE(SUM(sum_price), 0) AS sum_price,
+                    COALESCE(SUM(orders), 0) AS orders,
+                    COALESCE(SUM(clicks), 0) AS clicks,
+                    COALESCE(SUM(views), 0) AS views,
+                    COUNT(*) AS rows_count
+                FROM ads_stats_placement_daily
+                WHERE user_id = ? AND source_id = ? AND advert_id = ?
+                  AND placement = ? AND stat_date >= ? AND stat_date <= ?
+                """
+            ),
+            (
+                user_id,
+                source_id,
+                advert_id,
+                lookup,
+                date_from.isoformat(),
+                date_to.isoformat(),
+            ),
+        ).fetchone()
+    data = repo._row_to_dict(row) if row else {}
+    if int(data.get("rows_count") or 0) <= 0:
+        if placement != "combined":
+            return None
+        totals = _period_metrics(
+            repo,
+            user_id=user_id,
+            source_id=source_id,
+            advert_id=advert_id,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        return totals
+    return {
+        "spend": float(data.get("spend") or 0),
+        "sum_price": float(data.get("sum_price") or 0),
+        "orders": float(data.get("orders") or 0),
+        "clicks": float(data.get("clicks") or 0),
+        "views": float(data.get("views") or 0),
+    }
+
+
+def _zone_last_applied_at(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    placement: str,
+) -> datetime | None:
+    ensure_autopilot_tables(repo)
+    with repo._connect() as conn:
+        rows = conn.execute(
+            repo._sql(
+                """
+                SELECT created_at, details_json, applied
+                FROM ads_autopilot_log
+                WHERE user_id = ? AND source_id = ? AND advert_id = ? AND applied = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT 40
+                """
+            ),
+            (user_id, source_id, advert_id, repo._bool_db(True)),
+        ).fetchall()
+    today = msk_now().date()
+    for row in rows:
+        data = repo._row_to_dict(row)
+        details = data.get("details_json")
+        if isinstance(details, str):
+            try:
+                details = json.loads(details)
+            except json.JSONDecodeError:
+                details = {}
+        if not isinstance(details, dict):
+            details = {}
+        logged = str(details.get("placement") or "")
+        if logged and logged != placement:
+            continue
+        created = data.get("created_at")
+        if isinstance(created, str):
+            try:
+                created = datetime.fromisoformat(created.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if not isinstance(created, datetime):
+            continue
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        if msk_now(created).date() == today:
+            return created
+    return None
+
+
+def _remember_bid_floor(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    placement: str,
+    floor_kopecks: int,
+) -> None:
+    column = "floor_reco_kopecks" if placement == "recommendations" else "floor_search_kopecks"
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql(
+                f"""
+                UPDATE ads_autopilot_rules
+                SET {column} = ?, updated_at = ?
+                WHERE user_id = ? AND source_id = ? AND advert_id = ?
+                """
+            ),
+            (int(floor_kopecks), _utc_now(), user_id, int(source_id), int(advert_id)),
+        )
+
+
 def evaluate_campaign(
     repo: ReviewRepository,
     *,
@@ -1079,14 +1316,6 @@ def evaluate_campaign(
         )
     ads_wb.validate_period(date_from, date_to)
 
-    metrics = _period_metrics(
-        repo,
-        user_id=user_id,
-        source_id=source_id,
-        advert_id=advert_id,
-        date_from=date_from,
-        date_to=date_to,
-    )
     today_spend = _today_spend(
         repo, user_id=user_id, source_id=source_id, advert_id=advert_id
     )
@@ -1094,106 +1323,149 @@ def evaluate_campaign(
         repo, user_id=user_id, source_id=source_id, advert_id=advert_id
     )
     bid_type = str(camp.get("bid_type") or "")
-    current_bid = _primary_search_bid_kopecks(camp)
-    last_action = rule.get("last_action_at")
-    if isinstance(last_action, str):
-        try:
-            last_action = datetime.fromisoformat(last_action.replace("Z", "+00:00"))
-        except ValueError:
-            last_action = None
-
-    decision = decide_action(
-        rule=rule,
-        metrics=metrics,
-        today_spend=today_spend,
-        bid_type=bid_type,
-        current_bid_kopecks=current_bid,
-        actions_today=actions_today,
-        last_action_at=last_action if isinstance(last_action, datetime) else None,
-    )
-
     dry_run = False
     source = ads_sources.get_source(
         repo, user_id=user_id, source_id=source_id, include_secrets=True
     )
     source_write = bool(source and source.get("write_enabled"))
-    applied = False
-    apply_error = None
+    places = campaign_placements(camp)
+    zones = []
+    if places.get("combined") or str(bid_type).lower() == "unified":
+        zones = ["combined"]
+    else:
+        if places.get("search"):
+            zones.append("search")
+        if places.get("recommendations"):
+            zones.append("recommendations")
+    if not zones:
+        zones = ["search"]
 
-    # Live apply gates (all required). force-preview never writes.
-    can_live = (
-        (not force)
-        and (not dry_run)
-        and source_write
-        and bool(rule.get("enabled"))
-        and bool(rule.get("confirm_ack_at"))
-        and decision["action"] in ("lower", "raise")
-    )
-    if can_live and decision["action"] in ("lower", "raise") and str(bid_type).lower() == "unified":
-        can_live = False
-        apply_error = "unified: ставки не меняем"
-    if can_live and decision["action"] == "raise" and not rule.get("allow_raise"):
-        can_live = False
-        apply_error = "raise запрещён правилом"
-    if can_live and source is not None:
-        applied, apply_error = apply_live_decision(
+    decisions: list[dict[str, Any]] = []
+    applied_any = False
+    apply_errors: list[str] = []
+    zone_labels = {
+        "search": "Поиск",
+        "recommendations": "Рекомендации",
+        "combined": "Поиск и рекомендации",
+    }
+    for zone in zones:
+        metrics = _placement_period_metrics(
             repo,
             user_id=user_id,
-            source=source,
-            camp=camp,
-            decision=decision,
+            source_id=source_id,
+            advert_id=advert_id,
+            placement=zone,
+            date_from=date_from,
+            date_to=date_to,
         )
-    elif decision["action"] in ("lower", "raise") and not dry_run and not force:
-        if apply_error is None:
+        zone_rule = dict(rule)
+        if zone == "recommendations":
+            zone_rule["target_drr_pct"] = float(rule.get("target_drr_reco_pct") or rule.get("target_drr_pct") or 0)
+            zone_rule["step_pct"] = float(rule.get("step_pct_reco") or rule.get("step_pct") or 0)
+            floor = int(rule.get("floor_reco_kopecks") or 0)
+        else:
+            zone_rule["target_drr_pct"] = float(rule.get("target_drr_search_pct") or rule.get("target_drr_pct") or 0)
+            zone_rule["step_pct"] = float(rule.get("step_pct_search") or rule.get("step_pct") or 0)
+            floor = int(rule.get("floor_search_kopecks") or 0)
+        current_bid = _placement_bid_kopecks(camp, "search" if zone == "combined" else zone)
+        last_action = _zone_last_applied_at(
+            repo,
+            user_id=user_id,
+            source_id=source_id,
+            advert_id=advert_id,
+            placement=zone,
+        )
+        if metrics is None:
+            decision = {
+                "action": "hold",
+                "reason": f"{zone_labels[zone]}: нет статистики по зоне, обновите данные из WB",
+                "drr_pct": None,
+                "spend": 0,
+                "old_bid_kopecks": current_bid,
+                "new_bid_kopecks": current_bid,
+                "placement": zone,
+            }
+        else:
+            decision = decide_action(
+                rule=zone_rule,
+                metrics=metrics,
+                today_spend=today_spend,
+                bid_type="manual" if zone != "combined" else bid_type,
+                current_bid_kopecks=current_bid,
+                actions_today=actions_today,
+                last_action_at=last_action,
+                floor_kopecks=floor,
+            )
+            decision["placement"] = zone
+            decision["reason"] = f"{zone_labels[zone]}: {decision.get('reason') or ''}".strip()
+
+        applied = False
+        apply_error = None
+        can_live = (
+            (not force)
+            and source_write
+            and bool(rule.get("enabled"))
+            and bool(rule.get("confirm_ack_at"))
+            and decision["action"] == "lower"
+            and zone != "combined"
+        )
+        if decision["action"] == "lower" and zone == "combined":
+            apply_error = "единая ставка: ставки не меняем"
+            decision["action"] = "hold"
+        if can_live and source is not None:
+            applied, apply_error = apply_live_decision(
+                repo,
+                user_id=user_id,
+                source=source,
+                camp=camp,
+                decision=decision,
+            )
+            if (not applied) and apply_error and _is_min_bid_error(apply_error) and current_bid:
+                _remember_bid_floor(
+                    repo,
+                    user_id=user_id,
+                    source_id=source_id,
+                    advert_id=advert_id,
+                    placement=zone,
+                    floor_kopecks=int(current_bid),
+                )
+                apply_error = "ставка уже на минимальной ставке Wildberries, кампанию не останавливаем"
+                decision["action"] = "hold"
+                decision["new_bid_kopecks"] = current_bid
+                decision["reason"] = f"{zone_labels[zone]}: {apply_error}"
+        elif decision["action"] == "lower" and not force:
             if not source_write:
                 apply_error = "у источника выключен write_enabled"
             elif not rule.get("confirm_ack_at"):
                 apply_error = "нет confirm_ack"
-            else:
-                apply_error = "live-запись не выполнена (гейты)"
-
-    _append_log(
-        repo,
-        user_id=user_id,
-        source_id=source_id,
-        advert_id=advert_id,
-        decision=decision,
-        dry_run=dry_run or not applied,
-        applied=applied,
-        actor=actor,
-        details={
-            "metrics": metrics,
-            "today_spend": today_spend,
-            "date_from": date_from.isoformat(),
-            "date_to": date_to.isoformat(),
-            "apply_error": apply_error,
-            "source_write_enabled": source_write,
-            "bid_type": bid_type,
-        },
-    )
-
-    # In-app alerts (cooldown inside emit_alert). Skip force-preview noise.
-    if not force:
-        drr_val = decision.get("drr_pct")
-        target = float(rule.get("target_drr_pct") or 0)
-        if (
-            drr_val is not None
-            and target > 0
-            and float(drr_val) >= target * 2
-            and float(metrics.get("clicks") or 0) >= 20
-        ):
-            ads_alerts.emit_alert(
-                repo,
-                user_id=user_id,
-                source_id=source_id,
-                advert_id=advert_id,
-                kind=ads_alerts.KIND_HIGH_DRR,
-                severity="warning",
-                title="Высокий ДРР",
-                message=f"ДРР {drr_val}% при цели {target}% (РК {advert_id})",
-                details={"drr_pct": drr_val, "target_drr_pct": target},
-            )
-        if apply_error and not dry_run:
+        if applied:
+            applied_any = True
+            camp = _load_campaign(
+                repo, user_id=user_id, source_id=source_id, advert_id=advert_id
+            ) or camp
+        if apply_error:
+            apply_errors.append(apply_error)
+        _append_log(
+            repo,
+            user_id=user_id,
+            source_id=source_id,
+            advert_id=advert_id,
+            decision=decision,
+            dry_run=not applied,
+            applied=applied,
+            actor=actor,
+            details={
+                "placement": zone,
+                "metrics": metrics or {},
+                "today_spend": today_spend,
+                "date_from": date_from.isoformat(),
+                "date_to": date_to.isoformat(),
+                "apply_error": apply_error,
+                "source_write_enabled": source_write,
+                "bid_type": bid_type,
+            },
+        )
+        if not force and apply_error and decision.get("action") == "lower":
             ads_alerts.emit_alert(
                 repo,
                 user_id=user_id,
@@ -1203,15 +1475,11 @@ def evaluate_campaign(
                 severity="error",
                 title="Ошибка live-записи",
                 message=str(apply_error)[:500],
-                details={"action": decision.get("action")},
+                details={"action": decision.get("action"), "placement": zone},
             )
+        decisions.append(decision)
 
-    # Cooldown / last_action only for real runs — force preview must not burn the window.
-    if (
-        decision["action"] in ("lower", "raise", "pause")
-        and not force
-        and bool(rule.get("enabled"))
-    ):
+    if applied_any and not force and bool(rule.get("enabled")):
         with repo._connect() as conn:
             conn.execute(
                 repo._sql(
@@ -1224,9 +1492,9 @@ def evaluate_campaign(
                 (_utc_now(), _utc_now(), user_id, source_id, advert_id),
             )
 
+    decision = next((item for item in decisions if item.get("action") == "lower"), decisions[0])
     live_possible = bool(
-        (not dry_run)
-        and source_write
+        source_write
         and bool(rule.get("enabled"))
         and bool(rule.get("confirm_ack_at"))
     )
@@ -1234,11 +1502,19 @@ def evaluate_campaign(
         "ok": True,
         "skipped": False,
         "decision": decision,
+        "decisions": decisions,
         "dry_run": dry_run,
-        "applied": applied,
-        "apply_error": apply_error,
+        "applied": applied_any,
+        "apply_error": "; ".join(apply_errors) if apply_errors else None,
         "rule": get_rule(repo, user_id=user_id, source_id=source_id, advert_id=advert_id),
-        "metrics": metrics,
+        "metrics": _period_metrics(
+            repo,
+            user_id=user_id,
+            source_id=source_id,
+            advert_id=advert_id,
+            date_from=date_from,
+            date_to=date_to,
+        ),
         "write_enabled": source_write,
         "live_writes_enabled": live_possible,
     }
