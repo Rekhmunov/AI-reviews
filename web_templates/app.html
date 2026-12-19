@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=495" />
+  <link rel="stylesheet" href="/static/style.css?v=496" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -7816,7 +7816,14 @@
         <div id="adsCampaignDetailModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adsCampaignDetailTitle">
           <div class="modal-card" style="max-width:920px;width:95%;max-height:92vh;display:flex;flex-direction:column">
             <div class="modal-card-header">
-              <h4 class="no-margin" id="adsCampaignDetailTitle">Кампания</h4>
+              <div class="ads-campaigns-name-row ads-campaign-detail-title">
+                <h4 class="no-margin" id="adsCampaignDetailTitle">Кампания</h4>
+                <a id="adsCampaignDetailPortal" class="ads-campaigns-portal-btn hidden" href="#" target="_blank" rel="noopener noreferrer" title="Открыть кампанию на портале Wildberries" aria-label="Открыть кампанию на портале Wildberries">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                    <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/>
+                  </svg>
+                </a>
+              </div>
               <button type="button" class="modal-close-btn" onclick="closeAdsCampaignDetail()" aria-label="Закрыть">✕</button>
             </div>
             <div style="padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:16px">
@@ -9935,7 +9942,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=797"></script>
+  <script src="/static/app.js?v=798"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

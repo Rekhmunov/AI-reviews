@@ -49078,12 +49078,20 @@ function _adsPaintCampaigns(items, kpi, opts) {
       : "Статистика кампании";
     const viewsLabel = _adsFormatCount(row.views);
     const ordersLabel = _adsFormatCount(row.orders);
+    const portalUrl = _adsCampaignPortalUrl(row.advert_id);
     tr.style.cursor = "pointer";
     if (apOn) tr.classList.add("is-ap-on");
     tr.title = `${title} — открыть карточку`;
     tr.innerHTML = `
       <td>
-        <div class="ads-campaigns-name">${esc(row.name || "—")}</div>
+        <div class="ads-campaigns-name-row">
+          <div class="ads-campaigns-name">${esc(row.name || "—")}</div>
+          ${portalUrl ? `<a class="ads-campaigns-portal-btn" data-ads-portal="1" href="${esc(portalUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть кампанию на портале Wildberries" aria-label="Открыть кампанию на портале Wildberries">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+              <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/>
+            </svg>
+          </a>` : ""}
+        </div>
         <div class="small ads-campaigns-id">ID ${esc(row.advert_id)}${esc(sourceHint)}</div>
       </td>
       <td>${esc(row.status_label || "—")}</td>
@@ -49110,6 +49118,10 @@ function _adsPaintCampaigns(items, kpi, opts) {
       </td>
     `;
     tr.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("[data-ads-portal]")) {
+        ev.stopPropagation();
+        return;
+      }
       if (ev.target && ev.target.closest && ev.target.closest("[data-ads-stats]")) {
         ev.stopPropagation();
         openAdsCampaignStats(Number(row.source_id), Number(row.advert_id), row.name || "");
@@ -49124,6 +49136,12 @@ function _adsPaintCampaigns(items, kpi, opts) {
     });
     tbody.appendChild(tr);
   }
+}
+
+function _adsCampaignPortalUrl(advertId) {
+  const id = Number(advertId);
+  if (!Number.isFinite(id) || id <= 0) return "";
+  return `https://cmp.wildberries.ru/campaigns/edit/${Math.trunc(id)}`;
 }
 
 function _adsSetInfo(elId, text, kind) {
@@ -50327,6 +50345,12 @@ async function openAdsCampaignDetail(sourceId, advertId, nameHint) {
   const modal = document.getElementById("adsCampaignDetailModal");
   const title = document.getElementById("adsCampaignDetailTitle");
   if (title) title.textContent = nameHint ? `${nameHint} · ${advertId}` : `Кампания ${advertId}`;
+  const portalLink = document.getElementById("adsCampaignDetailPortal");
+  const portalUrl = _adsCampaignPortalUrl(advertId);
+  if (portalLink) {
+    portalLink.href = portalUrl || "#";
+    portalLink.classList.toggle("hidden", !portalUrl);
+  }
   _adsSetInfo("adsCampaignDetailInfo", "Загрузка карточки…", "");
   modal?.classList.remove("hidden");
   const q = new URLSearchParams({
