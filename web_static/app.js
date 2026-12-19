@@ -49079,6 +49079,7 @@ function _adsPaintCampaigns(items, kpi, opts) {
     const viewsLabel = _adsFormatCount(row.views);
     const ordersLabel = _adsFormatCount(row.orders);
     tr.style.cursor = "pointer";
+    if (apOn) tr.classList.add("is-ap-on");
     tr.title = `${title} — открыть карточку`;
     tr.innerHTML = `
       <td>
