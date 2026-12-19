@@ -23481,14 +23481,19 @@ body.ttn-col-resizing {
   display: none;
 }
 .ads-ap-field {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: minmax(40px, auto) auto;
+  align-content: start;
   gap: 4px;
   min-width: 0;
 }
 .ads-ap-field label {
+  display: flex;
+  align-items: flex-end;
+  min-height: 40px;
   font-size: 14px;
   font-weight: 600;
+  line-height: 20px;
   color: #334155;
 }
 .ads-ap-field input {
