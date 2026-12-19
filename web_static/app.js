@@ -49844,9 +49844,10 @@ async function evaluateAdsAutopilotOnce() {
       }[String(d.action || "")] || (d.action || "—");
       return `${actionLabel}: ${d.reason || ""}`;
     });
+    lines.push(data.applied ? "Изменение записано." : "Запись в Wildberries не выполнялась.");
     _adsSetInfo(
       "adsAutopilotFormInfo",
-      `${lines.join(" ")} ${data.applied ? "Изменение записано." : "Запись в Wildberries не выполнялась."}`,
+      lines.join("\n"),
       "ok"
     );
   } catch (err) {
@@ -49878,12 +49879,13 @@ async function runAdsAutopilotForCampaign() {
     }
     const decisions = Array.isArray(data.evaluate?.decisions) ? data.evaluate.decisions : [];
     const reasons = decisions.length
-      ? decisions.map((item) => item.reason || "").filter(Boolean).join(" ")
-      : (data.evaluate?.decision?.reason || "");
-    const syncErr = data.sync_error ? ` Обновление данных: ${data.sync_error}` : "";
+      ? decisions.map((item) => item.reason || "").filter(Boolean)
+      : [data.evaluate?.decision?.reason || ""].filter(Boolean);
+    const lines = [`Прогон завершён за ${data.date_from} — ${data.date_to}.`, ...reasons];
+    if (data.sync_error) lines.push(`Обновление данных: ${data.sync_error}`);
     _adsSetInfo(
       "adsAutopilotFormInfo",
-      `Прогон завершён за ${data.date_from} — ${data.date_to}. ${reasons}${syncErr}`,
+      lines.join("\n"),
       data.sync_error ? "err" : "ok"
     );
     await loadAdsCampaignsFromCache();
