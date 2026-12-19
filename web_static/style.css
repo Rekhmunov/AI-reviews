@@ -23454,6 +23454,74 @@ body.ttn-col-resizing {
   color: #64748b;
   text-align: right;
 }
+.ads-ap-modal {
+  max-width: 640px;
+  width: 95%;
+  max-height: 90vh;
+  overflow: auto;
+}
+.ads-ap-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 20px 20px;
+}
+.ads-ap-section-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: #0f172a;
+}
+.ads-ap-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ads-ap-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ads-ap-field label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+}
+.ads-ap-field input {
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+}
+.ads-ap-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  color: #0f172a;
+}
+.ads-ap-check input {
+  margin-top: 4px;
+}
+.ads-ap-hint,
+.ads-ap-info {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #64748b;
+}
+.ads-ap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .ads-ap-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .ads-campaigns-toolbar-main {
   display: flex;
   flex-wrap: wrap;

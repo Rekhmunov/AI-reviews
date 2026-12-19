@@ -138,6 +138,17 @@ def ensure_autopilot_tables(repo: ReviewRepository) -> None:
             )
         except Exception:  # noqa: BLE001
             pass
+        for stmt in (
+            "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS daily_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+            f"ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS daily_hour_msk INTEGER NOT NULL DEFAULT {DEFAULT_DAILY_HOUR_MSK}",
+            f"ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS daily_lag_days INTEGER NOT NULL DEFAULT {DEFAULT_DAILY_LAG_DAYS}",
+            f"ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS daily_window_days INTEGER NOT NULL DEFAULT {DEFAULT_DAILY_WINDOW_DAYS}",
+            "ALTER TABLE ads_autopilot_rules ADD COLUMN IF NOT EXISTS last_daily_run_date DATE",
+        ):
+            try:
+                conn.execute(stmt)
+            except Exception:  # noqa: BLE001
+                pass
         conn.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_ads_autopilot_rules_user
@@ -317,6 +328,11 @@ def _rule_defaults(account: dict[str, Any]) -> dict[str, Any]:
         "step_pct": DEFAULT_STEP_PCT,
         "cooldown_minutes": DEFAULT_COOLDOWN_MIN,
         "max_actions_per_day": DEFAULT_MAX_ACTIONS_DAY,
+        "daily_enabled": False,
+        "daily_hour_msk": DEFAULT_DAILY_HOUR_MSK,
+        "daily_lag_days": DEFAULT_DAILY_LAG_DAYS,
+        "daily_window_days": DEFAULT_DAILY_WINDOW_DAYS,
+        "last_daily_run_date": None,
         "confirm_ack_at": None,
         "last_action_at": None,
     }
@@ -348,6 +364,23 @@ def _row_to_rule(repo: ReviewRepository, row: Any) -> dict[str, Any]:
         "step_pct": step_pct,
         "cooldown_minutes": int(d.get("cooldown_minutes") or DEFAULT_COOLDOWN_MIN),
         "max_actions_per_day": int(d.get("max_actions_per_day") or DEFAULT_MAX_ACTIONS_DAY),
+        "daily_enabled": bool(d.get("daily_enabled")),
+        "daily_hour_msk": int(
+            d.get("daily_hour_msk")
+            if d.get("daily_hour_msk") is not None
+            else DEFAULT_DAILY_HOUR_MSK
+        ),
+        "daily_lag_days": int(
+            d.get("daily_lag_days")
+            if d.get("daily_lag_days") is not None
+            else DEFAULT_DAILY_LAG_DAYS
+        ),
+        "daily_window_days": int(
+            d.get("daily_window_days")
+            if d.get("daily_window_days") is not None
+            else DEFAULT_DAILY_WINDOW_DAYS
+        ),
+        "last_daily_run_date": d.get("last_daily_run_date"),
         "confirm_ack_at": d.get("confirm_ack_at"),
         "last_action_at": d.get("last_action_at"),
         "created_at": d.get("created_at"),
@@ -395,13 +428,13 @@ def _validate_caps_for_enable(payload: dict[str, Any]) -> None:
     daily = float(payload.get("daily_spend_cap") or 0)
     target = float(payload.get("target_drr_pct") or 0)
     if max_bid <= 0:
-        raise ValueError("Укажите max_bid (потолок ставки) перед включением автопилота")
+        raise ValueError("Укажите максимальную ставку перед включением автопилота")
     if daily <= 0:
         raise ValueError("Укажите дневной лимит расхода перед включением автопилота")
     if target <= 0:
-        raise ValueError("Укажите целевой ДРР %")
+        raise ValueError("Укажите целевую долю рекламных расходов")
     if not payload.get("confirm_ack"):
-        raise ValueError("Нужно подтверждение риска (confirm_ack)")
+        raise ValueError("Подтвердите изменение ставок для этой кампании")
 
 
 def upsert_rule(
@@ -446,7 +479,27 @@ def upsert_rule(
         "max_actions_per_day": int(
             payload.get("max_actions_per_day", current["max_actions_per_day"])
         ),
+        "daily_enabled": bool(
+            payload["daily_enabled"]
+            if "daily_enabled" in payload
+            else current.get("daily_enabled")
+        ),
+        "daily_hour_msk": int(
+            payload.get("daily_hour_msk", current.get("daily_hour_msk") or DEFAULT_DAILY_HOUR_MSK)
+        ),
+        "daily_lag_days": int(
+            payload.get("daily_lag_days", current.get("daily_lag_days") or DEFAULT_DAILY_LAG_DAYS)
+        ),
+        "daily_window_days": int(
+            payload.get(
+                "daily_window_days",
+                current.get("daily_window_days") or DEFAULT_DAILY_WINDOW_DAYS,
+            )
+        ),
     }
+    merged["daily_hour_msk"] = max(0, min(23, merged["daily_hour_msk"]))
+    merged["daily_lag_days"] = max(0, min(30, merged["daily_lag_days"]))
+    merged["daily_window_days"] = max(1, min(31, merged["daily_window_days"]))
     if merged["min_bid_kopecks"] < MIN_BID_KOPECKS:
         merged["min_bid_kopecks"] = MIN_BID_KOPECKS
     if merged["step_kopecks"] < 10:
@@ -456,7 +509,7 @@ def upsert_rule(
     if merged["step_pct"] > 50:
         merged["step_pct"] = 50.0
     if merged["max_bid_kopecks"] and merged["max_bid_kopecks"] < merged["min_bid_kopecks"]:
-        raise ValueError("max_bid не может быть ниже min_bid")
+        raise ValueError("Максимальная ставка не может быть ниже минимальной")
 
     if enabled:
         if bid_type and bid_type not in ("manual", "unified"):
@@ -540,6 +593,26 @@ def upsert_rule(
                 """
             ),
             (repo._bool_db(enabled), now, user_id, int(source_id), int(advert_id)),
+        )
+        conn.execute(
+            repo._sql(
+                """
+                UPDATE ads_autopilot_rules
+                SET daily_enabled = ?, daily_hour_msk = ?, daily_lag_days = ?,
+                    daily_window_days = ?, updated_at = ?
+                WHERE user_id = ? AND source_id = ? AND advert_id = ?
+                """
+            ),
+            (
+                repo._bool_db(merged["daily_enabled"]),
+                merged["daily_hour_msk"],
+                merged["daily_lag_days"],
+                merged["daily_window_days"],
+                now,
+                user_id,
+                int(source_id),
+                int(advert_id),
+            ),
         )
     return get_rule(repo, user_id=user_id, source_id=source_id, advert_id=advert_id)
 
@@ -1053,15 +1126,6 @@ def evaluate_campaign(
             "rule": rule,
             "write_enabled": False,
         }
-    if not force and not account.get("global_autopilot_enabled"):
-        return {
-            "ok": True,
-            "skipped": True,
-            "reason": "глобальный kill-switch выключен",
-            "rule": rule,
-            "write_enabled": False,
-        }
-
     if date_from is None or date_to is None:
         date_from, date_to = ads_wb.default_period()
     ads_wb.validate_period(date_from, date_to)
@@ -1113,7 +1177,6 @@ def evaluate_campaign(
         and (not dry_run)
         and source_write
         and bool(rule.get("enabled"))
-        and bool(account.get("global_autopilot_enabled"))
         and bool(rule.get("confirm_ack_at"))
         and decision["action"] in ("lower", "raise", "pause")
     )
@@ -1135,8 +1198,6 @@ def evaluate_campaign(
         if apply_error is None:
             if not source_write:
                 apply_error = "у источника выключен write_enabled"
-            elif not account.get("global_autopilot_enabled"):
-                apply_error = "глобальный kill-switch выключен"
             elif not rule.get("confirm_ack_at"):
                 apply_error = "нет confirm_ack"
             else:
@@ -1243,7 +1304,6 @@ def evaluate_campaign(
         (not dry_run)
         and source_write
         and bool(rule.get("enabled"))
-        and bool(account.get("global_autopilot_enabled"))
         and bool(rule.get("confirm_ack_at"))
     )
     return {
@@ -1269,16 +1329,6 @@ def run_enabled_campaigns(
 ) -> dict[str, Any]:
     """Evaluate all enabled rules for owner (respects global kill-switch)."""
     ensure_autopilot_tables(repo)
-    account = get_account_settings(repo, user_id=user_id)
-    if not account.get("global_autopilot_enabled"):
-        return {
-            "ok": True,
-            "skipped": True,
-            "reason": "глобальный kill-switch выключен",
-            "results": [],
-            "write_enabled": False,
-            "live_writes_enabled": False,
-        }
     rules = [
         r
         for r in list_rules_map(repo, user_id=user_id).values()
@@ -1476,44 +1526,183 @@ def run_daily_cycle(
     }
 
 
+def _rule_daily_due(rule: dict[str, Any], *, now: datetime | None = None) -> bool:
+    if not rule.get("enabled") or not rule.get("daily_enabled"):
+        return False
+    current = msk_now(now)
+    try:
+        hour = int(rule.get("daily_hour_msk") or DEFAULT_DAILY_HOUR_MSK)
+    except (TypeError, ValueError):
+        hour = DEFAULT_DAILY_HOUR_MSK
+    hour = max(0, min(23, hour))
+    if current.hour < hour:
+        return False
+    last = _normalize_run_date(rule.get("last_daily_run_date"))
+    if last is not None and last >= current.date():
+        return False
+    return True
+
+
+def _mark_rule_daily_run(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    run_date: date,
+) -> None:
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql(
+                """
+                UPDATE ads_autopilot_rules
+                SET last_daily_run_date = ?, updated_at = ?
+                WHERE user_id = ? AND source_id = ? AND advert_id = ?
+                """
+            ),
+            (run_date.isoformat(), _utc_now(), user_id, int(source_id), int(advert_id)),
+        )
+
+
+def run_campaign_daily_cycle(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    now: datetime | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Sync and evaluate one campaign using that campaign's schedule and DRR window."""
+    ensure_autopilot_tables(repo)
+    rule = get_rule(repo, user_id=user_id, source_id=source_id, advert_id=advert_id)
+    current = msk_now(now)
+    if not force and not _rule_daily_due(rule, now=current):
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "ежедневный прогон этой кампании сейчас не нужен",
+            "rule": rule,
+        }
+    if not rule.get("enabled"):
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "автопилот выключен на этой кампании",
+            "rule": rule,
+        }
+    date_from, date_to = drr_eval_window(
+        today=current.date(),
+        lag_days=int(rule.get("daily_lag_days") or DEFAULT_DAILY_LAG_DAYS),
+        window_days=int(rule.get("daily_window_days") or DEFAULT_DAILY_WINDOW_DAYS),
+    )
+    sync_error: str | None = None
+    try:
+        ads_wb.sync_wb_sources(
+            repo,
+            user_id=user_id,
+            date_from=min(date_from, current.date()),
+            date_to=current.date(),
+            source_id=int(source_id),
+        )
+    except Exception as exc:  # noqa: BLE001
+        sync_error = str(exc)
+        _log.warning(
+            "ads campaign daily sync failed user=%s advert=%s: %s",
+            user_id,
+            advert_id,
+            exc,
+        )
+    result = evaluate_campaign(
+        repo,
+        user_id=user_id,
+        source_id=int(source_id),
+        advert_id=int(advert_id),
+        date_from=date_from,
+        date_to=date_to,
+        actor="daily_autopilot",
+    )
+    _mark_rule_daily_run(
+        repo,
+        user_id=user_id,
+        source_id=int(source_id),
+        advert_id=int(advert_id),
+        run_date=current.date(),
+    )
+    return {
+        "ok": True,
+        "skipped": False,
+        "date_from": date_from.isoformat(),
+        "date_to": date_to.isoformat(),
+        "sync_error": sync_error,
+        "evaluate": result,
+        "rule": get_rule(
+            repo, user_id=user_id, source_id=source_id, advert_id=advert_id
+        ),
+    }
+
+
+def list_daily_enabled_rules(repo: ReviewRepository) -> list[dict[str, Any]]:
+    ensure_autopilot_tables(repo)
+    with repo._connect() as conn:
+        rows = conn.execute(
+            repo._sql(
+                """
+                SELECT * FROM ads_autopilot_rules
+                WHERE enabled = ? AND daily_enabled = ?
+                """
+            ),
+            (repo._bool_db(True), repo._bool_db(True)),
+        ).fetchall()
+    return [_row_to_rule(repo, row) for row in rows]
+
+
 def run_due_daily_cycles(
     repo: ReviewRepository, *, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Poll all daily-enabled owners; run at most once per MSK day after hour."""
+    """Run due daily cycles for individual campaigns, not for the whole account."""
     current = msk_now(now)
     due: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     try:
-        candidates = list_daily_enabled_settings(repo)
+        candidates = list_daily_enabled_rules(repo)
     except Exception as exc:  # noqa: BLE001
-        _log.warning("ads daily: list settings failed: %s", exc)
+        _log.warning("ads daily: list campaign rules failed: %s", exc)
         return {"ok": False, "error": str(exc), "ran": 0, "results": []}
 
-    for settings in candidates:
-        if not is_daily_due(settings, now=current):
+    synced_sources: set[tuple[int, int, str, str]] = set()
+    for rule in candidates:
+        if not _rule_daily_due(rule, now=current):
             continue
-        uid = int(settings.get("user_id") or 0)
-        if uid <= 0:
+        uid = int(rule.get("user_id") or 0)
+        sid = int(rule.get("source_id") or 0)
+        aid = int(rule.get("advert_id") or 0)
+        if uid <= 0 or sid <= 0 or aid <= 0:
             continue
-        due.append(settings)
+        due.append(rule)
         try:
             results.append(
-                run_daily_cycle(
+                run_campaign_daily_cycle(
                     repo,
                     user_id=uid,
+                    source_id=sid,
+                    advert_id=aid,
                     now=current,
                     force=False,
                 )
             )
         except Exception as exc:  # noqa: BLE001
-            _log.exception("ads daily cycle failed user=%s", uid)
-            results.append({"ok": False, "user_id": uid, "error": str(exc)})
+            _log.exception("ads campaign daily cycle failed user=%s advert=%s", uid, aid)
+            results.append(
+                {"ok": False, "user_id": uid, "advert_id": aid, "error": str(exc)}
+            )
     return {
         "ok": True,
         "ran": len(results),
         "due_count": len(due),
         "msk_now": current.isoformat(),
         "results": results,
+        "synced_sources": len(synced_sources),
     }
 
 

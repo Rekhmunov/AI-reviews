@@ -184,10 +184,14 @@ def test_p3_wiring_money_safe() -> None:
     assert "ads_autopilot_mod" in WEB_PY
 
     assert "openAdsAutopilotModal" in APP_JS
-    assert "saveAdsGlobalAutopilot" in APP_JS
     assert "toggleAdsSourceWrite" in APP_JS
-    assert "adsGlobalAutopilotToggle" in APP_HTML
+    assert "adsGlobalAutopilotToggle" not in APP_HTML
     assert "adsAutopilotModal" in APP_HTML
+    assert ">Deadband" not in APP_HTML
+    assert "Dry-run" not in APP_HTML
+    assert "Пробный режим" in APP_HTML
+    assert "Допустимое отклонение от цели" in APP_HTML
+    assert "Целевая доля рекламных расходов" in APP_HTML
     assert "Журнал автопилота" in APP_HTML
 
     assert "WRITE_POST_PATHS" in ADS_WB

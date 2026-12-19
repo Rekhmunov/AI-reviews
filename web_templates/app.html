@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=481" />
+  <link rel="stylesheet" href="/static/style.css?v=482" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -7649,39 +7649,11 @@
         <div class="panel ads-campaigns-panel">
           <div class="ads-campaigns-toolbar">
             <div class="ads-campaigns-toolbar-top">
-              <div class="ads-campaigns-autopilot-group">
-                <label class="ads-campaigns-autopilot-toggle" for="adsGlobalAutopilotToggle">
-                  <input type="checkbox" id="adsGlobalAutopilotToggle" onchange="saveAdsGlobalAutopilot()" />
-                  <span>Автоуправление рекламой (глобально)</span>
-                </label>
-                <div class="ads-campaigns-daily-row">
-                  <label class="ads-campaigns-autopilot-toggle" for="adsDailyAutopilotToggle">
-                    <input type="checkbox" id="adsDailyAutopilotToggle" onchange="saveAdsDailyAutopilot()" />
-                    <span>Ежедневный прогон (МСК)</span>
-                  </label>
-                  <label class="ads-campaigns-daily-hour" for="adsDailyHourMsk">
-                    <span class="ads-campaigns-field-label">Час</span>
-                    <input
-                      id="adsDailyHourMsk"
-                      type="number"
-                      min="0"
-                      max="23"
-                      step="1"
-                      value="23"
-                      title="Час МСК"
-                      onchange="saveAdsDailyAutopilot()"
-                    />
-                  </label>
-                  <span id="adsDailyAutopilotHint" class="ads-campaigns-daily-hint">окно ДРР: вчера−6…вчера</span>
-                </div>
-                <div class="ads-campaigns-autopilot-actions">
-                  <button type="button" class="secondary" onclick="runAdsAutopilotNow()">Прогнать автопилот</button>
-                  <button type="button" class="secondary" onclick="runAdsAutopilotDailyNow()">Ночной цикл сейчас</button>
-                  <button type="button" class="secondary" onclick="loadAdsAutopilotLog()">Журнал решений</button>
-                  <button type="button" class="secondary" id="adsAlertsBtn" onclick="loadAdsAlerts()">
-                    Алерты <span id="adsAlertsBadge" class="ads-campaigns-alerts-badge"></span>
-                  </button>
-                </div>
+              <div class="ads-campaigns-autopilot-actions">
+                <button type="button" class="secondary" onclick="loadAdsAutopilotLog()">Журнал решений</button>
+                <button type="button" class="secondary" id="adsAlertsBtn" onclick="loadAdsAlerts()">
+                  Алерты <span id="adsAlertsBadge" class="ads-campaigns-alerts-badge"></span>
+                </button>
               </div>
               <p id="adsCampaignsInfo" class="ads-campaigns-info">Выберите период и нажмите «Обновить из WB»</p>
             </div>
@@ -7917,73 +7889,91 @@
         </div>
 
         <div id="adsAutopilotModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adsAutopilotTitle" onclick="if(event.target===this)closeAdsAutopilotModal()">
-          <div class="modal-card" style="max-width:560px;width:95%">
+          <div class="modal-card ads-ap-modal">
             <div class="modal-card-header">
-              <h4 class="no-margin" id="adsAutopilotTitle">Автопилот РК</h4>
+              <h4 class="no-margin" id="adsAutopilotTitle">Автопилот кампании</h4>
               <button type="button" class="modal-close-btn" onclick="closeAdsAutopilotModal()" aria-label="Закрыть">✕</button>
             </div>
-            <div style="padding:16px 20px;display:flex;flex-direction:column;gap:12px">
-              <p class="small" id="adsAutopilotHint" style="margin:0;color:#64748b">
-                Без caps автопилот не включится. Live в WB только если: глобальный switch On,
-                dry-run Off, у источника включена «Запись в WB», и есть confirm. Deposit запрещён.
-              </p>
-              <label class="row" style="gap:8px;align-items:center">
+            <div class="ads-ap-form">
+              <h5 class="ads-ap-section-title">Работа автопилота</h5>
+              <label class="ads-ap-check">
                 <input type="checkbox" id="adsApEnabled" />
-                <span>Включить на этой РК</span>
+                <span>Включить автопилот для этой кампании</span>
               </label>
-              <label class="row" style="gap:8px;align-items:center">
+              <label class="ads-ap-check">
                 <input type="checkbox" id="adsApDryRun" checked />
-                <span>Dry-run (только лог, без записи в WB)</span>
+                <span>Пробный режим: только журнал, ставки не меняются</span>
               </label>
-              <div class="row" style="gap:12px;flex-wrap:wrap">
-                <div style="flex:1;min-width:140px">
-                  <label class="small" for="adsApTargetDrr">Цель ДРР %</label>
-                  <input id="adsApTargetDrr" type="number" min="0.1" step="0.1" value="10" style="width:100%" />
+              <label class="ads-ap-check">
+                <input type="checkbox" id="adsApConfirm" />
+                <span>Подтверждаю изменение ставок и паузы для этой кампании</span>
+              </label>
+
+              <h5 class="ads-ap-section-title">Цель и ставки</h5>
+              <div class="ads-ap-grid">
+                <div class="ads-ap-field">
+                  <label for="adsApTargetDrr">Целевая доля рекламных расходов, %</label>
+                  <input id="adsApTargetDrr" type="number" min="0.1" step="0.1" value="10" />
                 </div>
-                <div style="flex:1;min-width:140px">
-                  <label class="small" for="adsApDeadband">Deadband %</label>
-                  <input id="adsApDeadband" type="number" min="0" step="0.1" value="2" style="width:100%" />
+                <div class="ads-ap-field">
+                  <label for="adsApDeadband">Допустимое отклонение от цели, %</label>
+                  <input id="adsApDeadband" type="number" min="0" step="0.1" value="2" />
+                </div>
+                <div class="ads-ap-field">
+                  <label for="adsApMaxBid">Максимальная ставка, ₽</label>
+                  <input id="adsApMaxBid" type="number" min="0" step="0.01" value="" placeholder="Обязательно для включения" />
+                </div>
+                <div class="ads-ap-field">
+                  <label for="adsApMinBid">Минимальная ставка, ₽</label>
+                  <input id="adsApMinBid" type="number" min="0" step="0.01" value="0.5" />
+                </div>
+                <div class="ads-ap-field">
+                  <label for="adsApDailyCap">Дневной лимит расхода, ₽</label>
+                  <input id="adsApDailyCap" type="number" min="0" step="1" value="" placeholder="Обязательно для включения" />
+                </div>
+                <div class="ads-ap-field">
+                  <label for="adsApStep">Шаг изменения ставки, ₽</label>
+                  <input id="adsApStep" type="number" min="0.1" step="0.1" value="0.5" />
+                </div>
+                <div class="ads-ap-field">
+                  <label for="adsApStepPct">Шаг изменения ставки, % от текущей</label>
+                  <input id="adsApStepPct" type="number" min="0" max="50" step="0.5" value="0" />
                 </div>
               </div>
-              <div class="row" style="gap:12px;flex-wrap:wrap">
-                <div style="flex:1;min-width:140px">
-                  <label class="small" for="adsApMaxBid">Max ставка, ₽</label>
-                  <input id="adsApMaxBid" type="number" min="0" step="0.01" value="" style="width:100%" placeholder="обязательно" />
-                </div>
-                <div style="flex:1;min-width:140px">
-                  <label class="small" for="adsApMinBid">Min ставка, ₽</label>
-                  <input id="adsApMinBid" type="number" min="0" step="0.01" value="0.5" style="width:100%" />
-                </div>
-              </div>
-              <div class="row" style="gap:12px;flex-wrap:wrap">
-                <div style="flex:1;min-width:140px">
-                  <label class="small" for="adsApDailyCap">Дневной лимит расхода, ₽</label>
-                  <input id="adsApDailyCap" type="number" min="0" step="1" value="" style="width:100%" placeholder="обязательно" />
-                </div>
-                <div style="flex:1;min-width:140px">
-                  <label class="small" for="adsApStep">Шаг ставки, ₽ (мин.)</label>
-                  <input id="adsApStep" type="number" min="0.1" step="0.1" value="0.5" style="width:100%" />
-                </div>
-                <div style="flex:1;min-width:140px">
-                  <label class="small" for="adsApStepPct">Шаг ставки, % от текущей</label>
-                  <input id="adsApStepPct" type="number" min="0" max="50" step="0.5" value="0" style="width:100%" title="0 = только фиксированный шаг в ₽" />
-                </div>
-              </div>
-              <label class="row" style="gap:8px;align-items:center">
+              <label class="ads-ap-check">
                 <input type="checkbox" id="adsApAllowRaise" />
-                <span>Разрешить повышать ставку (по умолчанию нет)</span>
+                <span>Разрешить повышать ставку</span>
               </label>
-              <label class="row" style="gap:8px;align-items:center">
+              <label class="ads-ap-check">
                 <input type="checkbox" id="adsApAllowPause" checked />
-                <span>Паузить при лимите / аномалии</span>
+                <span>Ставить кампанию на паузу при лимите расхода</span>
               </label>
-              <label class="row" style="gap:8px;align-items:flex-start">
-                <input type="checkbox" id="adsApConfirm" style="margin-top:4px" />
-                <span class="small">Понимаю риск: автопилот может снижать ставку / ставить на паузу при включённом live. Deposit через сервис запрещён.</span>
+
+              <h5 class="ads-ap-section-title">Расписание этой кампании</h5>
+              <label class="ads-ap-check">
+                <input type="checkbox" id="adsApDailyEnabled" />
+                <span>Ежедневный прогон по московскому времени</span>
               </label>
-              <div id="adsAutopilotFormInfo" class="small" style="color:#64748b"></div>
-              <div class="row" style="gap:8px;justify-content:flex-end;flex-wrap:wrap">
+              <div class="ads-ap-grid">
+                <div class="ads-ap-field">
+                  <label for="adsApDailyHour">Час запуска по Москве</label>
+                  <input id="adsApDailyHour" type="number" min="0" max="23" step="1" value="23" />
+                </div>
+                <div class="ads-ap-field">
+                  <label for="adsApDailyLag">Не учитывать последние дни</label>
+                  <input id="adsApDailyLag" type="number" min="0" max="30" step="1" value="1" />
+                </div>
+                <div class="ads-ap-field">
+                  <label for="adsApDailyWindow">Длина периода для расчёта, дней</label>
+                  <input id="adsApDailyWindow" type="number" min="1" max="31" step="1" value="7" />
+                </div>
+              </div>
+              <p id="adsApDailyHint" class="ads-ap-hint">По умолчанию считаются 7 дней до вчерашнего дня. Сегодня в расчёт не входит.</p>
+
+              <div id="adsAutopilotFormInfo" class="ads-ap-info"></div>
+              <div class="ads-ap-actions">
                 <button type="button" class="secondary" onclick="evaluateAdsAutopilotOnce()">Проверить решение</button>
+                <button type="button" class="secondary" onclick="runAdsAutopilotForCampaign()">Запустить для этой кампании</button>
                 <button type="button" class="secondary" onclick="closeAdsAutopilotModal()">Отмена</button>
                 <button type="button" onclick="saveAdsAutopilotRule()">Сохранить</button>
               </div>
@@ -8007,7 +7997,7 @@
                       <th>Действие</th>
                       <th>ДРР</th>
                       <th>Ставка</th>
-                      <th>Dry-run</th>
+                      <th>Пробный режим</th>
                       <th>Причина</th>
                     </tr>
                   </thead>
@@ -9907,7 +9897,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=778"></script>
+  <script src="/static/app.js?v=779"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
