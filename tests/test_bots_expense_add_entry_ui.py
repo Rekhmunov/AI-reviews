@@ -170,7 +170,7 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=493"' in APP_HTML
+    assert 'href="/static/style.css?v=494"' in APP_HTML
     assert 'src="/static/app.js?v=796"' in APP_HTML
 
 
