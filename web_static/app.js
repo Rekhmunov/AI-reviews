@@ -49735,6 +49735,10 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
         el.textContent = `${title}${period}: нет данных. Обновите кампании из WB.`;
         return;
       }
+      if (row.drr_pct == null || row.drr_pct === "") {
+        el.textContent = `${title}${period}: заказов нет, посчитать не можем`;
+        return;
+      }
       el.textContent = `${title}${period}: ${_adsFormatDrr(row.drr_pct)}`;
     };
     paintZone("adsApSearchNow", places.combined ? "combined" : "search", places.combined ? "Сейчас ДРР" : "Сейчас ДРР поиска", !!places.combined || places.search !== false);
