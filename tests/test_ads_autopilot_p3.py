@@ -249,6 +249,10 @@ def test_p3_wiring_money_safe() -> None:
     assert "Целевая доля расходов в поиске" in APP_HTML
     assert "Целевая доля расходов в рекомендациях" in APP_HTML
     assert "adsApTargetDrrSearch" in APP_HTML
+    assert "adsApSearchNow" in APP_HTML
+    assert "adsApRecoNow" in APP_HTML
+    assert "zone_drr" in APP_JS
+    assert "def campaign_zone_drr(" in ADS_AP
     assert "adsApTargetDrrReco" in APP_HTML
     assert "Шаг снижения ставки в поиске" in APP_HTML
     assert "Журнал автопилота" in APP_HTML

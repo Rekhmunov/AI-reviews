@@ -49720,6 +49720,25 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
     const recoBox = document.getElementById("adsApRecoFields");
     if (searchBox) searchBox.hidden = !!places.combined || places.search === false;
     if (recoBox) recoBox.hidden = !places.recommendations;
+    const zoneDrr = data.zone_drr || {};
+    const zones = zoneDrr.zones || {};
+    const period = zoneDrr.date_from && zoneDrr.date_to
+      ? ` за ${_adsFormatDay(zoneDrr.date_from)} — ${_adsFormatDay(zoneDrr.date_to)}`
+      : "";
+    const paintZone = (id, zone, title, visible) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.hidden = !visible;
+      if (!visible) return;
+      const row = zones[zone];
+      if (!row || !row.has_stats) {
+        el.textContent = `${title}${period}: нет данных. Обновите кампании из WB.`;
+        return;
+      }
+      el.textContent = `${title}${period}: ${_adsFormatDrr(row.drr_pct)}`;
+    };
+    paintZone("adsApSearchNow", places.combined ? "combined" : "search", places.combined ? "Сейчас ДРР" : "Сейчас ДРР поиска", !!places.combined || places.search !== false);
+    paintZone("adsApRecoNow", "recommendations", "Сейчас ДРР рекомендаций", !!places.recommendations);
     set("adsApTargetDrrSearch", rule.target_drr_search_pct ?? rule.target_drr_pct ?? 10);
     set("adsApStepPctSearch", rule.step_pct_search > 0 ? rule.step_pct_search : (rule.step_pct > 0 ? rule.step_pct : 5));
     set("adsApTargetDrrReco", rule.target_drr_reco_pct ?? rule.target_drr_pct ?? 10);

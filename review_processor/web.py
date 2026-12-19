@@ -5998,6 +5998,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "rule": rule,
             "account": account,
             "placements": ads_autopilot_mod.campaign_placements(camp),
+            "zone_drr": ads_autopilot_mod.campaign_zone_drr(
+                repository,
+                user_id=owner_id,
+                source_id=int(source_id),
+                advert_id=int(advert_id),
+                rule=rule,
+            ),
             "write_enabled": False,
             "live_writes_enabled": False,
         }

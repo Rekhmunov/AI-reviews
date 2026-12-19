@@ -23480,6 +23480,15 @@ body.ttn-col-resizing {
 .ads-ap-grid[hidden] {
   display: none;
 }
+.ads-ap-zone-now {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: #334155;
+}
+.ads-ap-zone-now[hidden] {
+  display: none;
+}
 .ads-ap-field {
   display: grid;
   grid-template-rows: minmax(40px, auto) auto;
