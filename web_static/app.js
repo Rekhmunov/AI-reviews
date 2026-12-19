@@ -50216,11 +50216,28 @@ function _adsRenderCampaignDetail(data) {
     }
   }
 
+  const zonesBody = document.getElementById("adsDetailOrderZonesTbody");
+  if (zonesBody) {
+    const zones = Array.isArray(data.placement_orders) ? data.placement_orders : [];
+    if (!zones.length) {
+      zonesBody.innerHTML = _adsDetailEmptyRow(4, "Нет разбивки заказов по поиску и рекомендациям. Обновите кампании из WB.");
+    } else {
+      zonesBody.innerHTML = zones.map((zone) => `
+        <tr>
+          <td>${esc(zone.label || "—")}</td>
+          <td>${esc(zone.orders || 0)}</td>
+          <td>${esc(_adsFormatMoney(zone.sum_price))}</td>
+          <td>${esc(_adsFormatMoney(zone.spend))}</td>
+        </tr>
+      `).join("");
+    }
+  }
+
   const dailyBody = document.getElementById("adsDetailDailyTbody");
   if (dailyBody) {
     const daily = Array.isArray(data.daily) ? data.daily : [];
     if (!daily.length) {
-      dailyBody.innerHTML = _adsDetailEmptyRow(6, "Нет дневной статистики за период");
+      dailyBody.innerHTML = _adsDetailEmptyRow(8, "Нет дневной статистики за период");
     } else {
       dailyBody.innerHTML = daily.map((d) => `
         <tr>
@@ -50228,6 +50245,8 @@ function _adsRenderCampaignDetail(data) {
           <td>${esc(d.views || 0)}</td>
           <td>${esc(d.clicks || 0)}</td>
           <td>${esc(d.orders || 0)}</td>
+          <td>${esc(d.orders_search == null ? "—" : d.orders_search)}</td>
+          <td>${esc(d.orders_recommendations == null ? "—" : d.orders_recommendations)}</td>
           <td>${esc(_adsFormatMoney(d.spend))}</td>
           <td>${esc(_adsFormatDrr(d.drr_pct))}</td>
         </tr>

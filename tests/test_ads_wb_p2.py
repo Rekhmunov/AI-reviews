@@ -104,6 +104,10 @@ def test_p2_wiring() -> None:
     assert "exportAdsCampaigns" in APP_JS
     assert "/api/ads/campaigns/export" in APP_JS
     assert 'id="adsCampaignDetailModal"' in APP_HTML
+    assert "Откуда заказы" in APP_HTML
+    assert "adsDetailOrderZonesTbody" in APP_HTML
+    assert "placement_orders" in APP_JS
+    assert "def _campaign_placement_orders(" in ADS_WB
     assert "Excel" in APP_HTML
     assert "Минус-фразы" in APP_HTML
     assert "Показы" in APP_HTML
