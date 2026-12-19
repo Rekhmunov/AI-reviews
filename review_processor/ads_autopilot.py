@@ -1282,6 +1282,60 @@ def _remember_bid_floor(
         )
 
 
+def campaign_zone_drr(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    rule: dict[str, Any],
+) -> dict[str, Any]:
+    """Current DRR per placement for the campaign autopilot window."""
+    date_from, date_to = drr_eval_window(
+        lag_days=_setting_int(rule.get("daily_lag_days"), DEFAULT_DAILY_LAG_DAYS),
+        window_days=_setting_int(rule.get("daily_window_days"), DEFAULT_DAILY_WINDOW_DAYS),
+    )
+    camp = _load_campaign(
+        repo, user_id=user_id, source_id=source_id, advert_id=advert_id
+    )
+    places = campaign_placements(camp)
+    zones = []
+    if places.get("combined") or str((camp or {}).get("bid_type") or "").lower() == "unified":
+        zones = ["combined"]
+    else:
+        if places.get("search"):
+            zones.append("search")
+        if places.get("recommendations"):
+            zones.append("recommendations")
+    out: dict[str, Any] = {}
+    for zone in zones:
+        metrics = _placement_period_metrics(
+            repo,
+            user_id=user_id,
+            source_id=source_id,
+            advert_id=advert_id,
+            placement=zone,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        if not metrics:
+            out[zone] = {"drr_pct": None, "spend": 0, "sum_price": 0, "has_stats": False}
+            continue
+        spend = float(metrics.get("spend") or 0)
+        revenue = float(metrics.get("sum_price") or 0)
+        out[zone] = {
+            "drr_pct": ads_wb.calc_drr_pct(spend, revenue),
+            "spend": round(spend, 2),
+            "sum_price": round(revenue, 2),
+            "has_stats": True,
+        }
+    return {
+        "date_from": date_from.isoformat(),
+        "date_to": date_to.isoformat(),
+        "zones": out,
+    }
+
+
 def evaluate_campaign(
     repo: ReviewRepository,
     *,
