@@ -49072,6 +49072,10 @@ function _adsPaintCampaigns(items, kpi, opts) {
     const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
     const apOn = !!row.autopilot_enabled;
     const apLabel = apOn ? "Вкл" : "Выкл";
+    const floorAlert = !!row.drr_floor_alert;
+    const statsTitle = floorAlert
+      ? "ДРР выше цели, ставка уже минимальная"
+      : "Статистика кампании";
     const viewsLabel = _adsFormatCount(row.views);
     const ordersLabel = _adsFormatCount(row.orders);
     tr.style.cursor = "pointer";
@@ -49093,10 +49097,10 @@ function _adsPaintCampaigns(items, kpi, opts) {
           <button type="button" class="secondary ads-campaigns-ap-btn"
             data-ads-ap="1"
             title="Настройки автопилота">${esc(apLabel)}</button>
-          <button type="button" class="ads-campaigns-stats-btn"
+          <button type="button" class="ads-campaigns-stats-btn${floorAlert ? " is-floor" : ""}"
             data-ads-stats="1"
-            title="Статистика кампании"
-            aria-label="Статистика кампании">
+            title="${esc(statsTitle)}"
+            aria-label="${esc(statsTitle)}">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
               <path fill="currentColor" d="M4 19h16v2H4v-2Zm2-3h2v-6H6v6Zm5 0h2V8h-2v8Zm5 0h2V5h-2v11Z"/>
             </svg>
@@ -49951,7 +49955,7 @@ async function loadAdsAutopilotLog() {
       return `<tr>
         <td class="small">${esc(ts)}</td>
         <td>${esc(row.advert_id)}</td>
-        <td>${esc(row.action)}</td>
+        <td>${esc(String(row.reason || "").toLowerCase().includes("минимальн") ? "Минимальная ставка" : row.action)}</td>
         <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
         <td class="small">${esc(bid)}</td>
         <td class="small">${esc(row.reason || "")}</td>
@@ -50021,7 +50025,11 @@ function _adsStatsLogTitle(row) {
   let title = action || "Событие";
   if (action === "lower") title = applied ? "Ставка снижена" : "Решение: снизить ставку";
   else if (action === "raise") title = applied ? "Ставка повышена" : "Решение: повысить ставку";
-  else if (action === "hold") title = "Без изменений";
+  else if (action === "hold") {
+    title = String(row?.reason || "").toLowerCase().includes("минимальн")
+      ? "Минимальная ставка"
+      : "Без изменений";
+  }
   else if (action === "pause") title = "Пауза не выполнялась";
   const placement = String(row?.details?.placement || "");
   if (placement === "search") return `${title} · поиск`;
