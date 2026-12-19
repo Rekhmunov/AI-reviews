@@ -1307,6 +1307,120 @@ def _remember_bid_floor(
         )
 
 
+def zone_blocked_by_min_bid(
+    *,
+    drr_pct: float | None,
+    target_drr_pct: float,
+    bid_kopecks: int | None,
+    floor_kopecks: int,
+) -> bool:
+    """True when DRR is still above the target and the bid is already at the WB floor."""
+    if floor_kopecks <= 0 or bid_kopecks is None:
+        return False
+    if int(bid_kopecks) > int(floor_kopecks):
+        return False
+    if drr_pct is None or float(target_drr_pct) <= 0:
+        return False
+    return float(drr_pct) > float(target_drr_pct)
+
+
+def campaigns_blocked_at_min_bid(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    campaigns: list[dict[str, Any]],
+    rules_map: dict[tuple[int, int], dict[str, Any]],
+) -> set[tuple[int, int]]:
+    """Campaigns whose autopilot window still has DRR above target at the minimum bid."""
+    grouped: dict[tuple[str, str], list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+    for camp in campaigns:
+        sid = int(camp.get("source_id") or 0)
+        aid = int(camp.get("advert_id") or 0)
+        rule = rules_map.get((sid, aid)) or {}
+        if not rule.get("enabled"):
+            continue
+        date_from, date_to = drr_eval_window(
+            lag_days=_setting_int(rule.get("daily_lag_days"), DEFAULT_DAILY_LAG_DAYS),
+            window_days=_setting_int(rule.get("daily_window_days"), DEFAULT_DAILY_WINDOW_DAYS),
+        )
+        grouped.setdefault((date_from.isoformat(), date_to.isoformat()), []).append((camp, rule))
+
+    blocked: set[tuple[int, int]] = set()
+    ads_wb.ensure_ads_campaign_tables(repo)
+    for (date_from, date_to), pairs in grouped.items():
+        ids = [(int(camp.get("source_id") or 0), int(camp.get("advert_id") or 0)) for camp, _rule in pairs]
+        metrics: dict[tuple[int, int, str], dict[str, float]] = {}
+        if ids:
+            clauses = " OR ".join("(source_id = ? AND advert_id = ?)" for _ in ids)
+            params: list[Any] = [user_id, date_from, date_to]
+            for sid, aid in ids:
+                params.extend([sid, aid])
+            with repo._connect() as conn:
+                rows = conn.execute(
+                    repo._sql(
+                        f"""
+                        SELECT source_id, advert_id, placement,
+                               COALESCE(SUM(spend), 0) AS spend,
+                               COALESCE(SUM(sum_price), 0) AS sum_price
+                        FROM ads_stats_placement_daily
+                        WHERE user_id = ? AND stat_date >= ? AND stat_date <= ?
+                          AND ({clauses})
+                        GROUP BY source_id, advert_id, placement
+                        """
+                    ),
+                    tuple(params),
+                ).fetchall()
+            for row in rows:
+                data = repo._row_to_dict(row)
+                placement = ads_wb._normalize_placement(data.get("placement"))
+                if not placement:
+                    continue
+                metrics[(int(data["source_id"]), int(data["advert_id"]), placement)] = {
+                    "spend": float(data.get("spend") or 0),
+                    "sum_price": float(data.get("sum_price") or 0),
+                }
+        for camp, rule in pairs:
+            sid = int(camp.get("source_id") or 0)
+            aid = int(camp.get("advert_id") or 0)
+            places = campaign_placements(camp)
+            zones = []
+            if places.get("combined") or str(camp.get("bid_type") or "").lower() == "unified":
+                zones = ["combined"]
+            else:
+                if places.get("search"):
+                    zones.append("search")
+                if places.get("recommendations"):
+                    zones.append("recommendations")
+            for zone in zones:
+                lookup = "search" if zone == "combined" else zone
+                row = metrics.get((sid, aid, lookup))
+                if not row and zone == "combined":
+                    row = metrics.get((sid, aid, "combined"))
+                if not row:
+                    continue
+                target = float(
+                    rule.get("target_drr_reco_pct") or rule.get("target_drr_pct") or 0
+                    if zone == "recommendations"
+                    else rule.get("target_drr_search_pct") or rule.get("target_drr_pct") or 0
+                )
+                floor = int(
+                    rule.get("floor_reco_kopecks") or 0
+                    if zone == "recommendations"
+                    else rule.get("floor_search_kopecks") or 0
+                )
+                bid = _placement_bid_kopecks(camp, "search" if zone == "combined" else zone)
+                drr = ads_wb.calc_drr_pct(row["spend"], row["sum_price"])
+                if zone_blocked_by_min_bid(
+                    drr_pct=drr,
+                    target_drr_pct=target,
+                    bid_kopecks=bid,
+                    floor_kopecks=floor,
+                ):
+                    blocked.add((sid, aid))
+                    break
+    return blocked
+
+
 def campaign_zone_drr(
     repo: ReviewRepository,
     *,

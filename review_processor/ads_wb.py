@@ -1277,6 +1277,8 @@ def list_campaigns_with_stats(
             c.bid_type,
             c.payment_type,
             c.autopilot_enabled,
+            c.placements_json,
+            c.nm_settings_json,
             c.last_synced_at,
             s.account_name AS source_name,
             COALESCE(st.spend, 0) AS spend,
@@ -1322,6 +1324,19 @@ def list_campaigns_with_stats(
         rules_map = ads_autopilot_mod.list_rules_map(repo, user_id=user_id)
     except Exception:  # noqa: BLE001
         rules_map = {}
+
+    floor_alerts: set[tuple[int, int]] = set()
+    try:
+        from . import ads_autopilot as ads_autopilot_mod
+
+        floor_alerts = ads_autopilot_mod.campaigns_blocked_at_min_bid(
+            repo,
+            user_id=user_id,
+            campaigns=[repo._row_to_dict(row) for row in rows],
+            rules_map=rules_map,
+        )
+    except Exception:  # noqa: BLE001
+        floor_alerts = set()
 
     items: list[dict[str, Any]] = []
     total_spend = 0.0
@@ -1369,6 +1384,7 @@ def list_campaigns_with_stats(
                 "roas": calc_roas(spend, revenue),
                 "ctr_pct": calc_ctr_pct(clicks, views),
                 "autopilot_enabled": bool(rule.get("enabled")),
+                "drr_floor_alert": (sid, aid) in floor_alerts,
                 "autopilot_dry_run": False,
                 "autopilot_target_drr_pct": rule.get("target_drr_pct") if rule else None,
                 "last_synced_at": d.get("last_synced_at"),

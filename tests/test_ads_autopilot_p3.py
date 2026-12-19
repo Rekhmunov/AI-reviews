@@ -232,6 +232,18 @@ def test_bid_on_day_walks_applied_changes_backward() -> None:
     ) == 900
 
 
+def test_zone_blocked_by_min_bid_only_while_drr_stays_high() -> None:
+    assert ap.zone_blocked_by_min_bid(
+        drr_pct=16.2, target_drr_pct=10, bid_kopecks=450, floor_kopecks=450
+    )
+    assert not ap.zone_blocked_by_min_bid(
+        drr_pct=8.0, target_drr_pct=10, bid_kopecks=450, floor_kopecks=450
+    )
+    assert not ap.zone_blocked_by_min_bid(
+        drr_pct=16.2, target_drr_pct=10, bid_kopecks=500, floor_kopecks=450
+    )
+
+
 def test_p3_wiring_money_safe() -> None:
     assert "ads_autopilot_rules" in ADS_AP
     assert "ads_autopilot_log" in ADS_AP
@@ -281,6 +293,10 @@ def test_p3_wiring_money_safe() -> None:
     assert "заказов нет, посчитать не можем" in APP_JS
     assert 'lines.join("\\n")' in APP_JS
     assert "_adsStatsBidText(row.old_bid_kopecks)" in APP_JS
+    assert "drr_floor_alert" in APP_JS
+    assert "is-floor" in APP_JS
+    assert "Минимальная ставка" in APP_JS
+    assert "def campaigns_blocked_at_min_bid(" in ADS_AP
     assert "zone_drr" in APP_JS
     assert "def campaign_zone_drr(" in ADS_AP
     assert "KIND_HIGH_DRR" in ADS_AP

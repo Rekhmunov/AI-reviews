@@ -23896,6 +23896,15 @@ body.is-col-resizing .ads-campaigns-table thead th .col-resize-handle {
   background: #f2f8ff;
   border-color: #c2d9f2;
 }
+.ads-campaigns-stats-btn.is-floor {
+  color: #b91c1c;
+  border-color: #f0b4b4;
+  background: #fff5f5;
+}
+.ads-campaigns-stats-btn.is-floor:hover {
+  background: #feecec;
+  border-color: #e39a9a;
+}
 .ads-campaigns-stats-btn:focus-visible {
   outline: 2px solid #2495ee;
   outline-offset: 2px;
