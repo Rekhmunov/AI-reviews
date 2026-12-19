@@ -23455,8 +23455,7 @@ body.ttn-col-resizing {
   text-align: right;
 }
 .ads-ap-modal {
-  max-width: 640px;
-  width: 95%;
+  width: min(860px, 96vw);
   max-height: 90vh;
   overflow: auto;
 }

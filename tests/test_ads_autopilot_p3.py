@@ -13,6 +13,7 @@ ADS_AP = (ROOT / "review_processor" / "ads_autopilot.py").read_text(encoding="ut
 ADS_WB = (ROOT / "review_processor" / "ads_wb.py").read_text(encoding="utf-8")
 APP_JS = (ROOT / "web_static" / "app.js").read_text(encoding="utf-8")
 APP_HTML = (ROOT / "web_templates" / "app.html").read_text(encoding="utf-8")
+STYLE_CSS = (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
 REPO_PY = (ROOT / "review_processor" / "repository.py").read_text(encoding="utf-8")
 
 
@@ -297,6 +298,8 @@ def test_p3_wiring_money_safe() -> None:
     assert "is-floor" in APP_JS
     assert "Минимальная ставка" in APP_JS
     assert "def campaigns_blocked_at_min_bid(" in ADS_AP
+    assert ".ads-ap-modal {\n  width: min(860px, 96vw);" in STYLE_CSS
+    assert ".ads-stats-modal {\n  width: min(860px, 96vw);" in STYLE_CSS
     assert "zone_drr" in APP_JS
     assert "def campaign_zone_drr(" in ADS_AP
     assert "KIND_HIGH_DRR" in ADS_AP
