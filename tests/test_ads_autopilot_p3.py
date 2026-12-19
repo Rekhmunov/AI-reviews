@@ -276,6 +276,8 @@ def test_p3_wiring_money_safe() -> None:
     assert "adsApTargetDrrSearch" in APP_HTML
     assert "adsApSearchNow" in APP_HTML
     assert "adsApRecoNow" in APP_HTML
+    assert "adsApDailyHint" not in APP_HTML
+    assert "Поиск и рекомендации считаются отдельно" not in APP_HTML
     assert "zone_drr" in APP_JS
     assert "def campaign_zone_drr(" in ADS_AP
     assert "KIND_HIGH_DRR" in ADS_AP
