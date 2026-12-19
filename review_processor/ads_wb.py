@@ -771,6 +771,7 @@ def sync_wb_source(
     date_to: date,
     sleep_between_fullstats: bool = True,
     progress: Callable[[str], None] | None = None,
+    advert_id: int | None = None,
 ) -> dict[str, Any]:
     """Pull campaigns + stats for one WB ads source. Read-only against WB."""
     validate_period(date_from, date_to)
@@ -798,6 +799,10 @@ def sync_wb_source(
     id_pairs = _extract_advert_ids_from_count(count_payload)
     advert_ids = [aid for aid, _ in id_pairs]
     change_map = {aid: cts for aid, cts in id_pairs}
+    only_advert = int(advert_id) if advert_id else 0
+    if only_advert > 0:
+        advert_ids = [only_advert]
+        change_map = {only_advert: change_map.get(only_advert)}
 
     campaigns_upserted = 0
     for batch in _chunks(advert_ids, ADVERTS_BATCH):
@@ -848,9 +853,13 @@ def sync_wb_source(
             st_i = int(st) if st is not None else None
         except (TypeError, ValueError):
             st_i = None
+        if only_advert > 0 and aid != only_advert:
+            continue
         if st_i is None or st_i in STATS_STATUSES:
             if aid > 0:
                 stats_ids.append(aid)
+    if only_advert > 0 and only_advert not in stats_ids:
+        stats_ids.append(only_advert)
 
     stats_rows = 0
     batches = _chunks(stats_ids, FULLSTATS_BATCH)
@@ -924,6 +933,7 @@ def sync_wb_sources(
     source_id: int | None = None,
     sleep_between_fullstats: bool = True,
     progress: Callable[[str], None] | None = None,
+    advert_id: int | None = None,
 ) -> dict[str, Any]:
     validate_period(date_from, date_to)
     ensure_ads_campaign_tables(repo)
@@ -953,9 +963,10 @@ def sync_wb_sources(
                         source_id=sid,
                         date_from=date_from,
                         date_to=date_to,
-                        sleep_between_fullstats=sleep_between_fullstats,
-                        progress=progress,
-                    )
+                    sleep_between_fullstats=sleep_between_fullstats,
+                    progress=progress,
+                    advert_id=advert_id,
+                )
                 )
             except Exception as exc:  # noqa: BLE001 — collect per-source, don't abort others
                 _log.exception("WB ads sync failed source=%s", sid)

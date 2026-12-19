@@ -139,6 +139,14 @@ def test_daily_wiring() -> None:
     assert '@app.post("/api/ads/autopilot/run")' in WEB_PY
 
 
+def test_setting_int_keeps_zero() -> None:
+    assert ap._setting_int(0, 23) == 0
+    assert ap._setting_int(None, 1) == 1
+    start, end = ap.drr_eval_window(today=date(2026, 12, 20), lag_days=0, window_days=7)
+    assert end == date(2026, 12, 20)
+    assert start == date(2026, 12, 14)
+
+
 def test_msk_now_converts_utc() -> None:
     utc_dt = datetime(2026, 12, 14, 20, 0, tzinfo=UTC)
     local = ap.msk_now(utc_dt)

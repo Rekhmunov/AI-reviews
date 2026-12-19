@@ -49,4 +49,4 @@ def test_ttn_page_size_select_like_fbs() -> None:
 
 
 def test_cache_bump() -> None:
-    assert "app.js?v=780" in HTML
+    assert "app.js?v=781" in HTML

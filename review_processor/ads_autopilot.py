@@ -47,6 +47,15 @@ def msk_now(now: datetime | None = None) -> datetime:
     return base.astimezone(MSK)
 
 
+def _setting_int(value: Any, default: int) -> int:
+    if value is None or value == "":
+        return int(default)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return int(default)
+
+
 def drr_eval_window(
     *,
     today: date | None = None,
@@ -485,15 +494,21 @@ def upsert_rule(
             else current.get("daily_enabled")
         ),
         "daily_hour_msk": int(
-            payload.get("daily_hour_msk", current.get("daily_hour_msk") or DEFAULT_DAILY_HOUR_MSK)
+            payload.get(
+                "daily_hour_msk",
+                _setting_int(current.get("daily_hour_msk"), DEFAULT_DAILY_HOUR_MSK),
+            )
         ),
         "daily_lag_days": int(
-            payload.get("daily_lag_days", current.get("daily_lag_days") or DEFAULT_DAILY_LAG_DAYS)
+            payload.get(
+                "daily_lag_days",
+                _setting_int(current.get("daily_lag_days"), DEFAULT_DAILY_LAG_DAYS),
+            )
         ),
         "daily_window_days": int(
             payload.get(
                 "daily_window_days",
-                current.get("daily_window_days") or DEFAULT_DAILY_WINDOW_DAYS,
+                _setting_int(current.get("daily_window_days"), DEFAULT_DAILY_WINDOW_DAYS),
             )
         ),
     }
@@ -1112,8 +1127,8 @@ def evaluate_campaign(
         }
     if date_from is None or date_to is None:
         date_from, date_to = drr_eval_window(
-            lag_days=int(rule.get("daily_lag_days") or DEFAULT_DAILY_LAG_DAYS),
-            window_days=int(rule.get("daily_window_days") or DEFAULT_DAILY_WINDOW_DAYS),
+            lag_days=_setting_int(rule.get("daily_lag_days"), DEFAULT_DAILY_LAG_DAYS),
+            window_days=_setting_int(rule.get("daily_window_days"), DEFAULT_DAILY_WINDOW_DAYS),
         )
     ads_wb.validate_period(date_from, date_to)
 
@@ -1518,7 +1533,7 @@ def _rule_daily_due(rule: dict[str, Any], *, now: datetime | None = None) -> boo
         return False
     current = msk_now(now)
     try:
-        hour = int(rule.get("daily_hour_msk") or DEFAULT_DAILY_HOUR_MSK)
+        hour = _setting_int(rule.get("daily_hour_msk"), DEFAULT_DAILY_HOUR_MSK)
     except (TypeError, ValueError):
         hour = DEFAULT_DAILY_HOUR_MSK
     hour = max(0, min(23, hour))
@@ -1580,8 +1595,8 @@ def run_campaign_daily_cycle(
         }
     date_from, date_to = drr_eval_window(
         today=current.date(),
-        lag_days=int(rule.get("daily_lag_days") or DEFAULT_DAILY_LAG_DAYS),
-        window_days=int(rule.get("daily_window_days") or DEFAULT_DAILY_WINDOW_DAYS),
+        lag_days=_setting_int(rule.get("daily_lag_days"), DEFAULT_DAILY_LAG_DAYS),
+        window_days=_setting_int(rule.get("daily_window_days"), DEFAULT_DAILY_WINDOW_DAYS),
     )
     sync_error: str | None = None
     try:
@@ -1591,6 +1606,7 @@ def run_campaign_daily_cycle(
             date_from=min(date_from, current.date()),
             date_to=current.date(),
             source_id=int(source_id),
+            advert_id=int(advert_id),
         )
     except Exception as exc:  # noqa: BLE001
         sync_error = str(exc)

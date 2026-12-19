@@ -49212,6 +49212,13 @@ async function loadAdsCampaignsFromCache() {
 }
 window.loadAdsCampaignsFromCache = loadAdsCampaignsFromCache;
 
+function _adsInputNumber(id, fallback) {
+  const raw = document.getElementById(id)?.value;
+  if (raw === "" || raw == null) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function _adsSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0)));
 }
@@ -49245,7 +49252,12 @@ async function _adsWaitSyncJob() {
     if (data.message) {
       _adsSetInfo("adsCampaignsInfo", data.message, data.running ? "" : data.ok ? "ok" : "err");
     }
-    if (!data.running) return data;
+    if (!data.running) {
+      if (!data.done) {
+        throw new Error("Синхронизация не запущена");
+      }
+      return data;
+    }
     await _adsSleep(2000);
   }
   throw new Error("Синхронизация ещё идёт. Нажмите «Показать» через минуту.");
@@ -49665,9 +49677,9 @@ async function saveAdsAutopilotRule() {
     allow_raise: !!document.getElementById("adsApAllowRaise")?.checked,
     allow_pause: false,
     daily_enabled: !!document.getElementById("adsApDailyEnabled")?.checked,
-    daily_hour_msk: Number(document.getElementById("adsApDailyHour")?.value || 23),
-    daily_lag_days: Number(document.getElementById("adsApDailyLag")?.value || 1),
-    daily_window_days: Number(document.getElementById("adsApDailyWindow")?.value || 7),
+    daily_hour_msk: _adsInputNumber("adsApDailyHour", 23),
+    daily_lag_days: _adsInputNumber("adsApDailyLag", 1),
+    daily_window_days: _adsInputNumber("adsApDailyWindow", 7),
   };
   if (enabled) payload.confirm_ack = !!document.getElementById("adsApConfirm")?.checked;
   try {
