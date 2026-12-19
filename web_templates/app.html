@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=485" />
+  <link rel="stylesheet" href="/static/style.css?v=486" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -7960,6 +7960,46 @@
           </div>
         </div>
 
+        <div id="adsCampaignStatsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adsCampaignStatsTitle" onclick="if(event.target===this)closeAdsCampaignStats()">
+          <div class="modal-card ads-stats-modal">
+            <div class="modal-card-header">
+              <h4 class="no-margin" id="adsCampaignStatsTitle">Статистика кампании</h4>
+              <button type="button" class="modal-close-btn" onclick="closeAdsCampaignStats()" aria-label="Закрыть">✕</button>
+            </div>
+            <div class="ads-stats-body">
+              <p id="adsCampaignStatsPeriod" class="ads-stats-period"></p>
+              <h5 class="ads-stats-section">Показатели по дням</h5>
+              <div class="table-wrap">
+                <table class="ads-stats-table">
+                  <thead>
+                    <tr>
+                      <th>Дата</th>
+                      <th>ДРР</th>
+                      <th>Ставка</th>
+                      <th>Показы</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adsCampaignStatsDailyTbody"></tbody>
+                </table>
+              </div>
+              <h5 class="ads-stats-section">Журнал</h5>
+              <div class="table-wrap">
+                <table class="ads-stats-table ads-stats-log-table">
+                  <thead>
+                    <tr>
+                      <th>Время</th>
+                      <th>Что произошло</th>
+                      <th>Ставка</th>
+                      <th>Пояснение</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adsCampaignStatsLogTbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div id="adsAutopilotLogModal" class="modal-overlay hidden" role="dialog" aria-modal="true" onclick="if(event.target===this)closeAdsAutopilotLog()">
           <div class="modal-card" style="max-width:800px;width:95%;max-height:90vh;display:flex;flex-direction:column">
             <div class="modal-card-header">
@@ -9875,7 +9915,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=786"></script>
+  <script src="/static/app.js?v=787"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

@@ -23850,10 +23850,110 @@ body.is-col-resizing .ads-campaigns-table thead th .col-resize-handle {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.ads-campaigns-ap-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .ads-campaigns-ap-btn {
   padding: 4px 8px;
   font-size: 13px;
   white-space: nowrap;
+}
+.ads-campaigns-stats-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid #d9e8f7;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+}
+.ads-campaigns-stats-btn:hover {
+  background: #f2f8ff;
+  border-color: #c2d9f2;
+}
+.ads-campaigns-stats-btn:focus-visible {
+  outline: 2px solid #2495ee;
+  outline-offset: 2px;
+}
+.ads-stats-modal {
+  width: min(860px, 96vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+.ads-stats-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+.ads-stats-period {
+  margin: 0;
+  font-size: 14px;
+  color: #64748b;
+}
+.ads-stats-section {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: #0f172a;
+}
+.ads-stats-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ads-stats-table th,
+.ads-stats-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  font-size: 14px;
+  vertical-align: top;
+}
+.ads-stats-table th {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  background: #f8fafc;
+}
+.ads-stats-body .table-wrap > table {
+  min-width: 640px;
+}
+@media (max-width: 640px) {
+  .ads-stats-body {
+    padding: 16px;
+  }
+  .ads-stats-body .table-wrap > table {
+    min-width: 0;
+  }
+  .ads-stats-body .table-wrap > table.ads-stats-log-table {
+    min-width: 520px;
+  }
+  .ads-stats-table th,
+  .ads-stats-table td {
+    padding: 8px;
+    font-size: 13px;
+  }
+}
+.ads-stats-delta {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+.ads-stats-delta.is-good {
+  color: #15803d;
+}
+.ads-stats-delta.is-bad {
+  color: #b91c1c;
 }
 
 @media (max-width: 720px) {

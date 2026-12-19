@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from review_processor import ads_autopilot as ap
@@ -181,6 +181,30 @@ def test_build_nm_bid_payload() -> None:
         {"nm_id": 11, "bid_kopecks": 150, "placement": "search"},
         {"nm_id": 22, "bid_kopecks": 150, "placement": "search"},
     ]
+
+
+def test_bid_on_day_walks_applied_changes_backward() -> None:
+    changes = [
+        {
+            "created_at": "2026-12-18T20:10:00+00:00",
+            "old_bid_kopecks": 1000,
+            "new_bid_kopecks": 950,
+        },
+        {
+            "created_at": "2026-12-19T20:10:00+00:00",
+            "old_bid_kopecks": 950,
+            "new_bid_kopecks": 900,
+        },
+    ]
+    assert ap.bid_kopecks_on_day(
+        date(2026, 12, 17), current_bid_kopecks=900, changes=changes
+    ) == 1000
+    assert ap.bid_kopecks_on_day(
+        date(2026, 12, 18), current_bid_kopecks=900, changes=changes
+    ) == 950
+    assert ap.bid_kopecks_on_day(
+        date(2026, 12, 19), current_bid_kopecks=900, changes=changes
+    ) == 900
 
 
 def test_p3_wiring_money_safe() -> None:
