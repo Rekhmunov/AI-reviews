@@ -48491,6 +48491,7 @@ let _adsCampaignsSortInited = false;
 const ADS_FILTER_STORAGE_KEY = "feedpilot.ads.campaignFilters.v1";
 const ADS_CAMPAIGNS_SORT_KEY = "feedpilot.ads.campaignsSort.v1";
 const ADS_CAMPAIGNS_COL_WIDTHS_KEY = "feedpilot.ads.campaignsColWidths.v1";
+const ADS_CAMPAIGNS_PERIOD_KEY = "feedpilot.ads.campaignsPeriod.v1";
 const ADS_CAMPAIGNS_SORT_COLS = new Set([
   "name",
   "status",
@@ -49164,11 +49165,58 @@ function _adsDaysAgoIso(days) {
   return `${y}-${m}-${day}`;
 }
 
+function _adsIsIsoDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ""));
+}
+
+function _adsSavePeriod() {
+  const dateFrom = document.getElementById("adsCampaignsPeriodFrom")?.value || "";
+  const dateTo = document.getElementById("adsCampaignsPeriodTo")?.value || "";
+  if (!_adsIsIsoDate(dateFrom) || !_adsIsIsoDate(dateTo) || dateFrom > dateTo) return;
+  try {
+    localStorage.setItem(
+      ADS_CAMPAIGNS_PERIOD_KEY,
+      JSON.stringify({ date_from: dateFrom, date_to: dateTo })
+    );
+  } catch (_err) {
+    /* ignore */
+  }
+}
+
+function _adsRestorePeriod() {
+  const fromEl = document.getElementById("adsCampaignsPeriodFrom");
+  const toEl = document.getElementById("adsCampaignsPeriodTo");
+  if (!fromEl || !toEl || fromEl.value || toEl.value) return;
+  try {
+    const raw = JSON.parse(localStorage.getItem(ADS_CAMPAIGNS_PERIOD_KEY) || "null");
+    const dateFrom = String(raw?.date_from || "");
+    const dateTo = String(raw?.date_to || "");
+    if (!_adsIsIsoDate(dateFrom) || !_adsIsIsoDate(dateTo) || dateFrom > dateTo) return;
+    fromEl.value = dateFrom;
+    toEl.value = dateTo;
+  } catch (_err) {
+    /* ignore */
+  }
+}
+
+function _adsBindPeriodMemory() {
+  const fromEl = document.getElementById("adsCampaignsPeriodFrom");
+  const toEl = document.getElementById("adsCampaignsPeriodTo");
+  if (!fromEl || !toEl || fromEl.dataset.adsPeriodBound === "1") return;
+  fromEl.dataset.adsPeriodBound = "1";
+  toEl.dataset.adsPeriodBound = "1";
+  fromEl.addEventListener("change", _adsSavePeriod);
+  toEl.addEventListener("change", _adsSavePeriod);
+}
+
 function _adsEnsureDefaultPeriod() {
   const fromEl = document.getElementById("adsCampaignsPeriodFrom");
   const toEl = document.getElementById("adsCampaignsPeriodTo");
+  _adsRestorePeriod();
   if (fromEl && !fromEl.value) fromEl.value = _adsDaysAgoIso(6);
   if (toEl && !toEl.value) toEl.value = _adsTodayIso();
+  _adsBindPeriodMemory();
+  _adsSavePeriod();
 }
 
 function _adsReadPeriod() {

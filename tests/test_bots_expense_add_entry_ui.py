@@ -171,7 +171,7 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 def test_cache_bumps() -> None:
     assert 'href="/static/style.css?v=486"' in APP_HTML
-    assert 'src="/static/app.js?v=787"' in APP_HTML
+    assert 'src="/static/app.js?v=788"' in APP_HTML
 
 
 def test_an_donut_hover_shows_category_pct() -> None:
