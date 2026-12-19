@@ -124,6 +124,9 @@ def test_p2_wiring() -> None:
     assert 'id="adsCampaignStatsModal"' in APP_HTML
     assert "data-ads-stats" in APP_JS
     assert '@app.get("/api/ads/campaigns/{advert_id}/stats")' in WEB_PY
+    assert "feedpilot.ads.campaignsPeriod.v1" in APP_JS
+    assert "_adsRestorePeriod" in APP_JS
+    assert "_adsSavePeriod" in APP_JS
     assert "row.views" in APP_JS
     assert "kpi?.views" in APP_JS
     assert '"views": total_views' in ADS_WB or "views\": total_views" in ADS_WB
