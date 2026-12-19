@@ -322,7 +322,7 @@ def _rule_defaults(account: dict[str, Any]) -> dict[str, Any]:
         "max_bid_kopecks": 0,
         "min_bid_kopecks": MIN_BID_KOPECKS,
         "daily_spend_cap": 0.0,
-        "allow_raise": False,
+        "allow_raise": True,
         "allow_pause": True,
         "step_kopecks": DEFAULT_STEP_KOPECKS,
         "step_pct": DEFAULT_STEP_PCT,
@@ -470,7 +470,7 @@ def upsert_rule(
             payload.get("daily_spend_cap", current["daily_spend_cap"])
         ),
         "allow_raise": bool(payload.get("allow_raise", current["allow_raise"])),
-        "allow_pause": bool(payload.get("allow_pause", current["allow_pause"])),
+        "allow_pause": False,
         "step_kopecks": int(payload.get("step_kopecks", current["step_kopecks"])),
         "step_pct": float(payload.get("step_pct", current.get("step_pct") or 0)),
         "cooldown_minutes": int(
@@ -911,19 +911,7 @@ def apply_live_decision(
     )
     try:
         if action == "pause":
-            client.pause_campaign(advert_id)
-            with repo._connect() as conn:
-                conn.execute(
-                    repo._sql(
-                        """
-                        UPDATE ads_campaigns
-                        SET status = 11, updated_at = ?
-                        WHERE user_id = ? AND source_id = ? AND advert_id = ?
-                        """
-                    ),
-                    (_utc_now(), user_id, int(source["id"]), advert_id),
-                )
-            return True, None
+            return False, "Пауза кампании отключена: автопилот меняет только ставку"
         if action in ("lower", "raise"):
             new_bid = int(decision.get("new_bid_kopecks") or 0)
             if new_bid <= 0:
@@ -984,9 +972,7 @@ def decide_action(
     }
 
     if str(bid_type or "").lower() == "unified":
-        if daily_cap > 0 and today_spend >= daily_cap and allow_pause:
-            return {**base, "action": "pause", "reason": "unified: дневной лимит расхода"}
-        return {**base, "action": "hold", "reason": "unified: ставки не меняем"}
+        return {**base, "action": "hold", "reason": "единая ставка: ставки не меняем"}
 
     if actions_today >= max_actions:
         return {**base, "action": "hold", "reason": "лимит автоправок за сутки"}
@@ -999,9 +985,7 @@ def decide_action(
             return {**base, "action": "hold", "reason": f"cooldown {cooldown} мин"}
 
     if daily_cap > 0 and today_spend >= daily_cap:
-        if allow_pause:
-            return {**base, "action": "pause", "reason": "достигнут дневной лимит расхода"}
-        return {**base, "action": "hold", "reason": "дневной лимит расхода (pause выкл)"}
+        return {**base, "action": "hold", "reason": "достигнут дневной лимит расхода, кампанию не останавливаем"}
 
     # No raise without data.
     thin_data = orders <= 0 or clicks < DEFAULT_MIN_CLICKS or revenue <= 0 or drr is None
@@ -1127,7 +1111,10 @@ def evaluate_campaign(
             "write_enabled": False,
         }
     if date_from is None or date_to is None:
-        date_from, date_to = ads_wb.default_period()
+        date_from, date_to = drr_eval_window(
+            lag_days=int(rule.get("daily_lag_days") or DEFAULT_DAILY_LAG_DAYS),
+            window_days=int(rule.get("daily_window_days") or DEFAULT_DAILY_WINDOW_DAYS),
+        )
     ads_wb.validate_period(date_from, date_to)
 
     metrics = _period_metrics(
@@ -1178,7 +1165,7 @@ def evaluate_campaign(
         and source_write
         and bool(rule.get("enabled"))
         and bool(rule.get("confirm_ack_at"))
-        and decision["action"] in ("lower", "raise", "pause")
+        and decision["action"] in ("lower", "raise")
     )
     if can_live and decision["action"] in ("lower", "raise") and str(bid_type).lower() == "unified":
         can_live = False
@@ -1194,7 +1181,7 @@ def evaluate_campaign(
             camp=camp,
             decision=decision,
         )
-    elif decision["action"] in ("lower", "raise", "pause") and not dry_run and not force:
+    elif decision["action"] in ("lower", "raise") and not dry_run and not force:
         if apply_error is None:
             if not source_write:
                 apply_error = "у источника выключен write_enabled"
