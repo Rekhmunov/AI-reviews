@@ -103,7 +103,7 @@ def test_decide_never_raise_on_thin_data() -> None:
     assert "мало данных" in d["reason"]
 
 
-def test_decide_pause_on_daily_cap() -> None:
+def test_decide_hold_on_daily_cap_without_pause() -> None:
     d = ap.decide_action(
         rule=_rule(daily_spend_cap=100),
         metrics={"spend": 50, "sum_price": 500, "orders": 2, "clicks": 20},
@@ -113,7 +113,8 @@ def test_decide_pause_on_daily_cap() -> None:
         actions_today=0,
         last_action_at=None,
     )
-    assert d["action"] == "pause"
+    assert d["action"] == "hold"
+    assert "не останавливаем" in d["reason"]
 
 
 def test_decide_unified_no_bid_change() -> None:
@@ -127,7 +128,7 @@ def test_decide_unified_no_bid_change() -> None:
         last_action_at=None,
     )
     assert d["action"] == "hold"
-    assert "unified" in d["reason"]
+    assert "ставки не меняем" in d["reason"]
 
 
 def test_decide_cooldown() -> None:

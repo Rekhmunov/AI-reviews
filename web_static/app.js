@@ -49630,8 +49630,7 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
     set("adsApDailyCap", rule.daily_spend_cap || "");
     set("adsApStep", _adsKopToRub(rule.step_kopecks || 50));
     set("adsApStepPct", rule.step_pct != null ? rule.step_pct : 0);
-    setChk("adsApAllowRaise", rule.allow_raise);
-    setChk("adsApAllowPause", rule.allow_pause !== false);
+    setChk("adsApAllowRaise", rule.allow_raise !== false);
     setChk("adsApConfirm", !!rule.confirm_ack_at);
     setChk("adsApDailyEnabled", rule.daily_enabled);
     set("adsApDailyHour", rule.daily_hour_msk ?? 23);
@@ -49664,7 +49663,7 @@ async function saveAdsAutopilotRule() {
     step_kopecks: _adsRubToKop(document.getElementById("adsApStep")?.value) || 50,
     step_pct: Number(document.getElementById("adsApStepPct")?.value || 0),
     allow_raise: !!document.getElementById("adsApAllowRaise")?.checked,
-    allow_pause: !!document.getElementById("adsApAllowPause")?.checked,
+    allow_pause: false,
     daily_enabled: !!document.getElementById("adsApDailyEnabled")?.checked,
     daily_hour_msk: Number(document.getElementById("adsApDailyHour")?.value || 23),
     daily_lag_days: Number(document.getElementById("adsApDailyLag")?.value || 1),
@@ -49695,7 +49694,6 @@ window.saveAdsAutopilotRule = saveAdsAutopilotRule;
 async function evaluateAdsAutopilotOnce() {
   const { sourceId, advertId } = adsAutopilotState;
   if (!(sourceId > 0 && advertId > 0)) return;
-  const { dateFrom, dateTo } = _adsReadPeriod();
   try {
     const res = await fetch(`/api/ads/campaigns/${advertId}/autopilot/evaluate`, {
       method: "POST",
@@ -49703,8 +49701,6 @@ async function evaluateAdsAutopilotOnce() {
       credentials: "same-origin",
       body: JSON.stringify({
         source_id: sourceId,
-        date_from: dateFrom || null,
-        date_to: dateTo || null,
         force: true,
       }),
     });
@@ -49722,7 +49718,7 @@ async function evaluateAdsAutopilotOnce() {
       hold: "без изменений",
       lower: "снизить ставку",
       raise: "повысить ставку",
-      pause: "поставить на паузу",
+      pause: "пауза отключена",
     }[String(d.action || "")] || (d.action || "—");
     _adsSetInfo(
       "adsAutopilotFormInfo",

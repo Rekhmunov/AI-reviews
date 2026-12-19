@@ -7906,7 +7906,7 @@
               </label>
               <label class="ads-ap-check">
                 <input type="checkbox" id="adsApConfirm" />
-                <span>Подтверждаю изменение ставок и паузы для этой кампании</span>
+                <span>Подтверждаю изменение ставки для этой кампании</span>
               </label>
 
               <h5 class="ads-ap-section-title">Цель и ставки</h5>
@@ -7941,13 +7941,13 @@
                 </div>
               </div>
               <label class="ads-ap-check">
-                <input type="checkbox" id="adsApAllowRaise" />
+                <input type="checkbox" id="adsApAllowRaise" checked />
                 <span>Разрешить повышать ставку</span>
               </label>
-              <label class="ads-ap-check">
-                <input type="checkbox" id="adsApAllowPause" checked />
-                <span>Ставить кампанию на паузу при лимите расхода</span>
-              </label>
+              <div class="ads-ap-field">
+                <label for="adsApDailyWindow">Сколько дней смотреть долю рекламных расходов</label>
+                <input id="adsApDailyWindow" type="number" min="1" max="31" step="1" value="7" />
+              </div>
 
               <h5 class="ads-ap-section-title">Расписание этой кампании</h5>
               <label class="ads-ap-check">
@@ -7963,12 +7963,8 @@
                   <label for="adsApDailyLag">Не учитывать последние дни</label>
                   <input id="adsApDailyLag" type="number" min="0" max="30" step="1" value="1" />
                 </div>
-                <div class="ads-ap-field">
-                  <label for="adsApDailyWindow">Длина периода для расчёта, дней</label>
-                  <input id="adsApDailyWindow" type="number" min="1" max="31" step="1" value="7" />
-                </div>
               </div>
-              <p id="adsApDailyHint" class="ads-ap-hint">По умолчанию считаются 7 дней до вчерашнего дня. Сегодня в расчёт не входит.</p>
+              <p id="adsApDailyHint" class="ads-ap-hint">По умолчанию доля расходов считается за 7 дней до вчерашнего дня. Сегодня в расчёт не входит. Автопилот только меняет ставку: кампанию не останавливает и баланс не пополняет.</p>
 
               <div id="adsAutopilotFormInfo" class="ads-ap-info"></div>
               <div class="ads-ap-actions">
@@ -9897,7 +9893,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=779"></script>
+  <script src="/static/app.js?v=780"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
