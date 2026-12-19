@@ -23949,7 +23949,7 @@ body.is-col-resizing .ads-campaigns-table thead th .col-resize-handle {
     padding: 16px;
   }
   .ads-stats-body .table-wrap > table {
-    min-width: 0;
+    min-width: 640px;
   }
   .ads-stats-body .table-wrap > table.ads-stats-log-table {
     min-width: 520px;

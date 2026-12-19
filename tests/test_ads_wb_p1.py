@@ -93,6 +93,15 @@ def test_extract_advert_ids() -> None:
     assert [a for a, _ in pairs] == [11, 22, 33]
 
 
+def test_fullstats_v4_rejects_unexpected_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = ads_wb.WbAdsClient("token-test")
+    monkeypatch.setattr(client, "_request", lambda *args, **kwargs: {})
+    with pytest.raises(RuntimeError, match="неожиданный ответ"):
+        client.get_fullstats_v4([7], begin=date(2026, 12, 1), end=date(2026, 12, 7))
+    monkeypatch.setattr(client, "_request", lambda *args, **kwargs: {"rows": []})
+    assert client.get_fullstats_v4([7], begin=date(2026, 12, 1), end=date(2026, 12, 7)) == []
+
+
 def test_aggregate_v4_fullstats_splits_placements() -> None:
     days, zones = ads_wb.aggregate_v4_fullstats(
         [

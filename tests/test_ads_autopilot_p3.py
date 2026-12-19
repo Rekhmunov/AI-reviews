@@ -183,6 +183,31 @@ def test_build_nm_bid_payload() -> None:
     ]
 
 
+def test_campaign_placements_reads_recommendation_bid_when_flags_missing() -> None:
+    places = ap.campaign_placements(
+        {
+            "bid_type": "manual",
+            "placements_json": {},
+            "nm_settings_json": [
+                {"nm_id": 1, "bids_kopecks": {"search": 0, "recommendations": 1500}}
+            ],
+        }
+    )
+    assert places == {"search": False, "recommendations": True, "combined": False}
+
+
+def test_bid_changes_stay_inside_their_placement() -> None:
+    changes = [
+        {"details": {"placement": "search"}, "old_bid_kopecks": 1000},
+        {"details": {"placement": "recommendations"}, "old_bid_kopecks": 800},
+        {"details": {}, "old_bid_kopecks": 1200},
+    ]
+    search = ap.bid_changes_for_placement(changes, "search")
+    reco = ap.bid_changes_for_placement(changes, "recommendations")
+    assert [row["old_bid_kopecks"] for row in search] == [1000, 1200]
+    assert [row["old_bid_kopecks"] for row in reco] == [800, 1200]
+
+
 def test_bid_on_day_walks_applied_changes_backward() -> None:
     changes = [
         {
@@ -253,6 +278,12 @@ def test_p3_wiring_money_safe() -> None:
     assert "adsApRecoNow" in APP_HTML
     assert "zone_drr" in APP_JS
     assert "def campaign_zone_drr(" in ADS_AP
+    assert "KIND_HIGH_DRR" in ADS_AP
+    assert "replace_placement_stats(" in ADS_WB
+    assert "bid_search_kopecks" in APP_JS
+    assert "adsCampaignStatsDailyHead" in APP_HTML
+    assert 'd.get("details")' in ADS_AP
+    assert 'data.get("details")' in ADS_AP
     assert "adsApTargetDrrReco" in APP_HTML
     assert "Шаг снижения ставки в поиске" in APP_HTML
     assert "Журнал автопилота" in APP_HTML
