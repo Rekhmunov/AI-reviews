@@ -34,6 +34,6 @@ def test_supply_planning_gated_in_app_shell() -> None:
     assert "supply_planning_enabled: {{SUPPLY_PLANNING_ENABLED}}" in html
     assert "BODY_FEATURE_CLASSES" in html
     assert "app.js?v=789" in html
-    assert "style.css?v=487" in html
+    assert "style.css?v=488" in html
     css = (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
     assert "body.fp-feature-planning-off #nav-supply-planning" in css
