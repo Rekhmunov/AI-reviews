@@ -23738,9 +23738,13 @@ body.ttn-col-resizing {
   gap: 12px;
 }
 .ads-campaigns-kpis .bots-expense-kpi-card {
-  min-width: 120px;
-  flex: 1 1 120px;
-  max-width: 180px;
+  min-width: 168px;
+  flex: 1 1 168px;
+  max-width: none;
+}
+.ads-campaigns-kpis .bots-expense-kpi-value {
+  font-size: 20px;
+  white-space: nowrap;
 }
 .ads-campaigns-table-wrap {
   margin-top: 0;

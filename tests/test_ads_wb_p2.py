@@ -109,6 +109,15 @@ def test_p2_wiring() -> None:
     assert "Показы" in APP_HTML
     assert 'data-sort="views"' in APP_HTML
     assert 'id="adsKpiViews"' in APP_HTML
+    assert 'id="adsKpiSumPrice"' in APP_HTML
+    assert 'id="adsKpiRoas"' in APP_HTML
+    assert 'id="adsKpiCtr"' in APP_HTML
+    assert "Сумма заказов" in APP_HTML
+    assert ">ROAS<" in APP_HTML
+    assert ">CTR<" in APP_HTML
+    assert "kpi?.sum_price" in APP_JS
+    assert "kpi?.roas" in APP_JS
+    assert "kpi?.ctr_pct" in APP_JS
     assert "row.views" in APP_JS
     assert "kpi?.views" in APP_JS
     assert '"views": total_views' in ADS_WB or "views\": total_views" in ADS_WB

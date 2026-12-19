@@ -134,6 +134,20 @@ def calc_drr_pct(spend: float, revenue: float) -> float | None:
     return round((float(spend or 0) / float(revenue)) * 100.0, 2)
 
 
+def calc_roas(spend: float, revenue: float) -> float | None:
+    """ROAS = сумма заказов из рекламы / расход."""
+    if spend is None or float(spend) <= 0:
+        return None
+    return round(float(revenue or 0) / float(spend), 2)
+
+
+def calc_ctr_pct(clicks: float, views: float) -> float | None:
+    """CTR = клики / показы * 100."""
+    if views is None or float(views) <= 0:
+        return None
+    return round((float(clicks or 0) / float(views)) * 100.0, 2)
+
+
 def ensure_ads_campaign_tables(repo: ReviewRepository) -> None:
     """Lazy DDL for campaign + daily stats. Safe to call repeatedly."""
     ads_sources.ensure_ads_tables(repo)
@@ -1076,16 +1090,19 @@ def list_campaigns_with_stats(
     total_revenue = 0.0
     total_orders = 0
     total_views = 0
+    total_clicks = 0
     for row in rows:
         d = repo._row_to_dict(row)
         spend = _num(d.get("spend"))
         revenue = _num(d.get("sum_price"))
         orders = _int(d.get("orders"))
         views = _int(d.get("views"))
+        clicks = _int(d.get("clicks"))
         total_spend += spend
         total_revenue += revenue
         total_orders += orders
         total_views += views
+        total_clicks += clicks
         st = d.get("status")
         try:
             st_i = int(st) if st is not None else None
@@ -1109,8 +1126,10 @@ def list_campaigns_with_stats(
                 "sum_price": round(revenue, 2),
                 "orders": orders,
                 "views": views,
-                "clicks": _int(d.get("clicks")),
+                "clicks": clicks,
                 "drr_pct": calc_drr_pct(spend, revenue),
+                "roas": calc_roas(spend, revenue),
+                "ctr_pct": calc_ctr_pct(clicks, views),
                 "autopilot_enabled": bool(rule.get("enabled")),
                 "autopilot_dry_run": bool(rule.get("dry_run", True)) if rule else True,
                 "autopilot_target_drr_pct": rule.get("target_drr_pct") if rule else None,
@@ -1126,7 +1145,10 @@ def list_campaigns_with_stats(
             "sum_price": round(total_revenue, 2),
             "orders": total_orders,
             "views": total_views,
+            "clicks": total_clicks,
             "drr_pct": calc_drr_pct(total_spend, total_revenue),
+            "roas": calc_roas(total_spend, total_revenue),
+            "ctr_pct": calc_ctr_pct(total_clicks, total_views),
             "campaigns": len(items),
         },
         "date_from": date_from.isoformat(),
