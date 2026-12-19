@@ -23549,6 +23549,7 @@ body.ttn-col-resizing {
   font-size: 14px;
   line-height: 1.4;
   color: #64748b;
+  white-space: pre-line;
 }
 .ads-ap-actions {
   display: flex;
