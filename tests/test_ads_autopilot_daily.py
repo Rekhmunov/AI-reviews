@@ -130,10 +130,11 @@ def test_daily_wiring() -> None:
     assert "daily_enabled" in ADS_AP
     assert '@app.post("/api/ads/autopilot/daily/run")' in WEB_PY
     assert "ads_autopilot_daily_scheduler" in WEB_PY
-    assert "adsDailyAutopilotToggle" in APP_HTML
+    assert "adsDailyAutopilotToggle" not in APP_HTML
+    assert "adsApDailyEnabled" in APP_HTML
     assert "adsApStepPct" in APP_HTML
-    assert "saveAdsDailyAutopilot" in APP_JS
-    assert "runAdsAutopilotDailyNow" in APP_JS
+    assert "runAdsAutopilotForCampaign" in APP_JS
+    assert '@app.post("/api/ads/campaigns/{advert_id}/autopilot/daily/run")' in WEB_PY
     # Manual run endpoint must remain (no regression).
     assert '@app.post("/api/ads/autopilot/run")' in WEB_PY
 

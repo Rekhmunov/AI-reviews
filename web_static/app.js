@@ -49059,7 +49059,7 @@ function _adsPaintCampaigns(items, kpi, opts) {
     const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
     const apOn = !!row.autopilot_enabled;
     const apDry = row.autopilot_dry_run !== false;
-    const apLabel = apOn ? (apDry ? "Вкл · dry-run" : "Вкл") : "Выкл";
+    const apLabel = apOn ? (apDry ? "Вкл · пробный" : "Вкл") : "Выкл";
     const viewsLabel = _adsFormatCount(row.views);
     const ordersLabel = _adsFormatCount(row.orders);
     tr.style.cursor = "pointer";
@@ -49633,11 +49633,11 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
     setChk("adsApAllowRaise", rule.allow_raise);
     setChk("adsApAllowPause", rule.allow_pause !== false);
     setChk("adsApConfirm", !!rule.confirm_ack_at);
-    _adsSetInfo(
-      "adsAutopilotFormInfo",
-      "Снимите Dry-run и включите «Запись в WB» у источника, чтобы автопилот менял ставки/паузу.",
-      ""
-    );
+    setChk("adsApDailyEnabled", rule.daily_enabled);
+    set("adsApDailyHour", rule.daily_hour_msk ?? 23);
+    set("adsApDailyLag", rule.daily_lag_days ?? 1);
+    set("adsApDailyWindow", rule.daily_window_days ?? 7);
+    _adsSetInfo("adsAutopilotFormInfo", "", "");
   } catch (err) {
     _adsSetInfo("adsAutopilotFormInfo", err.message || String(err), "err");
   }
@@ -49665,6 +49665,10 @@ async function saveAdsAutopilotRule() {
     step_pct: Number(document.getElementById("adsApStepPct")?.value || 0),
     allow_raise: !!document.getElementById("adsApAllowRaise")?.checked,
     allow_pause: !!document.getElementById("adsApAllowPause")?.checked,
+    daily_enabled: !!document.getElementById("adsApDailyEnabled")?.checked,
+    daily_hour_msk: Number(document.getElementById("adsApDailyHour")?.value || 23),
+    daily_lag_days: Number(document.getElementById("adsApDailyLag")?.value || 1),
+    daily_window_days: Number(document.getElementById("adsApDailyWindow")?.value || 7),
   };
   if (enabled) payload.confirm_ack = !!document.getElementById("adsApConfirm")?.checked;
   try {
@@ -49714,9 +49718,15 @@ async function evaluateAdsAutopilotOnce() {
       return;
     }
     const d = data.decision || {};
+    const actionLabel = {
+      hold: "без изменений",
+      lower: "снизить ставку",
+      raise: "повысить ставку",
+      pause: "поставить на паузу",
+    }[String(d.action || "")] || (d.action || "—");
     _adsSetInfo(
       "adsAutopilotFormInfo",
-      `Решение: ${d.action || "—"} · ${d.reason || ""} · dry_run=${data.dry_run} · applied=${data.applied}`,
+      `Решение: ${actionLabel}. ${d.reason || ""} ${data.applied ? "Изменение записано." : "Запись в Wildberries не выполнялась."}`,
       "ok"
     );
   } catch (err) {
@@ -49724,6 +49734,41 @@ async function evaluateAdsAutopilotOnce() {
   }
 }
 window.evaluateAdsAutopilotOnce = evaluateAdsAutopilotOnce;
+
+async function runAdsAutopilotForCampaign() {
+  const { sourceId, advertId } = adsAutopilotState;
+  if (!(sourceId > 0 && advertId > 0)) return;
+  _adsSetInfo("adsAutopilotFormInfo", "Запускаем прогон этой кампании…", "");
+  try {
+    const q = new URLSearchParams({ source_id: String(sourceId) });
+    const res = await fetch(`/api/ads/campaigns/${advertId}/autopilot/daily/run?${q}`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      credentials: "same-origin",
+      body: "{}",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      _adsSetInfo("adsAutopilotFormInfo", data.detail || "Не удалось запустить кампанию", "err");
+      return;
+    }
+    if (data.skipped) {
+      _adsSetInfo("adsAutopilotFormInfo", data.reason || "Пропущено", "");
+      return;
+    }
+    const decision = data.evaluate?.decision || {};
+    const syncErr = data.sync_error ? ` Обновление данных: ${data.sync_error}` : "";
+    _adsSetInfo(
+      "adsAutopilotFormInfo",
+      `Прогон завершён за ${data.date_from} — ${data.date_to}. ${decision.reason || ""}${syncErr}`,
+      data.sync_error ? "err" : "ok"
+    );
+    await loadAdsCampaignsFromCache();
+  } catch (err) {
+    _adsSetInfo("adsAutopilotFormInfo", err.message || String(err), "err");
+  }
+}
+window.runAdsAutopilotForCampaign = runAdsAutopilotForCampaign;
 
 async function runAdsAutopilotNow() {
   _adsSetInfo("adsCampaignsInfo", "Прогон автопилота…", "");
@@ -50247,9 +50292,9 @@ window.saveEditAdsSource = async function() {
 window.toggleAdsSourceWrite = async function(sourceId, writeEnabled) {
   if (writeEnabled) {
     const ok = window.confirm(
-      "Включить запись ставок/паузы в WB для этого источника?\n\n" +
-        "Автопилот всё равно требует: глобальный switch, dry-run Off, caps и confirm на РК.\n" +
-        "Пополнение бюджета (deposit) через сервис запрещено."
+      "Разрешить этому источнику менять ставки и ставить кампании на паузу?\n\n" +
+        "Для каждой кампании отдельно должны быть включены автопилот и подтверждение.\n" +
+        "Пополнение бюджета через сервис запрещено."
     );
     if (!ok) return;
   }

@@ -446,6 +446,10 @@ class AdsAutopilotRuleRequest(BaseModel):
     cooldown_minutes: int | None = Field(default=None, ge=1, le=24 * 60)
     max_actions_per_day: int | None = Field(default=None, ge=1, le=200)
     confirm_ack: bool | None = None
+    daily_enabled: bool | None = None
+    daily_hour_msk: int | None = Field(default=None, ge=0, le=23)
+    daily_lag_days: int | None = Field(default=None, ge=0, le=30)
+    daily_window_days: int | None = Field(default=None, ge=1, le=31)
 
 
 class AdsAutopilotEvaluateRequest(BaseModel):
@@ -6022,6 +6026,40 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         return ads_autopilot_mod.run_enabled_campaigns(
             repository, user_id=_tenant_owner_id(owner)
         )
+
+    @app.post("/api/ads/campaigns/{advert_id}/autopilot/daily/run")
+    def run_ads_campaign_daily(
+        advert_id: int, request: Request, source_id: int
+    ) -> dict[str, object]:
+        """Manual daily cycle for one campaign, using that campaign's schedule."""
+        owner = _require_tenant_owner(request)
+        try:
+            return ads_autopilot_mod.run_campaign_daily_cycle(
+                repository,
+                user_id=_tenant_owner_id(owner),
+                source_id=int(source_id),
+                advert_id=int(advert_id),
+                force=True,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/ads/campaigns/{advert_id}/autopilot/daily/run")
+    def run_ads_campaign_daily(
+        advert_id: int, request: Request, source_id: int
+    ) -> dict[str, object]:
+        """Manual daily cycle for one campaign, using that campaign's schedule."""
+        owner = _require_tenant_owner(request)
+        try:
+            return ads_autopilot_mod.run_campaign_daily_cycle(
+                repository,
+                user_id=_tenant_owner_id(owner),
+                source_id=int(source_id),
+                advert_id=int(advert_id),
+                force=True,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/ads/autopilot/daily/run")
     def run_ads_autopilot_daily(request: Request) -> dict[str, object]:
