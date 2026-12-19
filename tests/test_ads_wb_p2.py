@@ -104,6 +104,17 @@ def test_p2_wiring() -> None:
     assert "exportAdsCampaigns" in APP_JS
     assert "/api/ads/campaigns/export" in APP_JS
     assert 'id="adsCampaignDetailModal"' in APP_HTML
+    for modal_id in (
+        "adsCampaignDetailModal",
+        "adsAutopilotModal",
+        "adsCampaignStatsModal",
+        "adsAutopilotLogModal",
+        "adsAlertsModal",
+    ):
+        marker = f'id="{modal_id}"'
+        start = APP_HTML.index(marker)
+        tag = APP_HTML[start:APP_HTML.index(">", start)]
+        assert "onclick=" not in tag
     assert "Откуда заказы" in APP_HTML
     assert "adsDetailOrderZonesTbody" in APP_HTML
     assert "placement_orders" in APP_JS
