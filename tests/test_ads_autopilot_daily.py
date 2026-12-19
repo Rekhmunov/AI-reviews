@@ -27,7 +27,7 @@ def _rule(**kwargs):
         "allow_raise": True,
         "allow_pause": True,
         "step_kopecks": 50,
-        "step_pct": 0,
+        "step_pct": 5,
         "cooldown_minutes": 30,
         "max_actions_per_day": 12,
     }
@@ -42,15 +42,13 @@ def test_drr_eval_window_excludes_today() -> None:
     assert (end - start).days == 6
 
 
-def test_resolve_bid_step_fixed_by_default() -> None:
-    assert ap.resolve_bid_step_kopecks({"step_kopecks": 50, "step_pct": 0}, 2000) == 50
+def test_resolve_bid_step_requires_percent() -> None:
+    assert ap.resolve_bid_step_kopecks({"step_kopecks": 50, "step_pct": 0}, 2000) == 0
 
 
-def test_resolve_bid_step_pct_takes_max_with_floor() -> None:
-    # 10% of 2000 = 200 > fixed 50
+def test_resolve_bid_step_pct_of_current_bid() -> None:
     assert ap.resolve_bid_step_kopecks({"step_kopecks": 50, "step_pct": 10}, 2000) == 200
-    # 1% of 2000 = 20 < fixed 50 → keep floor
-    assert ap.resolve_bid_step_kopecks({"step_kopecks": 50, "step_pct": 1}, 2000) == 50
+    assert ap.resolve_bid_step_kopecks({"step_kopecks": 50, "step_pct": 1}, 2000) == 20
 
 
 def test_decide_uses_pct_step_on_lower() -> None:
@@ -77,8 +75,8 @@ def test_decide_raise_uses_pct_step() -> None:
         actions_today=0,
         last_action_at=None,
     )
-    assert d["action"] == "raise"
-    assert d["new_bid_kopecks"] == 2200
+    assert d["action"] == "hold"
+    assert d["new_bid_kopecks"] == 2000
 
 
 def test_is_daily_due_respects_hour_and_once_per_day() -> None:

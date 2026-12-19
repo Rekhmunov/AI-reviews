@@ -26,6 +26,7 @@ def _rule(**kwargs):
         "allow_raise": False,
         "allow_pause": True,
         "step_kopecks": 50,
+        "step_pct": 5,
         "cooldown_minutes": 30,
         "max_actions_per_day": 12,
     }
@@ -33,7 +34,7 @@ def _rule(**kwargs):
     return base
 
 
-def test_decide_hold_in_deadband() -> None:
+def test_decide_hold_when_drr_matches_target() -> None:
     d = ap.decide_action(
         rule=_rule(),
         metrics={"spend": 100, "sum_price": 1000, "orders": 5, "clicks": 50},
@@ -45,6 +46,20 @@ def test_decide_hold_in_deadband() -> None:
     )
     assert d["action"] == "hold"
     assert d["drr_pct"] == 10.0
+
+
+def test_decide_ignores_removed_deadband() -> None:
+    d = ap.decide_action(
+        rule=_rule(deadband_pct=2.0, allow_raise=True),
+        metrics={"spend": 110, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["drr_pct"] == 11.0
+    assert d["action"] == "lower"
 
 
 def test_decide_lower_when_drr_high() -> None:
@@ -61,21 +76,7 @@ def test_decide_lower_when_drr_high() -> None:
     assert d["new_bid_kopecks"] == 950
 
 
-def test_decide_no_raise_by_default() -> None:
-    d = ap.decide_action(
-        rule=_rule(allow_raise=False),
-        metrics={"spend": 50, "sum_price": 1000, "orders": 5, "clicks": 50},
-        today_spend=10,
-        bid_type="manual",
-        current_bid_kopecks=1000,
-        actions_today=0,
-        last_action_at=None,
-    )
-    assert d["action"] == "hold"
-    assert "raise выключен" in d["reason"]
-
-
-def test_decide_raise_when_allowed() -> None:
+def test_decide_hold_when_drr_below_target() -> None:
     d = ap.decide_action(
         rule=_rule(allow_raise=True),
         metrics={"spend": 50, "sum_price": 1000, "orders": 5, "clicks": 50},
@@ -85,11 +86,11 @@ def test_decide_raise_when_allowed() -> None:
         actions_today=0,
         last_action_at=None,
     )
-    assert d["action"] == "raise"
-    assert d["new_bid_kopecks"] == 1050
+    assert d["action"] == "hold"
+    assert "не повышаем" in d["reason"]
 
 
-def test_decide_never_raise_on_thin_data() -> None:
+def test_decide_hold_without_revenue() -> None:
     d = ap.decide_action(
         rule=_rule(allow_raise=True),
         metrics={"spend": 10, "sum_price": 0, "orders": 0, "clicks": 2},
@@ -100,21 +101,34 @@ def test_decide_never_raise_on_thin_data() -> None:
         last_action_at=None,
     )
     assert d["action"] == "hold"
-    assert "мало данных" in d["reason"]
+    assert "нет данных" in d["reason"]
 
 
-def test_decide_hold_on_daily_cap_without_pause() -> None:
+def test_decide_ignores_removed_daily_cap() -> None:
     d = ap.decide_action(
         rule=_rule(daily_spend_cap=100),
-        metrics={"spend": 50, "sum_price": 500, "orders": 2, "clicks": 20},
+        metrics={"spend": 200, "sum_price": 1000, "orders": 2, "clicks": 20},
         today_spend=120,
         bid_type="manual",
         current_bid_kopecks=1000,
         actions_today=0,
         last_action_at=None,
     )
+    assert d["action"] == "lower"
+
+
+def test_decide_once_per_moscow_day() -> None:
+    d = ap.decide_action(
+        rule=_rule(),
+        metrics={"spend": 200, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=1,
+        last_action_at=datetime.now(UTC),
+    )
     assert d["action"] == "hold"
-    assert "не останавливаем" in d["reason"]
+    assert "сегодня" in d["reason"]
 
 
 def test_decide_unified_no_bid_change() -> None:
@@ -142,7 +156,7 @@ def test_decide_cooldown() -> None:
         last_action_at=datetime.now(UTC) - timedelta(minutes=5),
     )
     assert d["action"] == "hold"
-    assert "cooldown" in d["reason"]
+    assert "сегодня" in d["reason"]
 
 
 def test_force_preview_must_not_update_last_action_in_source() -> None:
@@ -191,8 +205,19 @@ def test_p3_wiring_money_safe() -> None:
     assert ">Deadband" not in APP_HTML
     assert "Dry-run" not in APP_HTML
     assert "Пробный режим" in APP_HTML
-    assert "Допустимое отклонение от цели" in APP_HTML
+    assert "Допустимое отклонение от цели" not in APP_HTML
+    assert "Минимальная ставка" not in APP_HTML
+    assert "Максимальная ставка" not in APP_HTML
+    assert "Дневной лимит расхода" not in APP_HTML
+    assert "Шаг изменения ставки, ₽" not in APP_HTML
+    assert "adsApDeadband" not in APP_HTML
+    assert "adsApMaxBid" not in APP_HTML
+    assert "adsApMinBid" not in APP_HTML
+    assert "adsApDailyCap" not in APP_HTML
+    assert "adsApStepPct" in APP_HTML
+    assert "ads-ap-check" in APP_HTML
     assert "Целевая доля рекламных расходов" in APP_HTML
+    assert "Шаг изменения ставки, % от текущей" in APP_HTML
     assert "Журнал автопилота" in APP_HTML
 
     assert "WRITE_POST_PATHS" in ADS_WB

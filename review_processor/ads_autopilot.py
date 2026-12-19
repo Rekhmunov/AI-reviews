@@ -25,7 +25,7 @@ _log = logging.getLogger(__name__)
 
 DEFAULT_DEADBAND_PCT = 2.0
 DEFAULT_STEP_KOPECKS = 50  # 0.50 ₽
-DEFAULT_STEP_PCT = 0.0  # 0 = keep fixed step_kopecks only (no regression)
+DEFAULT_STEP_PCT = 5.0
 DEFAULT_COOLDOWN_MIN = 30
 DEFAULT_MAX_ACTIONS_DAY = 12
 DEFAULT_MIN_CLICKS = 10
@@ -76,18 +76,15 @@ def drr_eval_window(
 def resolve_bid_step_kopecks(
     rule: dict[str, Any], current_bid_kopecks: int | None
 ) -> int:
-    """Fixed ₽ step by default; optional % of current bid when step_pct > 0."""
-    fixed = int(rule.get("step_kopecks") or DEFAULT_STEP_KOPECKS)
-    if fixed < 10:
-        fixed = 10
+    """Bid step is a percent of the current bid. Floor is 10 kopecks."""
     try:
         pct = float(rule.get("step_pct") or 0)
     except (TypeError, ValueError):
         pct = 0.0
     if pct <= 0 or current_bid_kopecks is None or int(current_bid_kopecks) <= 0:
-        return fixed
+        return 0
     from_pct = int(round(int(current_bid_kopecks) * (pct / 100.0)))
-    return max(fixed, from_pct)
+    return max(10, from_pct)
 
 
 def ensure_autopilot_tables(repo: ReviewRepository) -> None:
@@ -331,7 +328,7 @@ def _rule_defaults(account: dict[str, Any]) -> dict[str, Any]:
         "max_bid_kopecks": 0,
         "min_bid_kopecks": MIN_BID_KOPECKS,
         "daily_spend_cap": 0.0,
-        "allow_raise": True,
+        "allow_raise": False,
         "allow_pause": True,
         "step_kopecks": DEFAULT_STEP_KOPECKS,
         "step_pct": DEFAULT_STEP_PCT,
@@ -353,8 +350,8 @@ def _row_to_rule(repo: ReviewRepository, row: Any) -> dict[str, Any]:
         step_pct = float(d.get("step_pct") if d.get("step_pct") is not None else DEFAULT_STEP_PCT)
     except (TypeError, ValueError):
         step_pct = DEFAULT_STEP_PCT
-    if step_pct < 0:
-        step_pct = 0.0
+    if step_pct <= 0:
+        step_pct = DEFAULT_STEP_PCT
     return {
         "id": d.get("id"),
         "user_id": d.get("user_id"),
@@ -433,15 +430,15 @@ def get_rule(
 
 
 def _validate_caps_for_enable(payload: dict[str, Any]) -> None:
-    max_bid = int(payload.get("max_bid_kopecks") or 0)
-    daily = float(payload.get("daily_spend_cap") or 0)
     target = float(payload.get("target_drr_pct") or 0)
-    if max_bid <= 0:
-        raise ValueError("Укажите максимальную ставку перед включением автопилота")
-    if daily <= 0:
-        raise ValueError("Укажите дневной лимит расхода перед включением автопилота")
+    try:
+        step_pct = float(payload.get("step_pct") or 0)
+    except (TypeError, ValueError):
+        step_pct = 0.0
     if target <= 0:
         raise ValueError("Укажите целевую долю рекламных расходов")
+    if step_pct <= 0:
+        raise ValueError("Укажите шаг изменения ставки")
     if not payload.get("confirm_ack"):
         raise ValueError("Подтвердите изменение ставок для этой кампании")
 
@@ -472,15 +469,13 @@ def upsert_rule(
         "target_drr_pct": float(
             payload.get("target_drr_pct", current["target_drr_pct"])
         ),
-        "deadband_pct": float(payload.get("deadband_pct", current["deadband_pct"])),
-        "max_bid_kopecks": int(payload.get("max_bid_kopecks", current["max_bid_kopecks"])),
-        "min_bid_kopecks": int(payload.get("min_bid_kopecks", current["min_bid_kopecks"])),
-        "daily_spend_cap": float(
-            payload.get("daily_spend_cap", current["daily_spend_cap"])
-        ),
-        "allow_raise": bool(payload.get("allow_raise", current["allow_raise"])),
+        "deadband_pct": 0.0,
+        "max_bid_kopecks": 0,
+        "min_bid_kopecks": MIN_BID_KOPECKS,
+        "daily_spend_cap": 0.0,
+        "allow_raise": False,
         "allow_pause": False,
-        "step_kopecks": int(payload.get("step_kopecks", current["step_kopecks"])),
+        "step_kopecks": int(current.get("step_kopecks") or DEFAULT_STEP_KOPECKS),
         "step_pct": float(payload.get("step_pct", current.get("step_pct") or 0)),
         "cooldown_minutes": int(
             payload.get("cooldown_minutes", current["cooldown_minutes"])
@@ -515,16 +510,10 @@ def upsert_rule(
     merged["daily_hour_msk"] = max(0, min(23, merged["daily_hour_msk"]))
     merged["daily_lag_days"] = max(0, min(30, merged["daily_lag_days"]))
     merged["daily_window_days"] = max(1, min(31, merged["daily_window_days"]))
-    if merged["min_bid_kopecks"] < MIN_BID_KOPECKS:
-        merged["min_bid_kopecks"] = MIN_BID_KOPECKS
-    if merged["step_kopecks"] < 10:
-        merged["step_kopecks"] = 10
     if merged["step_pct"] < 0:
         merged["step_pct"] = 0.0
     if merged["step_pct"] > 50:
         merged["step_pct"] = 50.0
-    if merged["max_bid_kopecks"] and merged["max_bid_kopecks"] < merged["min_bid_kopecks"]:
-        raise ValueError("Максимальная ставка не может быть ниже минимальной")
 
     if enabled:
         if bid_type and bid_type not in ("manual", "unified"):
@@ -969,15 +958,8 @@ def decide_action(
     orders = float(metrics.get("orders") or 0)
     drr = ads_wb.calc_drr_pct(spend, revenue)
     target = float(rule.get("target_drr_pct") or 0)
-    deadband = float(rule.get("deadband_pct") or DEFAULT_DEADBAND_PCT)
     step = resolve_bid_step_kopecks(rule, current_bid_kopecks)
-    min_bid = int(rule.get("min_bid_kopecks") or MIN_BID_KOPECKS)
-    max_bid = int(rule.get("max_bid_kopecks") or 0)
-    allow_raise = bool(rule.get("allow_raise"))
-    allow_pause = bool(rule.get("allow_pause", True))
-    daily_cap = float(rule.get("daily_spend_cap") or 0)
-    cooldown = int(rule.get("cooldown_minutes") or DEFAULT_COOLDOWN_MIN)
-    max_actions = int(rule.get("max_actions_per_day") or DEFAULT_MAX_ACTIONS_DAY)
+    min_bid = MIN_BID_KOPECKS
 
     base = {
         "drr_pct": drr,
@@ -989,42 +971,21 @@ def decide_action(
     if str(bid_type or "").lower() == "unified":
         return {**base, "action": "hold", "reason": "единая ставка: ставки не меняем"}
 
-    if actions_today >= max_actions:
-        return {**base, "action": "hold", "reason": "лимит автоправок за сутки"}
-
     if last_action_at is not None:
         last = last_action_at
         if last.tzinfo is None:
             last = last.replace(tzinfo=UTC)
-        if now - last < timedelta(minutes=cooldown):
-            return {**base, "action": "hold", "reason": f"cooldown {cooldown} мин"}
+        if msk_now(last).date() >= msk_now(now).date():
+            return {**base, "action": "hold", "reason": "ставка уже менялась сегодня"}
 
-    if daily_cap > 0 and today_spend >= daily_cap:
-        return {**base, "action": "hold", "reason": "достигнут дневной лимит расхода, кампанию не останавливаем"}
+    if drr is None or revenue <= 0:
+        return {**base, "action": "hold", "reason": "нет данных для расчёта доли расходов"}
 
-    # No raise without data.
-    thin_data = orders <= 0 or clicks < DEFAULT_MIN_CLICKS or revenue <= 0 or drr is None
-
-    if thin_data:
-        if drr is not None and drr > target + deadband and current_bid_kopecks is not None:
-            new_bid = max(min_bid, int(current_bid_kopecks) - step)
-            if new_bid < int(current_bid_kopecks):
-                return {
-                    **base,
-                    "action": "lower",
-                    "new_bid_kopecks": new_bid,
-                    "reason": "ДРР выше цели при тонких данных — только снижение",
-                }
-        return {
-            **base,
-            "action": "hold",
-            "reason": "мало данных (нет заказов / мало кликов) — raise запрещён",
-        }
-
-    assert drr is not None
-    if drr > target + deadband:
+    if drr > target:
         if current_bid_kopecks is None:
             return {**base, "action": "hold", "reason": "нет текущей ставки для снижения"}
+        if step <= 0:
+            return {**base, "action": "hold", "reason": "не задан шаг изменения ставки"}
         new_bid = max(min_bid, int(current_bid_kopecks) - step)
         if new_bid == int(current_bid_kopecks):
             return {**base, "action": "hold", "reason": "ставка уже на минимуме"}
@@ -1032,27 +993,13 @@ def decide_action(
             **base,
             "action": "lower",
             "new_bid_kopecks": new_bid,
-            "reason": f"ДРР {drr}% > цель {target}% + deadband",
+            "reason": f"ДРР {drr}% выше цели {target}%",
         }
 
-    if drr < target - deadband:
-        if not allow_raise:
-            return {**base, "action": "hold", "reason": "ДРР ниже цели, но raise выключен"}
-        if current_bid_kopecks is None:
-            return {**base, "action": "hold", "reason": "нет текущей ставки для raise"}
-        if max_bid <= 0:
-            return {**base, "action": "hold", "reason": "нет max_bid для raise"}
-        new_bid = min(max_bid, int(current_bid_kopecks) + step)
-        if new_bid == int(current_bid_kopecks):
-            return {**base, "action": "hold", "reason": "ставка уже на потолке"}
-        return {
-            **base,
-            "action": "raise",
-            "new_bid_kopecks": new_bid,
-            "reason": f"ДРР {drr}% < цель {target}% − deadband, allow_raise",
-        }
+    if drr < target:
+        return {**base, "action": "hold", "reason": "ДРР ниже цели, ставку не повышаем"}
 
-    return {**base, "action": "hold", "reason": "ДРР в пределах deadband"}
+    return {**base, "action": "hold", "reason": "ДРР совпадает с целью"}
 
 
 def _append_log(
