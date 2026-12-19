@@ -10,7 +10,9 @@ from __future__ import annotations
 import io
 import json
 import logging
+import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.error import HTTPError
@@ -78,6 +80,20 @@ STATUS_LABELS: dict[int, str] = {
 }
 # fullstats only for these.
 STATS_STATUSES = {7, 9, 11}
+
+_SYNC_JOBS_GUARD = threading.Lock()
+_SYNC_JOBS: dict[int, dict[str, Any]] = {}
+_SYNC_RUN_LOCKS: dict[int, threading.Lock] = {}
+
+
+def user_ads_sync_lock(user_id: int) -> threading.Lock:
+    uid = int(user_id)
+    with _SYNC_JOBS_GUARD:
+        lock = _SYNC_RUN_LOCKS.get(uid)
+        if lock is None:
+            lock = threading.Lock()
+            _SYNC_RUN_LOCKS[uid] = lock
+        return lock
 
 
 def _utc_now() -> datetime:
@@ -754,6 +770,7 @@ def sync_wb_source(
     date_from: date,
     date_to: date,
     sleep_between_fullstats: bool = True,
+    progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Pull campaigns + stats for one WB ads source. Read-only against WB."""
     validate_period(date_from, date_to)
@@ -771,7 +788,12 @@ def sync_wb_source(
     if not api_key:
         raise ValueError("У источника нет API-ключа")
 
+    def _progress(message: str) -> None:
+        if progress is not None:
+            progress(message)
+
     client = WbAdsClient(api_key, api_url=str(source.get("api_url") or "") or None)
+    _progress("Читаем список кампаний из WB…")
     count_payload = client.get_campaign_count()
     id_pairs = _extract_advert_ids_from_count(count_payload)
     advert_ids = [aid for aid, _ in id_pairs]
@@ -834,7 +856,15 @@ def sync_wb_source(
     batches = _chunks(stats_ids, FULLSTATS_BATCH)
     for idx, batch in enumerate(batches):
         if idx > 0 and sleep_between_fullstats:
+            _progress(
+                f"Пауза лимита WB перед статистикой {idx + 1} из {len(batches)}…"
+            )
             time.sleep(FULLSTATS_SLEEP_SEC)
+        _progress(
+            f"Статистика WB: пачка {idx + 1} из {max(1, len(batches))}…"
+            if batches
+            else "Статистика WB: кампаний для выгрузки нет"
+        )
         try:
             items = client.get_fullstats(batch, begin=date_from, end=date_to)
         except RuntimeError as exc:
@@ -893,6 +923,7 @@ def sync_wb_sources(
     date_to: date,
     source_id: int | None = None,
     sleep_between_fullstats: bool = True,
+    progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     validate_period(date_from, date_to)
     ensure_ads_campaign_tables(repo)
@@ -911,37 +942,39 @@ def sync_wb_sources(
 
     results: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
-    for src in wb_sources:
-        sid = int(src["id"])
-        try:
-            results.append(
-                sync_wb_source(
-                    repo,
-                    user_id=user_id,
-                    source_id=sid,
-                    date_from=date_from,
-                    date_to=date_to,
-                    sleep_between_fullstats=sleep_between_fullstats,
-                )
-            )
-        except Exception as exc:  # noqa: BLE001 — collect per-source, don't abort others
-            _log.exception("WB ads sync failed source=%s", sid)
-            errors.append({"source_id": sid, "error": str(exc)})
+    with user_ads_sync_lock(user_id):
+        for src in wb_sources:
+            sid = int(src["id"])
             try:
-                from . import ads_alerts
-
-                ads_alerts.emit_alert(
-                    repo,
-                    user_id=user_id,
-                    source_id=sid,
-                    advert_id=None,
-                    kind=ads_alerts.KIND_SYNC_ERROR,
-                    severity="error",
-                    title="Ошибка синка WB",
-                    message=str(exc)[:500],
+                results.append(
+                    sync_wb_source(
+                        repo,
+                        user_id=user_id,
+                        source_id=sid,
+                        date_from=date_from,
+                        date_to=date_to,
+                        sleep_between_fullstats=sleep_between_fullstats,
+                        progress=progress,
+                    )
                 )
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001 — collect per-source, don't abort others
+                _log.exception("WB ads sync failed source=%s", sid)
+                errors.append({"source_id": sid, "error": str(exc)})
+                try:
+                    from . import ads_alerts
+
+                    ads_alerts.emit_alert(
+                        repo,
+                        user_id=user_id,
+                        source_id=sid,
+                        advert_id=None,
+                        kind=ads_alerts.KIND_SYNC_ERROR,
+                        severity="error",
+                        title="Ошибка синка WB",
+                        message=str(exc)[:500],
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
 
     return {
         "ok": not errors or bool(results),
@@ -1510,3 +1543,136 @@ def default_period(today: date | None = None) -> tuple[date, date]:
     end = today or datetime.now(UTC).date()
     start = end - timedelta(days=6)
     return start, end
+
+
+def _job_snapshot(job: dict[str, Any] | None) -> dict[str, Any]:
+    if not job:
+        return {
+            "running": False,
+            "done": False,
+            "ok": False,
+            "message": "",
+            "error": "",
+            "result": None,
+        }
+    return {
+        "running": bool(job.get("running")),
+        "done": bool(job.get("done")),
+        "ok": bool(job.get("ok")),
+        "message": str(job.get("message") or ""),
+        "error": str(job.get("error") or ""),
+        "result": job.get("result"),
+        "date_from": job.get("date_from"),
+        "date_to": job.get("date_to"),
+        "source_id": job.get("source_id"),
+    }
+
+
+def get_sync_job(user_id: int) -> dict[str, Any]:
+    with _SYNC_JOBS_GUARD:
+        return _job_snapshot(_SYNC_JOBS.get(int(user_id)))
+
+
+def _set_sync_job(user_id: int, **fields: Any) -> None:
+    uid = int(user_id)
+    with _SYNC_JOBS_GUARD:
+        job = _SYNC_JOBS.get(uid)
+        if job is None:
+            job = {}
+            _SYNC_JOBS[uid] = job
+        job.update(fields)
+
+
+def start_wb_sync_job(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    date_from: date,
+    date_to: date,
+    source_id: int | None = None,
+) -> bool:
+    """Start WB ads sync in a background thread. Returns False if already running."""
+    validate_period(date_from, date_to)
+    uid = int(user_id)
+    with _SYNC_JOBS_GUARD:
+        current = _SYNC_JOBS.get(uid)
+        if current and current.get("running"):
+            return False
+        _SYNC_JOBS[uid] = {
+            "running": True,
+            "done": False,
+            "ok": False,
+            "message": "Синхронизация запущена…",
+            "error": "",
+            "result": None,
+            "date_from": date_from.isoformat(),
+            "date_to": date_to.isoformat(),
+            "source_id": source_id,
+        }
+
+    def _progress(message: str) -> None:
+        _set_sync_job(uid, message=str(message or ""))
+
+    def _run() -> None:
+        try:
+            result = sync_wb_sources(
+                repo,
+                user_id=uid,
+                date_from=date_from,
+                date_to=date_to,
+                source_id=source_id,
+                progress=_progress,
+            )
+            listing = list_campaigns_with_stats(
+                repo,
+                user_id=uid,
+                date_from=date_from,
+                date_to=date_to,
+                source_id=source_id,
+            )
+            payload = {
+                "ok": bool(result.get("ok")),
+                "sync": result,
+                "campaigns": listing,
+                "write_enabled": False,
+                "marketplace": "wb",
+            }
+            errors = result.get("errors") if isinstance(result.get("errors"), list) else []
+            results = result.get("results") if isinstance(result.get("results"), list) else []
+            if errors and not results:
+                first = ""
+                if errors and isinstance(errors[0], dict):
+                    first = str(errors[0].get("error") or "")
+                _set_sync_job(
+                    uid,
+                    running=False,
+                    done=True,
+                    ok=False,
+                    error=first or "Синхронизация не удалась",
+                    message=first or "Синхронизация не удалась",
+                    result=payload,
+                )
+                return
+            _set_sync_job(
+                uid,
+                running=False,
+                done=True,
+                ok=True,
+                error="",
+                message="Синхронизация завершена",
+                result=payload,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _log.exception("WB ads background sync failed user=%s", uid)
+            _set_sync_job(
+                uid,
+                running=False,
+                done=True,
+                ok=False,
+                error=str(exc) or "Синхронизация не удалась",
+                message=str(exc) or "Синхронизация не удалась",
+                result=None,
+            )
+
+    threading.Thread(target=_run, name=f"ads-wb-sync-{uid}", daemon=True).start()
+    return True

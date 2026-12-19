@@ -49212,6 +49212,45 @@ async function loadAdsCampaignsFromCache() {
 }
 window.loadAdsCampaignsFromCache = loadAdsCampaignsFromCache;
 
+function _adsSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0)));
+}
+
+function _adsApplySyncResult(data) {
+  const listing = data.campaigns || {};
+  adsState.campaignsRaw = Array.isArray(listing.items) ? listing.items : [];
+  _adsEnsureFilters();
+  _adsApplyCampaignFilters({ refreshInfo: false });
+  const sync = data.sync || {};
+  const errCount = Array.isArray(sync.errors) ? sync.errors.length : 0;
+  const okCount = Array.isArray(sync.results) ? sync.results.length : 0;
+  const total = adsState.campaignsRaw.length;
+  const shown = adsState.campaigns.length;
+  let msg = `Синхронизировано источников: ${okCount}. ${_adsCampaignsCountLabel(total, shown) || "Кампаний: 0"}.`;
+  if (errCount) {
+    const first = sync.errors[0]?.error || "ошибка";
+    msg += ` Ошибок: ${errCount} (${first}).`;
+  }
+  _adsSetInfo("adsCampaignsInfo", msg, errCount && !okCount ? "err" : "ok");
+}
+
+async function _adsWaitSyncJob() {
+  const deadline = Date.now() + 20 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const res = await fetch("/api/ads/sync/status", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || "Не удалось проверить статус синхронизации");
+    }
+    if (data.message) {
+      _adsSetInfo("adsCampaignsInfo", data.message, data.running ? "" : data.ok ? "ok" : "err");
+    }
+    if (!data.running) return data;
+    await _adsSleep(2000);
+  }
+  throw new Error("Синхронизация ещё идёт. Нажмите «Показать» через минуту.");
+}
+
 async function syncAdsCampaigns() {
   if (adsState.syncing) return;
   const { dateFrom, dateTo, sourceId } = _adsReadPeriod();
@@ -49243,24 +49282,30 @@ async function syncAdsCampaigns() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      _adsSetInfo("adsCampaignsInfo", data.detail || "Синхронизация не удалась", "err");
+      _adsSetInfo("adsCampaignsInfo", data.detail || "Не удалось запустить синхронизацию", "err");
       return;
     }
-    const listing = data.campaigns || {};
-    adsState.campaignsRaw = Array.isArray(listing.items) ? listing.items : [];
-    _adsEnsureFilters();
-    _adsApplyCampaignFilters({ refreshInfo: false });
-    const sync = data.sync || {};
-    const errCount = Array.isArray(sync.errors) ? sync.errors.length : 0;
-    const okCount = Array.isArray(sync.results) ? sync.results.length : 0;
-    const total = adsState.campaignsRaw.length;
-    const shown = adsState.campaigns.length;
-    let msg = `Синхронизировано источников: ${okCount}. ${_adsCampaignsCountLabel(total, shown) || "Кампаний: 0"}.`;
-    if (errCount) {
-      const first = sync.errors[0]?.error || "ошибка";
-      msg += ` Ошибок: ${errCount} (${first}).`;
+    // Stub marketplaces still answer inline. WB returns immediately and we poll.
+    if (!data.async && data.campaigns) {
+      _adsApplySyncResult(data);
+      return;
     }
-    _adsSetInfo("adsCampaignsInfo", msg, errCount && !okCount ? "err" : "ok");
+    const status = await _adsWaitSyncJob();
+    if (!status.ok) {
+      _adsSetInfo(
+        "adsCampaignsInfo",
+        status.error || status.message || "Синхронизация не удалась",
+        "err"
+      );
+      if (status.result && status.result.campaigns) {
+        const listing = status.result.campaigns || {};
+        adsState.campaignsRaw = Array.isArray(listing.items) ? listing.items : [];
+        _adsEnsureFilters();
+        _adsApplyCampaignFilters({ refreshInfo: false });
+      }
+      return;
+    }
+    _adsApplySyncResult(status.result || {});
   } catch (err) {
     _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
   } finally {
@@ -49283,6 +49328,46 @@ async function loadAdsCampaignsSection() {
   await loadAdsGlobalAutopilot();
   await refreshAdsAlertsBadge();
   await loadAdsCampaignsFromCache();
+  void _adsResumeSyncIfRunning();
+}
+
+async function _adsResumeSyncIfRunning() {
+  if (adsState.syncing) return;
+  try {
+    const res = await fetch("/api/ads/sync/status", { credentials: "same-origin" });
+    const status = await res.json().catch(() => ({}));
+    if (!res.ok || !status.running) return;
+  } catch (_err) {
+    return;
+  }
+  const btn = document.getElementById("adsCampaignsRefreshBtn");
+  const loadBtn = document.getElementById("adsCampaignsLoadBtn");
+  adsState.syncing = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Обновление…";
+  }
+  if (loadBtn) loadBtn.disabled = true;
+  try {
+    const done = await _adsWaitSyncJob();
+    if (done.ok) _adsApplySyncResult(done.result || {});
+    else {
+      _adsSetInfo(
+        "adsCampaignsInfo",
+        done.error || done.message || "Синхронизация не удалась",
+        "err"
+      );
+    }
+  } catch (err) {
+    _adsSetInfo("adsCampaignsInfo", err.message || String(err), "err");
+  } finally {
+    adsState.syncing = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Обновить из WB";
+    }
+    if (loadBtn) loadBtn.disabled = false;
+  }
 }
 window.loadAdsCampaignsSection = loadAdsCampaignsSection;
 
