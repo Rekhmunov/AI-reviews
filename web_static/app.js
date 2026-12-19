@@ -50099,7 +50099,7 @@ async function loadAdsSources() {
         <td>${esc(cabinetId)}</td>
         <td title="${esc(apiKeyPreview)}">${esc(apiKeyPreview)}</td>
         <td>${esc(source.is_active ? "Да" : "Нет")}</td>
-        <td title="Запись ставок/паузы в WB. Deposit запрещён">
+        <td title="Запись ставок в WB. Пополнение бюджета запрещено">
           <button type="button" class="secondary" style="padding:4px 8px;font-size:13px"
             onclick="toggleAdsSourceWrite(${Number(source.id)}, ${writeOn ? "false" : "true"})">
             ${writeOn ? "Запись: Вкл" : "Запись: Выкл"}
@@ -50293,9 +50293,9 @@ window.saveEditAdsSource = async function() {
 window.toggleAdsSourceWrite = async function(sourceId, writeEnabled) {
   if (writeEnabled) {
     const ok = window.confirm(
-      "Разрешить этому источнику менять ставки и ставить кампании на паузу?\n\n" +
+      "Разрешить этому источнику менять ставки?\n\n" +
         "Для каждой кампании отдельно должны быть включены автопилот и подтверждение.\n" +
-        "Пополнение бюджета через сервис запрещено."
+        "Кампании на паузу не ставятся. Пополнение бюджета через сервис запрещено."
     );
     if (!ok) return;
   }

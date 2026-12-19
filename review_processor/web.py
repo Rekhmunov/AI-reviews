@@ -5735,7 +5735,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             "ok": True,
             "item": updated,
             "detail": (
-                "Запись ставок/паузы включена. Deposit по-прежнему запрещён."
+                "Запись ставок включена. Кампании на паузу не ставятся. Пополнение бюджета по-прежнему запрещено."
                 if updated.get("write_enabled")
                 else "Запись в WB выключена."
             ),

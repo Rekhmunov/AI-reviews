@@ -209,6 +209,10 @@ def test_p3_wiring_money_safe() -> None:
     assert "Минимальная ставка" not in APP_HTML
     assert "Максимальная ставка" not in APP_HTML
     assert "Дневной лимит расхода" not in APP_HTML
+    assert "Ставить кампанию на паузу при лимите расхода" not in APP_HTML
+    assert "adsApAllowPause" not in APP_HTML
+    assert "ставить кампании на паузу" not in APP_JS
+    assert "Запись ставок/паузы" not in APP_JS
     assert "Шаг изменения ставки, ₽" not in APP_HTML
     assert "adsApDeadband" not in APP_HTML
     assert "adsApMaxBid" not in APP_HTML
