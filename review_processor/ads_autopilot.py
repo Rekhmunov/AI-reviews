@@ -322,7 +322,7 @@ def set_account_settings(
 def _rule_defaults(account: dict[str, Any]) -> dict[str, Any]:
     return {
         "enabled": False,
-        "dry_run": bool(account.get("default_dry_run", True)),
+        "dry_run": False,
         "target_drr_pct": 10.0,
         "deadband_pct": DEFAULT_DEADBAND_PCT,
         "max_bid_kopecks": 0,
@@ -358,7 +358,7 @@ def _row_to_rule(repo: ReviewRepository, row: Any) -> dict[str, Any]:
         "source_id": d.get("source_id"),
         "advert_id": d.get("advert_id"),
         "enabled": bool(d.get("enabled")),
-        "dry_run": bool(d.get("dry_run", True)),
+        "dry_run": False,
         "target_drr_pct": float(d.get("target_drr_pct") or 0),
         "deadband_pct": float(d.get("deadband_pct") or DEFAULT_DEADBAND_PCT),
         "max_bid_kopecks": int(d.get("max_bid_kopecks") or 0),
@@ -463,7 +463,7 @@ def upsert_rule(
     bid_type = str(camp.get("bid_type") or "").strip().lower()
     current = get_rule(repo, user_id=user_id, source_id=source_id, advert_id=advert_id)
     enabled = bool(payload["enabled"]) if "enabled" in payload else bool(current["enabled"])
-    dry_run = bool(payload["dry_run"]) if "dry_run" in payload else bool(current["dry_run"])
+    dry_run = False
 
     merged = {
         "target_drr_pct": float(
@@ -1112,7 +1112,7 @@ def evaluate_campaign(
         last_action_at=last_action if isinstance(last_action, datetime) else None,
     )
 
-    dry_run = bool(rule.get("dry_run", True))
+    dry_run = False
     source = ads_sources.get_source(
         repo, user_id=user_id, source_id=source_id, include_secrets=True
     )

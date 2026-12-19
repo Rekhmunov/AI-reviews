@@ -48915,8 +48915,7 @@ function _adsCampaignSortValue(row, key) {
       return Number.isFinite(n) ? n : null;
     }
     case "autopilot": {
-      if (!row?.autopilot_enabled) return 0;
-      return row.autopilot_dry_run === false ? 2 : 1;
+      return row?.autopilot_enabled ? 1 : 0;
     }
     default:
       return "";
@@ -49072,8 +49071,7 @@ function _adsPaintCampaigns(items, kpi, opts) {
     const title = `${row.name || "РК"} · ${row.advert_id || ""}`;
     const sourceHint = row.source_name ? ` · ${row.source_name}` : "";
     const apOn = !!row.autopilot_enabled;
-    const apDry = row.autopilot_dry_run !== false;
-    const apLabel = apOn ? (apDry ? "Вкл · пробный" : "Вкл") : "Выкл";
+    const apLabel = apOn ? "Вкл" : "Выкл";
     const viewsLabel = _adsFormatCount(row.views);
     const ordersLabel = _adsFormatCount(row.orders);
     tr.style.cursor = "pointer";
@@ -49655,7 +49653,6 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
       if (el) el.checked = !!val;
     };
     setChk("adsApEnabled", rule.enabled);
-    setChk("adsApDryRun", rule.dry_run !== false);
     set("adsApTargetDrr", rule.target_drr_pct ?? 10);
     set("adsApStepPct", rule.step_pct != null && Number(rule.step_pct) > 0 ? rule.step_pct : 5);
     setChk("adsApConfirm", !!rule.confirm_ack_at);
@@ -49681,7 +49678,7 @@ async function saveAdsAutopilotRule() {
   const enabled = !!document.getElementById("adsApEnabled")?.checked;
   const payload = {
     enabled,
-    dry_run: !!document.getElementById("adsApDryRun")?.checked,
+    dry_run: false,
     target_drr_pct: Number(document.getElementById("adsApTargetDrr")?.value || 0),
     deadband_pct: 0,
     max_bid_kopecks: 0,
@@ -49825,18 +49822,18 @@ async function loadAdsAutopilotLog() {
   const modal = document.getElementById("adsAutopilotLogModal");
   const tbody = document.getElementById("adsAutopilotLogTbody");
   modal?.classList.remove("hidden");
-  if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="small">Загрузка…</td></tr>`;
+  if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="small">Загрузка…</td></tr>`;
   try {
     const res = await fetch("/api/ads/autopilot/log?limit=80", { credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="small" style="color:#b91c1c">${esc(data.detail || "Ошибка")}</td></tr>`;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#b91c1c">${esc(data.detail || "Ошибка")}</td></tr>`;
       return;
     }
     const items = Array.isArray(data.items) ? data.items : [];
     if (!tbody) return;
     if (!items.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="small" style="color:#64748b">Пока нет решений</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#64748b">Пока нет решений</td></tr>`;
       return;
     }
     tbody.innerHTML = items.map((row) => {
@@ -49851,12 +49848,11 @@ async function loadAdsAutopilotLog() {
         <td>${esc(row.action)}</td>
         <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
         <td class="small">${esc(bid)}</td>
-        <td>${row.dry_run ? "да" : "нет"}</td>
         <td class="small">${esc(row.reason || "")}</td>
       </tr>`;
     }).join("");
   } catch (err) {
-    if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="small" style="color:#b91c1c">${esc(err.message || String(err))}</td></tr>`;
+    if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#b91c1c">${esc(err.message || String(err))}</td></tr>`;
   }
 }
 window.loadAdsAutopilotLog = loadAdsAutopilotLog;
