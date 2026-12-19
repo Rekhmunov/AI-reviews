@@ -111,6 +111,48 @@ def test_day_metrics_aggregate_apps() -> None:
     assert days[0]["sum_price"] == 100
 
 
+def test_background_sync_job_reports_completion(monkeypatch: pytest.MonkeyPatch) -> None:
+    ads_wb._SYNC_JOBS.clear()
+
+    def fake_sync(*_args, **kwargs):
+        progress = kwargs.get("progress")
+        if progress:
+            progress("Статистика WB: пачка 1 из 1…")
+        return {
+            "ok": True,
+            "results": [{"source_id": 1}],
+            "errors": [],
+            "date_from": "2026-12-13",
+            "date_to": "2026-12-19",
+        }
+
+    monkeypatch.setattr(ads_wb, "sync_wb_sources", fake_sync)
+    monkeypatch.setattr(
+        ads_wb,
+        "list_campaigns_with_stats",
+        lambda *_a, **_k: {"items": [{"advert_id": 1}], "count": 1},
+    )
+    started = ads_wb.start_wb_sync_job(
+        object(),
+        user_id=42,
+        date_from=date(2026, 12, 13),
+        date_to=date(2026, 12, 19),
+    )
+    assert started is True
+    for _ in range(50):
+        status = ads_wb.get_sync_job(42)
+        if status["done"]:
+            break
+        import time
+
+        time.sleep(0.02)
+    status = ads_wb.get_sync_job(42)
+    assert status["done"] is True
+    assert status["ok"] is True
+    assert status["running"] is False
+    assert status["result"]["campaigns"]["count"] == 1
+
+
 def test_p1_wiring_money_safe() -> None:
     assert "from . import ads_wb as ads_wb_mod" in WEB_PY
     assert '@app.post("/api/ads/sync")' in WEB_PY
@@ -128,6 +170,11 @@ def test_p1_wiring_money_safe() -> None:
     assert "syncAdsCampaigns" in APP_JS
     assert "loadAdsCampaignsFromCache" in APP_JS
     assert "/api/ads/sync" in APP_JS
+    assert '@app.get("/api/ads/sync/status")' in WEB_PY
+    assert "def start_wb_sync_job(" in ADS_WB
+    assert "/api/ads/sync/status" in APP_JS
+    assert "async function _adsWaitSyncJob" in APP_JS
+    assert "Не удалось запустить синхронизацию" in APP_JS
     assert 'id="adsCampaignsSourceFilter"' in APP_HTML
     assert "Обновить из WB" in APP_HTML
     assert "autopilot_enabled" in ADS_WB

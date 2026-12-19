@@ -5792,7 +5792,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     def sync_ads_campaigns(
         request: Request, payload: AdsSyncRequest
     ) -> dict[str, object]:
-        """WB: pull campaigns + fullstats. Ozon/Yandex: P4 stub (no external calls)."""
+        """WB: start background sync. Ozon/Yandex: P4 stub (no external calls)."""
         owner = _require_tenant_owner(request)
         owner_id = _tenant_owner_id(owner)
         mp = str(payload.marketplace or "wb").strip().lower()
@@ -5816,30 +5816,38 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                     "marketplace": mp,
                     "detail": result.get("detail"),
                 }
-            else:
-                result = ads_wb_mod.sync_wb_sources(
-                    repository,
-                    user_id=owner_id,
-                    date_from=d_from,
-                    date_to=d_to,
-                    source_id=payload.source_id,
-                )
-                listing = ads_wb_mod.list_campaigns_with_stats(
-                    repository,
-                    user_id=owner_id,
-                    date_from=d_from,
-                    date_to=d_to,
-                    source_id=payload.source_id,
-                )
+                return {
+                    "ok": bool(result.get("ok")),
+                    "async": False,
+                    "sync": result,
+                    "campaigns": listing,
+                    "write_enabled": False,
+                    "marketplace": mp,
+                }
+            ads_wb_mod.validate_period(d_from, d_to)
+            started = ads_wb_mod.start_wb_sync_job(
+                repository,
+                user_id=owner_id,
+                date_from=d_from,
+                date_to=d_to,
+                source_id=payload.source_id,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
-            "ok": bool(result.get("ok")),
-            "sync": result,
-            "campaigns": listing,
+            "ok": True,
+            "async": True,
+            "started": bool(started),
+            "status": ads_wb_mod.get_sync_job(owner_id),
             "write_enabled": False,
             "marketplace": mp,
         }
+
+    @app.get("/api/ads/sync/status")
+    def ads_sync_status(request: Request) -> dict[str, object]:
+        """Poll background WB ads sync started by POST /api/ads/sync."""
+        owner = _require_tenant_owner(request)
+        return ads_wb_mod.get_sync_job(_tenant_owner_id(owner))
 
     @app.get("/api/ads/campaigns/export")
     def export_ads_campaigns(
