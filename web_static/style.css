@@ -23848,6 +23848,12 @@ body.is-col-resizing .ads-campaigns-table thead th .col-resize-handle {
 .ads-campaigns-table tbody tr:hover {
   background: rgba(239, 246, 255, 0.62);
 }
+.ads-campaigns-table tbody tr.is-ap-on {
+  background: #f0fdf4;
+}
+.ads-campaigns-table tbody tr.is-ap-on:hover {
+  background: #dcfce7;
+}
 .ads-campaigns-name {
   font-weight: 500;
   color: #0f172a;

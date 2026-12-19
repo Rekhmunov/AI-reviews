@@ -300,6 +300,8 @@ def test_p3_wiring_money_safe() -> None:
     assert "def campaigns_blocked_at_min_bid(" in ADS_AP
     assert ".ads-ap-modal {\n  width: min(860px, 96vw);" in STYLE_CSS
     assert ".ads-stats-modal {\n  width: min(860px, 96vw);" in STYLE_CSS
+    assert 'tr.classList.add("is-ap-on")' in APP_JS
+    assert ".ads-campaigns-table tbody tr.is-ap-on" in STYLE_CSS
     assert "zone_drr" in APP_JS
     assert "def campaign_zone_drr(" in ADS_AP
     assert "KIND_HIGH_DRR" in ADS_AP
