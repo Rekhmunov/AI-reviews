@@ -49636,13 +49636,7 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
     setChk("adsApEnabled", rule.enabled);
     setChk("adsApDryRun", rule.dry_run !== false);
     set("adsApTargetDrr", rule.target_drr_pct ?? 10);
-    set("adsApDeadband", rule.deadband_pct ?? 2);
-    set("adsApMaxBid", rule.max_bid_kopecks ? _adsKopToRub(rule.max_bid_kopecks) : "");
-    set("adsApMinBid", _adsKopToRub(rule.min_bid_kopecks || 50));
-    set("adsApDailyCap", rule.daily_spend_cap || "");
-    set("adsApStep", _adsKopToRub(rule.step_kopecks || 50));
-    set("adsApStepPct", rule.step_pct != null ? rule.step_pct : 0);
-    setChk("adsApAllowRaise", rule.allow_raise !== false);
+    set("adsApStepPct", rule.step_pct != null && Number(rule.step_pct) > 0 ? rule.step_pct : 5);
     setChk("adsApConfirm", !!rule.confirm_ack_at);
     setChk("adsApDailyEnabled", rule.daily_enabled);
     set("adsApDailyHour", rule.daily_hour_msk ?? 23);
@@ -49668,13 +49662,12 @@ async function saveAdsAutopilotRule() {
     enabled,
     dry_run: !!document.getElementById("adsApDryRun")?.checked,
     target_drr_pct: Number(document.getElementById("adsApTargetDrr")?.value || 0),
-    deadband_pct: Number(document.getElementById("adsApDeadband")?.value || 0),
-    max_bid_kopecks: _adsRubToKop(document.getElementById("adsApMaxBid")?.value),
-    min_bid_kopecks: _adsRubToKop(document.getElementById("adsApMinBid")?.value),
-    daily_spend_cap: Number(document.getElementById("adsApDailyCap")?.value || 0),
-    step_kopecks: _adsRubToKop(document.getElementById("adsApStep")?.value) || 50,
+    deadband_pct: 0,
+    max_bid_kopecks: 0,
+    min_bid_kopecks: 50,
+    daily_spend_cap: 0,
     step_pct: Number(document.getElementById("adsApStepPct")?.value || 0),
-    allow_raise: !!document.getElementById("adsApAllowRaise")?.checked,
+    allow_raise: false,
     allow_pause: false,
     daily_enabled: !!document.getElementById("adsApDailyEnabled")?.checked,
     daily_hour_msk: _adsInputNumber("adsApDailyHour", 23),

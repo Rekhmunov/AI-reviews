@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=482" />
+  <link rel="stylesheet" href="/static/style.css?v=483" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -7896,18 +7896,20 @@
             </div>
             <div class="ads-ap-form">
               <h5 class="ads-ap-section-title">Работа автопилота</h5>
-              <label class="ads-ap-check">
-                <input type="checkbox" id="adsApEnabled" />
-                <span>Включить автопилот для этой кампании</span>
-              </label>
-              <label class="ads-ap-check">
-                <input type="checkbox" id="adsApDryRun" checked />
-                <span>Пробный режим: только журнал, ставки не меняются</span>
-              </label>
-              <label class="ads-ap-check">
-                <input type="checkbox" id="adsApConfirm" />
-                <span>Подтверждаю изменение ставки для этой кампании</span>
-              </label>
+              <div class="ads-ap-checks">
+                <label class="ads-ap-check">
+                  <input type="checkbox" id="adsApEnabled" />
+                  <span>Включить автопилот для этой кампании</span>
+                </label>
+                <label class="ads-ap-check">
+                  <input type="checkbox" id="adsApDryRun" checked />
+                  <span>Пробный режим: только журнал, ставки не меняются</span>
+                </label>
+                <label class="ads-ap-check">
+                  <input type="checkbox" id="adsApConfirm" />
+                  <span>Подтверждаю изменение ставки для этой кампании</span>
+                </label>
+              </div>
 
               <h5 class="ads-ap-section-title">Цель и ставки</h5>
               <div class="ads-ap-grid">
@@ -7916,44 +7918,22 @@
                   <input id="adsApTargetDrr" type="number" min="0.1" step="0.1" value="10" />
                 </div>
                 <div class="ads-ap-field">
-                  <label for="adsApDeadband">Допустимое отклонение от цели, %</label>
-                  <input id="adsApDeadband" type="number" min="0" step="0.1" value="2" />
-                </div>
-                <div class="ads-ap-field">
-                  <label for="adsApMaxBid">Максимальная ставка, ₽</label>
-                  <input id="adsApMaxBid" type="number" min="0" step="0.01" value="" placeholder="Обязательно для включения" />
-                </div>
-                <div class="ads-ap-field">
-                  <label for="adsApMinBid">Минимальная ставка, ₽</label>
-                  <input id="adsApMinBid" type="number" min="0" step="0.01" value="0.5" />
-                </div>
-                <div class="ads-ap-field">
-                  <label for="adsApDailyCap">Дневной лимит расхода, ₽</label>
-                  <input id="adsApDailyCap" type="number" min="0" step="1" value="" placeholder="Обязательно для включения" />
-                </div>
-                <div class="ads-ap-field">
-                  <label for="adsApStep">Шаг изменения ставки, ₽</label>
-                  <input id="adsApStep" type="number" min="0.1" step="0.1" value="0.5" />
-                </div>
-                <div class="ads-ap-field">
                   <label for="adsApStepPct">Шаг изменения ставки, % от текущей</label>
-                  <input id="adsApStepPct" type="number" min="0" max="50" step="0.5" value="0" />
+                  <input id="adsApStepPct" type="number" min="0.5" max="50" step="0.5" value="5" />
                 </div>
-              </div>
-              <label class="ads-ap-check">
-                <input type="checkbox" id="adsApAllowRaise" checked />
-                <span>Разрешить повышать ставку</span>
-              </label>
-              <div class="ads-ap-field">
-                <label for="adsApDailyWindow">Сколько дней смотреть долю рекламных расходов</label>
-                <input id="adsApDailyWindow" type="number" min="1" max="31" step="1" value="7" />
+                <div class="ads-ap-field ads-ap-field-span">
+                  <label for="adsApDailyWindow">Сколько дней смотреть долю рекламных расходов</label>
+                  <input id="adsApDailyWindow" type="number" min="1" max="31" step="1" value="7" />
+                </div>
               </div>
 
               <h5 class="ads-ap-section-title">Расписание этой кампании</h5>
-              <label class="ads-ap-check">
-                <input type="checkbox" id="adsApDailyEnabled" />
-                <span>Ежедневный прогон по московскому времени</span>
-              </label>
+              <div class="ads-ap-checks">
+                <label class="ads-ap-check">
+                  <input type="checkbox" id="adsApDailyEnabled" />
+                  <span>Ежедневный прогон по московскому времени</span>
+                </label>
+              </div>
               <div class="ads-ap-grid">
                 <div class="ads-ap-field">
                   <label for="adsApDailyHour">Час запуска по Москве</label>
@@ -7964,7 +7944,7 @@
                   <input id="adsApDailyLag" type="number" min="0" max="30" step="1" value="1" />
                 </div>
               </div>
-              <p id="adsApDailyHint" class="ads-ap-hint">По умолчанию доля расходов считается за 7 дней до вчерашнего дня. Сегодня в расчёт не входит. Автопилот только меняет ставку: кампанию не останавливает и баланс не пополняет.</p>
+              <p id="adsApDailyHint" class="ads-ap-hint">Если фактическая доля расходов выше цели, автопилот один раз в сутки снижает ставку на заданный процент. Снижение происходит в час запуска по Москве, если включён ежедневный прогон. Если доля расходов не выше цели, ставку не меняем. Кампанию не останавливаем и баланс не пополняем.</p>
 
               <div id="adsAutopilotFormInfo" class="ads-ap-info"></div>
               <div class="ads-ap-actions">
@@ -9893,7 +9873,7 @@
 
   <script src="/static/ozon_fbs.js?v=235"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=781"></script>
+  <script src="/static/app.js?v=782"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

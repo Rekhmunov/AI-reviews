@@ -23493,16 +23493,38 @@ body.ttn-col-resizing {
   min-height: 40px;
   margin: 0;
 }
-.ads-ap-check {
+.ads-ap-field-span {
+  grid-column: 1 / -1;
+}
+.ads-ap-checks {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: 8px;
+}
+.ads-ap-check {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  min-height: 24px;
   margin: 0;
   font-size: 14px;
+  line-height: 20px;
   color: #0f172a;
+  cursor: pointer;
 }
-.ads-ap-check input {
-  margin-top: 4px;
+.ads-ap-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 4px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.ads-ap-check span {
+  line-height: 20px;
 }
 .ads-ap-hint,
 .ads-ap-info {
