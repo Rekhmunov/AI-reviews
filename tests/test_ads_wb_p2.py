@@ -112,6 +112,8 @@ def test_p2_wiring() -> None:
     assert 'id="adsKpiSumPrice"' in APP_HTML
     assert 'id="adsKpiRoas"' in APP_HTML
     assert 'id="adsKpiCtr"' in APP_HTML
+    assert 'id="adsKpiCampaigns"' not in APP_HTML
+    assert "adsKpiCampaigns" not in APP_JS
     assert "Сумма заказов" in APP_HTML
     assert ">ROAS<" in APP_HTML
     assert ">CTR<" in APP_HTML

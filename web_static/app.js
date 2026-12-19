@@ -49048,7 +49048,6 @@ function _adsPaintCampaigns(items, kpi, opts) {
   const roasEl = document.getElementById("adsKpiRoas");
   const ctrEl = document.getElementById("adsKpiCtr");
   const ordersEl = document.getElementById("adsKpiOrders");
-  const campsEl = document.getElementById("adsKpiCampaigns");
   if (spendEl) spendEl.textContent = _adsFormatMoney(kpi?.spend);
   if (sumPriceEl) sumPriceEl.textContent = _adsFormatMoney(kpi?.sum_price);
   if (viewsEl) viewsEl.textContent = _adsFormatCount(kpi?.views);
@@ -49056,7 +49055,6 @@ function _adsPaintCampaigns(items, kpi, opts) {
   if (roasEl) roasEl.textContent = _adsFormatRoas(kpi?.roas);
   if (ctrEl) ctrEl.textContent = _adsFormatDrr(kpi?.ctr_pct);
   if (ordersEl) ordersEl.textContent = _adsFormatCount(kpi?.orders);
-  if (campsEl) campsEl.textContent = _adsFormatCount(kpi?.campaigns || items.length || 0);
   if (!tbody) return;
   if (!items.length) {
     tbody.innerHTML = `<tr><td colspan="9" class="small" style="color:#64748b;padding:16px 8px">
