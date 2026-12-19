@@ -50012,11 +50012,30 @@ function _adsStatsBidText(kopecks) {
 function _adsStatsLogTitle(row) {
   const action = String(row?.action || "");
   const applied = !!row?.applied;
-  if (action === "lower") return applied ? "Ставка снижена" : "Решение: снизить ставку";
-  if (action === "raise") return applied ? "Ставка повышена" : "Решение: повысить ставку";
-  if (action === "hold") return "Без изменений";
-  if (action === "pause") return "Пауза не выполнялась";
-  return action || "Событие";
+  let title = action || "Событие";
+  if (action === "lower") title = applied ? "Ставка снижена" : "Решение: снизить ставку";
+  else if (action === "raise") title = applied ? "Ставка повышена" : "Решение: повысить ставку";
+  else if (action === "hold") title = "Без изменений";
+  else if (action === "pause") title = "Пауза не выполнялась";
+  const placement = String(row?.details?.placement || "");
+  if (placement === "search") return `${title} · поиск`;
+  if (placement === "recommendations") return `${title} · рекомендации`;
+  return title;
+}
+
+function _adsStatsBidColumns(places) {
+  const columns = [];
+  if (places?.combined || places?.search !== false) {
+    columns.push({
+      key: places?.combined || places?.recommendations ? "bid_search_kopecks" : "bid_kopecks",
+      label: places?.recommendations && !places?.combined ? "Ставка поиска" : "Ставка",
+    });
+  }
+  if (places?.recommendations) {
+    columns.push({ key: "bid_reco_kopecks", label: "Ставка рекомендаций" });
+  }
+  if (!columns.length) columns.push({ key: "bid_kopecks", label: "Ставка" });
+  return columns;
 }
 
 async function openAdsCampaignStats(sourceId, advertId, name) {
@@ -50024,9 +50043,13 @@ async function openAdsCampaignStats(sourceId, advertId, name) {
   const title = document.getElementById("adsCampaignStatsTitle");
   const periodEl = document.getElementById("adsCampaignStatsPeriod");
   const dailyBody = document.getElementById("adsCampaignStatsDailyTbody");
+  const dailyHead = document.getElementById("adsCampaignStatsDailyHead");
   const logBody = document.getElementById("adsCampaignStatsLogTbody");
   if (title) title.textContent = `Статистика · ${name || advertId}`;
   if (periodEl) periodEl.textContent = "Загрузка…";
+  if (dailyHead) {
+    dailyHead.innerHTML = "<th>Дата</th><th>ДРР</th><th>Ставка</th><th>Показы</th>";
+  }
   if (dailyBody) dailyBody.innerHTML = `<tr><td colspan="4" class="small">Загрузка…</td></tr>`;
   if (logBody) logBody.innerHTML = `<tr><td colspan="4" class="small">Загрузка…</td></tr>`;
   modal?.classList.remove("hidden");
@@ -50051,18 +50074,26 @@ async function openAdsCampaignStats(sourceId, advertId, name) {
       periodEl.textContent = `Период ${_adsFormatDay(data.date_from)} — ${_adsFormatDay(data.date_to)}`;
     }
     const daily = Array.isArray(data.daily) ? data.daily : [];
+    const bidColumns = _adsStatsBidColumns(data.placements || {});
+    const dailyCols = 3 + bidColumns.length;
+    if (dailyHead) {
+      dailyHead.innerHTML = `<th>Дата</th><th>ДРР</th>${bidColumns.map((col) => `<th>${esc(col.label)}</th>`).join("")}<th>Показы</th>`;
+    }
     if (dailyBody) {
       if (!daily.length) {
-        dailyBody.innerHTML = `<tr><td colspan="4" class="small">Нет статистики за выбранный период</td></tr>`;
+        dailyBody.innerHTML = `<tr><td colspan="${dailyCols}" class="small">Нет статистики за выбранный период</td></tr>`;
       } else {
         dailyBody.innerHTML = daily.map((row, index) => {
           const prev = index > 0 ? daily[index - 1] : null;
-          const bidRub = row.bid_kopecks == null ? null : Number(row.bid_kopecks) / 100;
-          const prevBid = prev?.bid_kopecks == null ? null : Number(prev.bid_kopecks) / 100;
+          const bidCells = bidColumns.map((col) => {
+            const bidRub = row[col.key] == null ? null : Number(row[col.key]) / 100;
+            const prevBid = prev?.[col.key] == null ? null : Number(prev[col.key]) / 100;
+            return `<td class="ads-campaigns-num">${esc(_adsStatsBidText(row[col.key]))} ${_adsStatsDelta(bidRub, prevBid, "bid")}</td>`;
+          }).join("");
           return `<tr>
             <td>${esc(_adsFormatDay(row.date))}</td>
             <td class="ads-campaigns-num">${esc(_adsFormatDrr(row.drr_pct))} ${_adsStatsDelta(row.drr_pct, prev?.drr_pct, "drr")}</td>
-            <td class="ads-campaigns-num">${esc(_adsStatsBidText(row.bid_kopecks))} ${_adsStatsDelta(bidRub, prevBid, "bid")}</td>
+            ${bidCells}
             <td class="ads-campaigns-num">${esc(_adsFormatCount(row.views))} ${_adsStatsDelta(row.views, prev?.views, "views")}</td>
           </tr>`;
         }).join("");

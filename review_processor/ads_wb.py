@@ -361,7 +361,7 @@ class WbAdsClient:
                 return [x for x in rows if isinstance(x, dict)]
         if isinstance(data, list):
             return [x for x in data if isinstance(x, dict)]
-        return []
+        raise RuntimeError("WB v4 fullstats: неожиданный ответ")
 
     def get_fullstats(
         self,
@@ -851,6 +851,44 @@ def aggregate_v4_fullstats(
     return days_by_advert, zones
 
 
+def replace_placement_stats(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_ids: list[int],
+    date_from: date,
+    date_to: date,
+    zones: dict[tuple[int, str, str], dict[str, Any]],
+) -> int:
+    """Replace placement rows for these campaigns and dates with the latest WB answer."""
+    ensure_ads_campaign_tables(repo)
+    ids = [int(advert_id) for advert_id in advert_ids if int(advert_id) > 0]
+    if ids:
+        placeholders = ", ".join("?" for _ in ids)
+        with repo._connect() as conn:
+            conn.execute(
+                repo._sql(
+                    f"""
+                    DELETE FROM ads_stats_placement_daily
+                    WHERE user_id = ? AND source_id = ?
+                      AND advert_id IN ({placeholders})
+                      AND stat_date >= ? AND stat_date <= ?
+                    """
+                ),
+                (
+                    user_id,
+                    source_id,
+                    *ids,
+                    date_from.isoformat(),
+                    date_to.isoformat(),
+                ),
+            )
+    return upsert_placement_stats(
+        repo, user_id=user_id, source_id=source_id, zones=zones
+    )
+
+
 def upsert_placement_stats(
     repo: ReviewRepository,
     *,
@@ -1059,8 +1097,16 @@ def sync_wb_source(
         try:
             v4_rows = client.get_fullstats_v4(batch, begin=date_from, end=date_to)
             days_by_advert, zones = aggregate_v4_fullstats(v4_rows)
-            upsert_placement_stats(
-                repo, user_id=user_id, source_id=source_id, zones=zones
+            if v4_rows and not zones:
+                raise RuntimeError("WB v4 fullstats: строки без зон показов")
+            replace_placement_stats(
+                repo,
+                user_id=user_id,
+                source_id=source_id,
+                advert_ids=batch,
+                date_from=date_from,
+                date_to=date_to,
+                zones=zones,
             )
             used_v4 = True
         except RuntimeError as exc:
@@ -1076,6 +1122,10 @@ def sync_wb_source(
                     days=day_rows,
                 )
             continue
+        # v4 and v3 share the same fullstats limit: 3 requests/min, 20s apart.
+        if sleep_between_fullstats:
+            _progress("Пауза лимита WB перед запасной статистикой…")
+            time.sleep(FULLSTATS_SLEEP_SEC)
         try:
             items = client.get_fullstats(batch, begin=date_from, end=date_to)
         except RuntimeError as exc:

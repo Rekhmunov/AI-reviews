@@ -722,7 +722,9 @@ def list_log(
     items = []
     for row in rows:
         d = repo._row_to_dict(row)
-        details = d.get("details_json")
+        details = d.get("details")
+        if details is None:
+            details = d.get("details_json")
         if isinstance(details, str):
             try:
                 details = json.loads(details)
@@ -884,6 +886,27 @@ def campaign_placements(camp: dict[str, Any] | None) -> dict[str, bool]:
     bid_type = str(camp.get("bid_type") or "").strip().lower()
     if bid_type == "unified":
         return {"search": False, "recommendations": False, "combined": True}
+    if "search" not in raw and "recommendations" not in raw:
+        search_bid = False
+        reco_bid = False
+        for row in _nm_settings_list(camp):
+            bids = row.get("bids_kopecks") if isinstance(row.get("bids_kopecks"), dict) else {}
+            try:
+                if int(bids.get("search") or 0) > 0:
+                    search_bid = True
+            except (TypeError, ValueError):
+                pass
+            try:
+                if int(bids.get("recommendations") or 0) > 0:
+                    reco_bid = True
+            except (TypeError, ValueError):
+                pass
+        if search_bid or reco_bid:
+            return {
+                "search": search_bid or not reco_bid,
+                "recommendations": reco_bid,
+                "combined": False,
+            }
     search = bool(raw.get("search"))
     reco = bool(raw.get("recommendations"))
     if not search and not reco:
@@ -1233,7 +1256,9 @@ def _zone_last_applied_at(
     today = msk_now().date()
     for row in rows:
         data = repo._row_to_dict(row)
-        details = data.get("details_json")
+        details = data.get("details")
+        if details is None:
+            details = data.get("details_json")
         if isinstance(details, str):
             try:
                 details = json.loads(details)
@@ -1519,6 +1544,33 @@ def evaluate_campaign(
                 "bid_type": bid_type,
             },
         )
+        if not force and metrics:
+            drr_val = decision.get("drr_pct")
+            target = float(zone_rule.get("target_drr_pct") or 0)
+            if (
+                drr_val is not None
+                and target > 0
+                and float(drr_val) >= target * 2
+                and float(metrics.get("clicks") or 0) >= 20
+            ):
+                ads_alerts.emit_alert(
+                    repo,
+                    user_id=user_id,
+                    source_id=source_id,
+                    advert_id=advert_id,
+                    kind=ads_alerts.KIND_HIGH_DRR,
+                    severity="warning",
+                    title="Высокий ДРР",
+                    message=(
+                        f"{zone_labels[zone]}: ДРР {drr_val}% при цели {target}% "
+                        f"(РК {advert_id})"
+                    ),
+                    details={
+                        "drr_pct": drr_val,
+                        "target_drr_pct": target,
+                        "placement": zone,
+                    },
+                )
         if not force and apply_error and decision.get("action") == "lower":
             ads_alerts.emit_alert(
                 repo,
@@ -2042,6 +2094,20 @@ def bid_kopecks_on_day(
     return bid
 
 
+def bid_changes_for_placement(
+    changes: list[dict[str, Any]], placement: str
+) -> list[dict[str, Any]]:
+    """Keep bid changes of one zone. Older log rows without a zone apply to every zone."""
+    selected: list[dict[str, Any]] = []
+    for row in changes:
+        details = row.get("details") if isinstance(row.get("details"), dict) else {}
+        logged = str(details.get("placement") or "")
+        if logged and logged != placement:
+            continue
+        selected.append(row)
+    return selected
+
+
 def campaign_stats_history(
     repo: ReviewRepository,
     *,
@@ -2064,7 +2130,15 @@ def campaign_stats_history(
     camp = _load_campaign(
         repo, user_id=user_id, source_id=source_id, advert_id=advert_id
     )
-    current_bid = _primary_search_bid_kopecks(camp) if camp else None
+    places = campaign_placements(camp)
+    current_search = _placement_bid_kopecks(camp, "search") if camp else None
+    current_reco = _placement_bid_kopecks(camp, "recommendations") if camp else None
+    if places.get("combined"):
+        current_bid = current_search
+    elif places.get("recommendations") and not places.get("search"):
+        current_bid = current_reco
+    else:
+        current_bid = current_search
     logs = list_log(
         repo,
         user_id=user_id,
@@ -2079,6 +2153,10 @@ def campaign_stats_history(
         and str(row.get("action") or "") in ("lower", "raise")
         and row.get("old_bid_kopecks") is not None
     ]
+    search_changes = bid_changes_for_placement(changes, "search")
+    reco_changes = bid_changes_for_placement(changes, "recommendations")
+    if places.get("combined"):
+        search_changes = bid_changes_for_placement(changes, "combined")
     daily = []
     for row in detail.get("daily") or []:
         raw_day = str(row.get("date") or "")[:10]
@@ -2086,16 +2164,30 @@ def campaign_stats_history(
             day = date.fromisoformat(raw_day)
         except ValueError:
             continue
+        search_bid = bid_kopecks_on_day(
+            day,
+            current_bid_kopecks=current_search,
+            changes=search_changes,
+        )
+        reco_bid = bid_kopecks_on_day(
+            day,
+            current_bid_kopecks=current_reco,
+            changes=reco_changes,
+        )
+        if places.get("combined"):
+            day_bid = search_bid
+        elif places.get("recommendations") and not places.get("search"):
+            day_bid = reco_bid
+        else:
+            day_bid = search_bid
         daily.append(
             {
                 "date": raw_day,
                 "drr_pct": row.get("drr_pct"),
                 "views": int(row.get("views") or 0),
-                "bid_kopecks": bid_kopecks_on_day(
-                    day,
-                    current_bid_kopecks=current_bid,
-                    changes=changes,
-                ),
+                "bid_kopecks": day_bid,
+                "bid_search_kopecks": search_bid if places.get("search") or places.get("combined") else None,
+                "bid_reco_kopecks": reco_bid if places.get("recommendations") else None,
             }
         )
     campaign = detail.get("campaign") or {}
@@ -2108,6 +2200,7 @@ def campaign_stats_history(
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
         "current_bid_kopecks": current_bid,
+        "placements": places,
         "daily": daily,
         "log": logs,
     }
