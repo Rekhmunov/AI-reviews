@@ -246,8 +246,11 @@ def test_p3_wiring_money_safe() -> None:
     assert "adsApDailyCap" not in APP_HTML
     assert "adsApStepPct" in APP_HTML
     assert "ads-ap-check" in APP_HTML
-    assert "Целевая доля рекламных расходов" in APP_HTML
-    assert "Шаг изменения ставки, % от текущей" in APP_HTML
+    assert "Целевая доля расходов в поиске" in APP_HTML
+    assert "Целевая доля расходов в рекомендациях" in APP_HTML
+    assert "adsApTargetDrrSearch" in APP_HTML
+    assert "adsApTargetDrrReco" in APP_HTML
+    assert "Шаг снижения ставки в поиске" in APP_HTML
     assert "Журнал автопилота" in APP_HTML
 
     assert "WRITE_POST_PATHS" in ADS_WB

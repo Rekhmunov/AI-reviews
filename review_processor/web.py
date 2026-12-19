@@ -435,6 +435,10 @@ class AdsAutopilotRuleRequest(BaseModel):
     enabled: bool | None = None
     dry_run: bool | None = None
     target_drr_pct: float | None = Field(default=None, ge=0.1, le=200)
+    target_drr_search_pct: float | None = Field(default=None, ge=0.1, le=200)
+    target_drr_reco_pct: float | None = Field(default=None, ge=0.1, le=200)
+    step_pct_search: float | None = Field(default=None, ge=0, le=50)
+    step_pct_reco: float | None = Field(default=None, ge=0, le=50)
     deadband_pct: float | None = Field(default=None, ge=0, le=50)
     max_bid_kopecks: int | None = Field(default=None, ge=0, le=10_000_000)
     min_bid_kopecks: int | None = Field(default=None, ge=0, le=10_000_000)
@@ -5984,9 +5988,16 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             advert_id=int(advert_id),
         )
         account = ads_autopilot_mod.get_account_settings(repository, user_id=owner_id)
+        camp = ads_autopilot_mod._load_campaign(
+            repository,
+            user_id=owner_id,
+            source_id=int(source_id),
+            advert_id=int(advert_id),
+        )
         return {
             "rule": rule,
             "account": account,
+            "placements": ads_autopilot_mod.campaign_placements(camp),
             "write_enabled": False,
             "live_writes_enabled": False,
         }
