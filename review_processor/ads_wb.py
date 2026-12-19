@@ -1552,6 +1552,81 @@ def _aggregate_v1_cluster_stats(payload_rows: list[dict[str, Any]]) -> list[dict
     return out
 
 
+_PLACEMENT_ORDER_LABELS = {
+    "search": "Поиск",
+    "recommendations": "Рекомендации",
+    "combined": "Поиск и рекомендации",
+}
+
+
+def _campaign_placement_orders(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    source_id: int,
+    advert_id: int,
+    date_from: date,
+    date_to: date,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
+    """Orders by placement for one campaign and period."""
+    ensure_ads_campaign_tables(repo)
+    with repo._connect() as conn:
+        rows = conn.execute(
+            repo._sql(
+                """
+                SELECT stat_date, placement, orders, spend, sum_price
+                FROM ads_stats_placement_daily
+                WHERE user_id = ? AND source_id = ? AND advert_id = ?
+                  AND stat_date >= ? AND stat_date <= ?
+                ORDER BY stat_date ASC, placement ASC
+                """
+            ),
+            (
+                user_id,
+                source_id,
+                advert_id,
+                date_from.isoformat(),
+                date_to.isoformat(),
+            ),
+        ).fetchall()
+    totals: dict[str, dict[str, Any]] = {}
+    by_day: dict[str, dict[str, int]] = {}
+    for raw in rows:
+        row = repo._row_to_dict(raw)
+        placement = _normalize_placement(row.get("placement"))
+        if not placement:
+            continue
+        day = str(row.get("stat_date") or "")[:10]
+        orders = _int(row.get("orders"))
+        bucket = totals.setdefault(
+            placement,
+            {"placement": placement, "orders": 0, "spend": 0.0, "sum_price": 0.0},
+        )
+        bucket["orders"] += orders
+        bucket["spend"] += _num(row.get("spend"))
+        bucket["sum_price"] += _num(row.get("sum_price"))
+        if day:
+            by_day.setdefault(day, {})[placement] = (
+                by_day.get(day, {}).get(placement, 0) + orders
+            )
+    order = ("search", "recommendations", "combined")
+    summary = []
+    for placement in order:
+        bucket = totals.get(placement)
+        if not bucket:
+            continue
+        summary.append(
+            {
+                "placement": placement,
+                "label": _PLACEMENT_ORDER_LABELS[placement],
+                "orders": int(bucket["orders"]),
+                "spend": round(float(bucket["spend"]), 2),
+                "sum_price": round(float(bucket["sum_price"]), 2),
+            }
+        )
+    return summary, by_day
+
+
 def get_campaign_detail(
     repo: ReviewRepository,
     *,
@@ -1673,6 +1748,19 @@ def get_campaign_detail(
         "clicks": clicks,
         "drr_pct": calc_drr_pct(spend, revenue),
     }
+    placement_orders, orders_by_day = _campaign_placement_orders(
+        repo,
+        user_id=user_id,
+        source_id=source_id,
+        advert_id=advert_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    for day in daily:
+        zone_orders = orders_by_day.get(str(day.get("date") or ""), {})
+        day["orders_search"] = zone_orders.get("search")
+        day["orders_recommendations"] = zone_orders.get("recommendations")
+        day["orders_combined"] = zone_orders.get("combined")
 
     live_errors: list[str] = []
     budget: dict[str, Any] | None = None
@@ -1732,6 +1820,7 @@ def get_campaign_detail(
         "campaign": campaign,
         "nms": nms,
         "daily": daily,
+        "placement_orders": placement_orders,
         "budget": budget,
         "clusters": clusters[:200],
         "cluster_bids": cluster_bids[:200],
