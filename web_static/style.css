@@ -22903,15 +22903,39 @@ body.ttn-col-resizing {
 .bots-expense-group-row {
   display: flex;
   gap: 8px;
-  align-items: flex-start;
+  align-items: center;
+  min-height: 32px;
+  margin: 0;
+  cursor: pointer;
+}
+.bots-expense-settings-grid .bots-expense-group-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 16px;
+  accent-color: #2563eb;
+}
+.bots-expense-group-row span {
+  color: #0f172a;
+  font-size: 14px;
+  line-height: 20px;
 }
 .bots-expense-group-add {
+  display: flex;
   gap: 8px;
+  align-items: center;
   margin-top: 8px;
 }
 .bots-expense-group-add input {
   flex: 1;
   min-width: 0;
+  min-height: 40px;
+}
+.bots-expense-group-add button {
+  min-height: 40px;
+  white-space: nowrap;
 }
 @media (max-width: 640px) {
   .bots-expense-reminder-grid {
@@ -23077,6 +23101,18 @@ body.ttn-col-resizing {
 }
 .bots-expense-modal--settings {
   max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(90vh, 760px);
+  overflow: hidden;
+}
+.bots-expense-modal--settings .bots-expense-settings-grid {
+  overflow: auto;
+  min-height: 0;
+  padding-right: 4px;
+}
+.bots-expense-modal--settings .bots-expense-modal-actions {
+  flex: 0 0 auto;
 }
 .bots-expense-analysis-filters {
   gap: 8px;
