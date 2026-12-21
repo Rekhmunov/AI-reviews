@@ -22860,10 +22860,72 @@ body.ttn-col-resizing {
   gap: 8px;
   align-items: center;
 }
+.bots-expense-title-row {
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.bots-expense-reminder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.bots-expense-reminder-form {
+  margin-bottom: 16px;
+}
+.bots-expense-reminder-form h4 {
+  margin-bottom: 16px;
+}
+.bots-expense-reminder-grid {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 12px 16px;
+  align-items: start;
+}
+.bots-expense-reminder-grid textarea,
+.bots-expense-reminder-grid select,
+.bots-expense-reminder-grid input {
+  width: 100%;
+}
+.bots-expense-reminder-grid > div:not(.hidden) {
+  display: contents;
+}
+.bots-expense-reminder-actions {
+  margin-top: 16px;
+  justify-content: flex-end;
+}
+.bots-expense-groups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bots-expense-group-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.bots-expense-group-add {
+  gap: 8px;
+  margin-top: 8px;
+}
+.bots-expense-group-add input {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .bots-expense-reminder-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .bots-expense-stack {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+#expenseBotExpensesPane.hidden,
+#expenseBotRemindersPane.hidden {
+  display: none;
 }
 .bots-expense-panel {
   padding: 16px;

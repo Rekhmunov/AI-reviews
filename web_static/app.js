@@ -36775,7 +36775,7 @@ function closeFbsSourcePicker(prefix) {
 }
 
 function closeAllFbsSourcePickers(exceptPrefix) {
-  ["wbFbsSource", "ozonFbsSource", "logisticsTab"].forEach((prefix) => {
+  ["wbFbsSource", "ozonFbsSource", "logisticsTab", "expenseBotTab"].forEach((prefix) => {
     if (exceptPrefix && prefix === exceptPrefix) return;
     closeFbsSourcePicker(prefix);
   });
@@ -47635,6 +47635,255 @@ function _expenseBotEnsureAnalysisDates() {
   if (from && !from.value) from.value = range.from;
 }
 
+let _expenseBotTab = "expenses";
+let _expenseBotReminderKind = "daily";
+let _expenseBotGroups = [];
+
+function setExpenseBotTab(tab) {
+  const next = tab === "reminders" ? "reminders" : "expenses";
+  _expenseBotTab = next;
+  const expenses = document.getElementById("expenseBotExpensesPane");
+  const reminders = document.getElementById("expenseBotRemindersPane");
+  if (expenses) expenses.classList.toggle("hidden", next !== "expenses");
+  if (reminders) reminders.classList.toggle("hidden", next !== "reminders");
+  const sel = document.getElementById("expenseBotTabSelect");
+  if (sel && sel.value !== next) sel.value = next;
+  syncFbsSourcePicker("expenseBotTab");
+  if (next === "reminders") {
+    showExpenseBotReminderKind(_expenseBotReminderKind || "daily");
+  }
+}
+window.setExpenseBotTab = setExpenseBotTab;
+
+function onExpenseBotTabChange() {
+  const sel = document.getElementById("expenseBotTabSelect");
+  setExpenseBotTab(sel?.value === "reminders" ? "reminders" : "expenses");
+}
+window.onExpenseBotTabChange = onExpenseBotTabChange;
+
+function showExpenseBotReminderKind(kind) {
+  const next = kind === "weekly" || kind === "monthly" ? kind : "daily";
+  _expenseBotReminderKind = next;
+  ["daily", "weekly", "monthly"].forEach((key) => {
+    const btn = document.getElementById(
+      key === "daily" ? "expenseBotReminderTabDaily"
+        : key === "weekly" ? "expenseBotReminderTabWeekly"
+          : "expenseBotReminderTabMonthly"
+    );
+    if (btn) btn.classList.toggle("active", key === next);
+  });
+  document.getElementById("expenseBotReminderWeekdayWrap")?.classList.toggle("hidden", next !== "weekly");
+  document.getElementById("expenseBotReminderMonthDayWrap")?.classList.toggle("hidden", next !== "monthly");
+  loadExpenseBotReminders();
+}
+window.showExpenseBotReminderKind = showExpenseBotReminderKind;
+
+function _expenseBotGroupLabel(group) {
+  const title = String(group?.title || "").trim();
+  const chatId = String(group?.chat_id || "");
+  return title ? `${title} (${chatId})` : `Группа ${chatId}`;
+}
+
+function renderExpenseBotGroups() {
+  const box = document.getElementById("expenseBotGroupsList");
+  const sel = document.getElementById("expenseBotReminderGroup");
+  const groups = Array.isArray(_expenseBotGroups) ? _expenseBotGroups : [];
+  if (box) {
+    if (!groups.length) {
+      box.innerHTML = `<div class="small muted">Групп пока нет. Добавьте бота в группу — она появится здесь.</div>`;
+    } else {
+      box.innerHTML = groups.map((g) => {
+        const status = g.bot_present ? "" : " · бота сейчас нет в группе";
+        return `<label class="bots-expense-group-row">
+          <input type="checkbox" ${g.is_allowed ? "checked" : ""}
+                 onchange="toggleExpenseBotGroupAllowed(${Number(g.id) || 0}, this.checked)" />
+          <span>${esc(_expenseBotGroupLabel(g))}${esc(status)}</span>
+        </label>`;
+      }).join("");
+    }
+  }
+  if (sel) {
+    const allowed = groups.filter((g) => g.is_allowed && g.bot_present);
+    const prev = String(sel.value || "");
+    sel.innerHTML = allowed.length
+      ? allowed.map((g) => `<option value="${Number(g.chat_id) || 0}">${esc(_expenseBotGroupLabel(g))}</option>`).join("")
+      : `<option value="">Нет разрешённых групп</option>`;
+    if (prev && allowed.some((g) => String(g.chat_id) === prev)) sel.value = prev;
+  }
+}
+
+async function loadExpenseBotGroups() {
+  try {
+    const res = await fetch("/api/bots/expense/groups");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось загрузить группы");
+    _expenseBotGroups = Array.isArray(data.items) ? data.items : [];
+    renderExpenseBotGroups();
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotSettingsInfo", err.message || String(err), "err");
+  }
+}
+
+async function toggleExpenseBotGroupAllowed(groupId, isAllowed) {
+  try {
+    const res = await fetch(`/api/bots/expense/groups/${Number(groupId) || 0}`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ is_allowed: !!isAllowed }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось сохранить группу");
+    await loadExpenseBotGroups();
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotSettingsInfo", err.message || String(err), "err");
+    await loadExpenseBotGroups();
+  }
+}
+window.toggleExpenseBotGroupAllowed = toggleExpenseBotGroupAllowed;
+
+async function addExpenseBotGroupManual() {
+  const inp = document.getElementById("expenseBotGroupChatId");
+  const chatId = Number(String(inp?.value || "").trim());
+  if (!Number.isInteger(chatId) || chatId === 0) {
+    _expenseBotSetInfo("expenseBotSettingsInfo", "Укажите числовой chat_id группы", "err");
+    return;
+  }
+  try {
+    const res = await fetch("/api/bots/expense/groups", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ chat_id: chatId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось добавить группу");
+    if (inp) inp.value = "";
+    await loadExpenseBotGroups();
+    _expenseBotSetInfo("expenseBotSettingsInfo", "Группа добавлена и разрешена", "ok");
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotSettingsInfo", err.message || String(err), "err");
+  }
+}
+window.addExpenseBotGroupManual = addExpenseBotGroupManual;
+
+function renderExpenseBotReminders(items) {
+  const tbody = document.getElementById("expenseBotRemindersTbody");
+  if (!tbody) return;
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">Пока нет напоминаний</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = list.map((it) => {
+    const id = Number(it.id) || 0;
+    const group = String(it.group_title || "").trim() || `Группа ${it.chat_id || ""}`;
+    const last = it.last_error
+      ? String(it.last_error)
+      : (it.last_sent_at ? String(it.last_sent_at) : "ещё не отправлялось");
+    const enabled = !!it.is_enabled;
+    return `<tr>
+      <td>${esc(it.schedule_label || "")}</td>
+      <td>${esc(group)}</td>
+      <td>${esc(it.body || "")}</td>
+      <td>${esc(last)}</td>
+      <td class="bots-expense-col-actions">
+        <button type="button" class="secondary" onclick="toggleExpenseBotReminder(${id}, ${enabled ? "false" : "true"})">${enabled ? "Выключить" : "Включить"}</button>
+        <button type="button" class="secondary" onclick="deleteExpenseBotReminder(${id})">Удалить</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+async function loadExpenseBotReminders() {
+  await loadExpenseBotGroups();
+  try {
+    const kind = _expenseBotReminderKind || "daily";
+    const res = await fetch(`/api/bots/expense/reminders?kind=${encodeURIComponent(kind)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось загрузить напоминания");
+    renderExpenseBotReminders(data.items || []);
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotReminderInfo", err.message || String(err), "err");
+  }
+}
+
+async function submitExpenseBotReminder() {
+  const groupSel = document.getElementById("expenseBotReminderGroup");
+  const timeInp = document.getElementById("expenseBotReminderTime");
+  const bodyInp = document.getElementById("expenseBotReminderBody");
+  const chatId = Number(groupSel?.value || 0);
+  const timeVal = String(timeInp?.value || "");
+  const parts = timeVal.split(":");
+  const body = String(bodyInp?.value || "").trim();
+  if (!chatId) {
+    _expenseBotSetInfo("expenseBotReminderInfo", "Выберите разрешённую группу", "err");
+    return;
+  }
+  if (parts.length < 2) {
+    _expenseBotSetInfo("expenseBotReminderInfo", "Укажите время", "err");
+    return;
+  }
+  const payload = {
+    chat_id: chatId,
+    body,
+    kind: _expenseBotReminderKind || "daily",
+    hour: Number(parts[0]),
+    minute: Number(parts[1]),
+  };
+  if (payload.kind === "weekly") {
+    payload.weekday = Number(document.getElementById("expenseBotReminderWeekday")?.value || 0);
+  }
+  if (payload.kind === "monthly") {
+    payload.month_day = Number(document.getElementById("expenseBotReminderMonthDay")?.value || 0);
+  }
+  try {
+    const res = await fetch("/api/bots/expense/reminders", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Не удалось сохранить напоминание");
+    if (bodyInp) bodyInp.value = "";
+    _expenseBotSetInfo("expenseBotReminderInfo", "Напоминание сохранено", "ok");
+    await loadExpenseBotReminders();
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotReminderInfo", err.message || String(err), "err");
+  }
+}
+window.submitExpenseBotReminder = submitExpenseBotReminder;
+
+async function toggleExpenseBotReminder(reminderId, isEnabled) {
+  try {
+    const res = await fetch(`/api/bots/expense/reminders/${Number(reminderId) || 0}`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ is_enabled: !!isEnabled }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось изменить напоминание");
+    await loadExpenseBotReminders();
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotReminderInfo", err.message || String(err), "err");
+  }
+}
+window.toggleExpenseBotReminder = toggleExpenseBotReminder;
+
+async function deleteExpenseBotReminder(reminderId) {
+  if (!confirm("Удалить это напоминание?")) return;
+  try {
+    const res = await fetch(`/api/bots/expense/reminders/${Number(reminderId) || 0}/delete`, {
+      method: "POST",
+      headers: jsonHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось удалить напоминание");
+    await loadExpenseBotReminders();
+  } catch (err) {
+    _expenseBotSetInfo("expenseBotReminderInfo", err.message || String(err), "err");
+  }
+}
+window.deleteExpenseBotReminder = deleteExpenseBotReminder;
+
 async function loadExpenseBotSection() {
   if (!isTenantOwner()) return;
   // Analysis stays open; categories/entries stay collapsed until expanded.
@@ -47642,6 +47891,7 @@ async function loadExpenseBotSection() {
   setExpenseBotPanelOpen("categories", false);
   setExpenseBotPanelOpen("entries", false);
   _expenseBotEnsureAnalysisDates();
+  setExpenseBotTab("expenses");
   await Promise.all([
     loadExpenseBotSettings(),
     loadExpenseBotCategories(),
@@ -47703,6 +47953,7 @@ function openExpenseBotSettingsModal() {
   _expenseBotSetInfo("expenseBotSettingsInfo", "");
   modal.classList.remove("hidden");
   loadExpenseBotSettings();
+  loadExpenseBotGroups();
 }
 window.openExpenseBotSettingsModal = openExpenseBotSettingsModal;
 
