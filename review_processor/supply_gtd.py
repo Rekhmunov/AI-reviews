@@ -83,6 +83,10 @@ def ensure_supply_gtd_tables(repo: ReviewRepository) -> None:
             "ADD COLUMN IF NOT EXISTS weight_net DOUBLE PRECISION",
             "ALTER TABLE supply_gtd_documents "
             "ADD COLUMN IF NOT EXISTS weight_gross DOUBLE PRECISION",
+            "ALTER TABLE supply_gtd_documents "
+            "ADD COLUMN IF NOT EXISTS doc_kind TEXT NOT NULL DEFAULT 'gtd'",
+            "ALTER TABLE supply_gtd_documents "
+            "ADD COLUMN IF NOT EXISTS doc_date TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 conn.execute(repo._sql(col_sql))
@@ -99,6 +103,7 @@ def ensure_supply_gtd_tables(repo: ReviewRepository) -> None:
                     gtd_number TEXT NOT NULL,
                     kiz_short TEXT NOT NULL,
                     gtin TEXT NOT NULL DEFAULT '',
+                    customs_number TEXT NOT NULL DEFAULT '',
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     UNIQUE (user_id, kiz_short)
                 )
@@ -129,6 +134,15 @@ def ensure_supply_gtd_tables(repo: ReviewRepository) -> None:
                 """
             )
         )
+        try:
+            conn.execute(
+                repo._sql(
+                    "ALTER TABLE supply_gtd_kiz "
+                    "ADD COLUMN IF NOT EXISTS customs_number TEXT NOT NULL DEFAULT ''"
+                )
+            )
+        except Exception:
+            _log.debug("supply_gtd_kiz customs alter skip", exc_info=True)
 
 
 def normalize_gtd_number(value: object) -> str:
@@ -342,9 +356,15 @@ def _enrich_gtd_item(item: dict[str, Any]) -> dict[str, Any]:
     """Normalize list/detail fields for API/UI."""
     item["kiz_count"] = int(item.get("kiz_count") or item.get("kiz_inserted") or 0)
     item["created_at"] = str(item.get("created_at") or "")
-    release = release_date_from_gtd(item.get("gtd_number") or "")
-    if not release:
-        release = release_date_from_gtd(item.get("source_filename") or "")
+    kind = str(item.get("doc_kind") or "gtd").strip().lower() or "gtd"
+    item["doc_kind"] = kind
+    item["doc_date"] = str(item.get("doc_date") or "")
+    if kind == "upd":
+        release = _iso_date_from_upd(item.get("doc_date") or "")
+    else:
+        release = release_date_from_gtd(item.get("gtd_number") or "")
+        if not release:
+            release = release_date_from_gtd(item.get("source_filename") or "")
     item["release_date"] = release
     wn = item.get("weight_net")
     wg = item.get("weight_gross")
@@ -798,6 +818,17 @@ def get_gtd_by_number(
     num = normalize_gtd_number(gtd_number)
     if not num:
         return None
+    return get_document_by_stored_number(repo, user_id=user_id, number=num)
+
+
+def get_document_by_stored_number(
+    repo: ReviewRepository, *, user_id: int, number: str
+) -> dict[str, Any] | None:
+    """Exact document number as stored (GTD or UPD key)."""
+    ensure_supply_gtd_tables(repo)
+    num = str(number or "").strip()
+    if not num:
+        return None
     with repo._connect() as conn:
         row = conn.execute(
             repo._sql(
@@ -890,23 +921,26 @@ def _insert_kiz_rows(
     gtd_id: int,
     gtd_number: str,
     to_insert: list[str],
+    customs_by_kiz: dict[str, str] | None = None,
 ) -> int:
     inserted = 0
+    customs_map = customs_by_kiz or {}
     for i in range(0, len(to_insert), _INSERT_BATCH):
         chunk = to_insert[i : i + _INSERT_BATCH]
         args: list[Any] = []
         values_sql = []
         for ks in chunk:
             gtin = ks[2:16] if len(ks) >= 16 else ""
-            values_sql.append("(?, ?, ?, ?, ?)")
-            args.extend([user_id, gtd_id, gtd_number, ks, gtin])
+            customs = str(customs_map.get(ks) or "")
+            values_sql.append("(?, ?, ?, ?, ?, ?)")
+            args.extend([user_id, gtd_id, gtd_number, ks, gtin, customs])
         if not values_sql:
             continue
         conn.execute(
             repo._sql(
                 f"""
                 INSERT INTO supply_gtd_kiz (
-                    user_id, gtd_id, gtd_number, kiz_short, gtin
+                    user_id, gtd_id, gtd_number, kiz_short, gtin, customs_number
                 ) VALUES {", ".join(values_sql)}
                 ON CONFLICT (user_id, kiz_short) DO NOTHING
                 """
@@ -1191,6 +1225,18 @@ def update_gtd(
     current = get_gtd_by_id(repo, user_id=user_id, gtd_id=gtd_id)
     if not current:
         raise ValueError("ГТД не найдена")
+    if str(current.get("doc_kind") or "gtd") == "upd":
+        return update_upd_document(
+            repo,
+            user_id=user_id,
+            gtd_id=int(gtd_id),
+            gtd_number=gtd_number,
+            note=note,
+            files=files,
+            current=current,
+        )
+    if files and any(_filename_is_xml(name) for name, _raw in files):
+        raise ValueError("К ГТД можно догрузить только PDF. XML УПД загружается отдельно.")
 
     manual = normalize_gtd_number(gtd_number)
     if not manual:
@@ -1432,7 +1478,7 @@ def lookup_gtd_by_kiz(
         row = conn.execute(
             repo._sql(
                 """
-                SELECT d.*, kz.kiz_short,
+                SELECT d.*, kz.kiz_short, kz.customs_number,
                        (SELECT COUNT(*) FROM supply_gtd_kiz k WHERE k.gtd_id = d.id) AS kiz_count
                 FROM supply_gtd_kiz kz
                 INNER JOIN supply_gtd_documents d ON d.id = kz.gtd_id
@@ -1450,13 +1496,605 @@ def lookup_gtd_by_kiz(
             "message": "КИЗ не найден ни в одной загруженной ГТД",
             "item": None,
         }
-    item = _enrich_gtd_item(repo._row_to_dict(row))
+    raw_item = repo._row_to_dict(row)
+    customs = normalize_gtd_number(raw_item.get("customs_number") or "")
+    item = _enrich_gtd_item(raw_item)
+    if str(item.get("doc_kind") or "") == "upd":
+        doc_number = str(item.get("gtd_number") or "")
+        item["doc_number"] = doc_number
+        item["customs_gtd_number"] = customs
+        # Ozon packing fills this field as a customs declaration number.
+        # An UPD number is not a GTD and must not be sent there.
+        item["gtd_number"] = customs
+        if customs:
+            message = f"Найдена УПД {doc_number}, ГТД {customs}"
+        else:
+            message = (
+                f"КИЗ найден в {doc_number}. Номера ГТД в УПД нет — "
+                "укажите ГТД вручную."
+            )
+        return {
+            "ok": True,
+            "found": True,
+            "kiz_short": short,
+            "message": message,
+            "item": item,
+        }
     return {
         "ok": True,
         "found": True,
         "kiz_short": short,
         "message": f"Найдена ГТД {item.get('gtd_number')}",
         "item": item,
+    }
+
+
+# ── UPD XML (seller title from Diadoc / Kontur) ───────────────────────────
+
+_MAX_XML_BYTES = 20 * 1024 * 1024
+
+
+def _filename_is_xml(name: object) -> bool:
+    return str(name or "").strip().lower().endswith(".xml")
+
+
+def _xml_local(tag: object) -> str:
+    text = str(tag or "")
+    if "}" in text:
+        return text.rsplit("}", 1)[-1]
+    return text
+
+
+def _iso_date_from_upd(value: object) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    m = re.fullmatch(r"(\d{2})[./](\d{2})[./](\d{4})", text)
+    if m:
+        dd, mm, yyyy = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        m2 = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", text)
+        if not m2:
+            return ""
+        yyyy, mm, dd = int(m2.group(1)), int(m2.group(2)), int(m2.group(3))
+    try:
+        import datetime as _dt
+
+        return _dt.date(yyyy, mm, dd).isoformat()
+    except ValueError:
+        return ""
+
+
+def _upd_display_date(value: object) -> str:
+    iso = _iso_date_from_upd(value)
+    if not iso:
+        return str(value or "").strip()
+    yyyy, mm, dd = iso.split("-")
+    return f"{dd}.{mm}.{yyyy}"
+
+
+def upd_stored_number(number: object, date_value: object = "") -> str:
+    num = " ".join(str(number or "").split())
+    if num.upper().startswith("УПД "):
+        num = num[4:].strip()
+    if " от " in num:
+        num = num.split(" от ", 1)[0].strip()
+    num = num[:80]
+    if not num:
+        return ""
+    date_s = _upd_display_date(date_value)
+    if date_s:
+        return f"УПД {num} от {date_s}"
+    return f"УПД {num}"
+
+
+def _decode_upd_xml(raw: bytes) -> str:
+    if not raw:
+        raise ValueError("Пустой XML")
+    if raw.startswith(b"PK"):
+        raise ValueError("Нужен XML УПД, а не архив")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw.decode("utf-8-sig")
+    head = raw[:240].decode("ascii", errors="ignore").lower()
+    if "windows-1251" in head or "cp1251" in head:
+        return raw.decode("cp1251")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1251")
+
+
+def _upd_attr(el: Any, *names: str) -> str:
+    if el is None:
+        return ""
+    for name in names:
+        val = str(el.attrib.get(name) or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _upd_find_first(root: Any, local_name: str) -> Any:
+    for el in root.iter():
+        if _xml_local(el.tag) == local_name:
+            return el
+    return None
+
+
+def _customs_from_goods_line(line: Any) -> str:
+    found: list[str] = []
+    for el in line.iter():
+        local = _xml_local(el.tag)
+        if local not in ("СвТД", "НомТД", "НомерТД"):
+            continue
+        raw = _upd_attr(el, "НомерТД", "НомТД", "НомерДекл") or str(el.text or "")
+        num = normalize_gtd_number(raw)
+        if num and num not in found:
+            found.append(num)
+    if len(found) == 1:
+        return found[0]
+    return ""
+
+
+def parse_upd_xml(xml_bytes: bytes, *, filename: str = "") -> dict[str, Any]:
+    """Parse seller UPD XML and return unique unit marking codes.
+
+    Reads Diadoc / FNS titles 5.01 and 5.03. Unit codes come from ``КИЗ``.
+    Package identifiers are used only when they are themselves unit codes.
+    """
+    import xml.etree.ElementTree as ET
+
+    label = str(filename or "").strip() or "upd.xml"
+    max_mb = max(1, int(_MAX_XML_BYTES // (1024 * 1024)))
+    if len(xml_bytes or b"") > _MAX_XML_BYTES:
+        raise ValueError(f"{label}: XML слишком большой (макс. {max_mb} МБ)")
+    text = _decode_upd_xml(xml_bytes)
+    # GS and other controls are illegal in XML text; marking tails sometimes include GS.
+    text = "".join(ch for ch in text if ch in "\t\n\r" or ord(ch) >= 32)
+    if "<!DOCTYPE" in text[:500].upper() or "<!ENTITY" in text[:2000].upper():
+        raise ValueError(f"{label}: XML с внешними сущностями не принимается")
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ValueError(f"{label}: не удалось прочитать XML ({exc})") from exc
+
+    invoice = _upd_find_first(root, "СвСчФакт")
+    doc_el = _upd_find_first(root, "Документ")
+    number = _upd_attr(invoice, "НомерДок", "НомерСчФ") or _upd_attr(
+        doc_el, "НомерДок", "НомерСчФ"
+    )
+    date_raw = _upd_attr(invoice, "ДатаДок", "ДатаСчФ") or _upd_attr(
+        doc_el, "ДатаДок", "ДатаСчФ"
+    )
+    file_id = _upd_attr(root, "ИдФайл")
+    looks_like_upd = bool(
+        invoice is not None
+        or file_id.upper().startswith("ON_NSCHFDOPPR")
+        or file_id.upper().startswith("ON_SCHFDOPPR")
+        or _upd_find_first(root, "НомСредИдентТов") is not None
+        or _upd_find_first(root, "КИЗ") is not None
+    )
+    if not looks_like_upd:
+        raise ValueError(
+            f"{label}: это не XML УПД. Нужен файл титула продавца из Диадока."
+        )
+
+    found: dict[str, str] = {}
+    rejected = 0
+    package_skipped = 0
+    warnings: list[str] = []
+
+    def _take(raw_code: object, customs: str) -> None:
+        nonlocal rejected
+        short = kiz_short_from_raw(raw_code)
+        if not short:
+            if str(raw_code or "").strip():
+                rejected += 1
+            return
+        prev = found.get(short)
+        if prev is None:
+            found[short] = customs
+        elif customs and not prev:
+            found[short] = customs
+        elif customs and prev and customs != prev:
+            found[short] = ""
+            warnings.append(
+                f"У кода {short} в УПД разные номера ГТД — ГТД по нему не подставится."
+            )
+
+    goods_lines = [el for el in root.iter() if _xml_local(el.tag) == "СведТов"]
+    scopes = goods_lines or [root]
+    for line in scopes:
+        customs = _customs_from_goods_line(line) if goods_lines else ""
+        for el in line.iter():
+            local = _xml_local(el.tag)
+            if local == "КИЗ":
+                _take(el.text, customs)
+            elif local in ("НомУпак", "ИдентТрансУпак"):
+                raw_pack = str(el.text or el.attrib.get(local) or "").strip()
+                if not raw_pack and local == "ИдентТрансУпак":
+                    raw_pack = _upd_attr(el, "ИдентТрансУпак")
+                if kiz_short_from_raw(raw_pack):
+                    _take(raw_pack, customs)
+                elif raw_pack:
+                    package_skipped += 1
+        if not goods_lines:
+            break
+
+    if goods_lines and not found:
+        for el in root.iter():
+            if _xml_local(el.tag) == "КИЗ":
+                _take(el.text, "")
+
+    # Transport id can sit on the marking node itself.
+    for el in root.iter():
+        if _xml_local(el.tag) != "НомСредИдентТов":
+            continue
+        pack = _upd_attr(el, "ИдентТрансУпак")
+        if pack and not kiz_short_from_raw(pack):
+            package_skipped += 1
+
+    if package_skipped:
+        warnings.append(
+            f"Пропущено кодов упаковки: {package_skipped}. "
+            "Для ЧЗ сохраняются штучные коды маркировки."
+        )
+    if not found:
+        if package_skipped:
+            raise ValueError(
+                f"{label}: в XML есть только коды упаковки, штучных КИЗ нет. "
+                "Для работы с ЧЗ нужны коды единиц товара."
+            )
+        raise ValueError(
+            f"{label}: в XML не найдено ни одного кода маркировки."
+        )
+    if not number:
+        warnings.append("Номер УПД в XML не найден.")
+
+    return {
+        "doc_number": number,
+        "doc_date": _upd_display_date(date_raw) or str(date_raw or "").strip(),
+        "stored_number": upd_stored_number(number, date_raw) if number else "",
+        "kiz_list": sorted(found.keys()),
+        "customs_by_kiz": found,
+        "kiz_parsed": len(found),
+        "kiz_rejected": rejected,
+        "package_skipped": package_skipped,
+        "warnings": warnings,
+        "source_filename": label,
+    }
+
+
+def _import_one_upd_xml(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    filename: str,
+    raw: bytes,
+    note: str,
+    fallback_number: str = "",
+) -> dict[str, Any]:
+    parsed = parse_upd_xml(raw, filename=filename)
+    warnings = list(parsed.get("warnings") or [])
+    stored = str(parsed.get("stored_number") or "")
+    if not stored:
+        stored = upd_stored_number(fallback_number, parsed.get("doc_date") or "")
+    if not stored:
+        raise ValueError(
+            f"{filename}: в XML нет номера УПД. Проверьте файл титула продавца."
+        )
+    existing = get_document_by_stored_number(repo, user_id=user_id, number=stored)
+    if existing:
+        raise ValueError(
+            f"{stored} уже загружена ранее "
+            f"(кодов маркировки: {existing.get('kiz_inserted') or existing.get('kiz_parsed') or 0})."
+        )
+
+    kiz_list = list(parsed.get("kiz_list") or [])
+    customs_by_kiz = dict(parsed.get("customs_by_kiz") or {})
+    already_same, already_other, to_insert = _classify_existing_kiz(
+        repo, user_id=user_id, gtd_number=stored, kiz_list=kiz_list
+    )
+    already_set = {x for x in already_same} | {x["kiz_short"] for x in already_other}
+    if not to_insert and not already_same:
+        raise ValueError(
+            f"{stored}: все коды маркировки уже привязаны к другим документам. "
+            f"Найдено: {len(kiz_list)}, в других документах: {len(already_other)}."
+        )
+
+    note_s = str(note or "").strip()[:2000]
+    fname = str(filename or "upd.xml").strip()[:255]
+    with repo._connect() as conn:
+        try:
+            cur = conn.execute(
+                repo._sql(
+                    """
+                    INSERT INTO supply_gtd_documents (
+                        user_id, gtd_number, note, source_filename, page_count,
+                        kiz_parsed, kiz_inserted, doc_kind, doc_date
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
+                    """
+                ),
+                (
+                    user_id,
+                    stored,
+                    note_s,
+                    fname,
+                    0,
+                    len(kiz_list),
+                    len(to_insert),
+                    "upd",
+                    str(parsed.get("doc_date") or ""),
+                ),
+            )
+        except UniqueViolation as exc:
+            raise ValueError(f"{stored} уже загружена ранее.") from exc
+        row = cur.fetchone()
+        gtd_id = int(row["id"] if hasattr(row, "keys") else row[0])
+        _insert_kiz_rows(
+            conn,
+            repo,
+            user_id=user_id,
+            gtd_id=gtd_id,
+            gtd_number=stored,
+            to_insert=to_insert,
+            customs_by_kiz=customs_by_kiz,
+        )
+        real_n = _recount_gtd_kiz(conn, repo, user_id=user_id, gtd_id=gtd_id)
+
+    return {
+        "ok": True,
+        "doc_kind": "upd",
+        "gtd_id": gtd_id,
+        "gtd_number": stored,
+        "doc_date": str(parsed.get("doc_date") or ""),
+        "note": note_s,
+        "source_filename": fname,
+        "page_count": 0,
+        "kiz_parsed": len(kiz_list),
+        "kiz_inserted": real_n,
+        "kiz_already_in_db": len(already_set),
+        "kiz_already_same_gtd": len(already_same),
+        "kiz_already_other_gtd": len(already_other),
+        "kiz_rejected_invalid": int(parsed.get("kiz_rejected") or 0),
+        "warnings": warnings,
+        "already_other_gtd_samples": already_other[:20],
+        "message": (
+            f"{stored} записана. Кодов маркировки: {len(kiz_list)}, "
+            f"добавлено новых: {real_n}, уже были в базе: {len(already_set)}."
+        ),
+    }
+
+
+def import_upd_xmls(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    files: list[tuple[str, bytes]],
+    note: str = "",
+    fallback_number: str = "",
+) -> dict[str, Any]:
+    """Import one or more UPD XML files. Each file becomes its own document."""
+    ensure_supply_gtd_tables(repo)
+    usable = [(str(n or "upd.xml"), raw) for n, raw in (files or []) if raw]
+    if not usable:
+        raise ValueError("Выберите хотя бы один XML УПД")
+    if len(usable) > _MAX_FILES_PER_IMPORT:
+        raise ValueError(f"Слишком много файлов (макс. {_MAX_FILES_PER_IMPORT})")
+
+    # Parse every file before writing, so a bad XML does not leave a partial batch.
+    prepared: list[tuple[str, bytes, dict[str, Any]]] = []
+    seen_numbers: set[str] = set()
+    for name, raw in usable:
+        if not _filename_is_xml(name):
+            raise ValueError(f"Нужен XML: {name}")
+        parsed = parse_upd_xml(raw, filename=name)
+        stored = str(parsed.get("stored_number") or "")
+        if not stored and len(usable) == 1:
+            stored = upd_stored_number(fallback_number, parsed.get("doc_date") or "")
+        if not stored:
+            raise ValueError(
+                f"{name}: в XML нет номера УПД. Проверьте файл титула продавца."
+            )
+        if stored in seen_numbers:
+            raise ValueError(f"{stored} встречается в выбранных файлах больше одного раза.")
+        seen_numbers.add(stored)
+        existing = get_document_by_stored_number(repo, user_id=user_id, number=stored)
+        if existing:
+            raise ValueError(
+                f"{stored} уже загружена ранее "
+                f"(кодов маркировки: {existing.get('kiz_inserted') or existing.get('kiz_parsed') or 0})."
+            )
+        prepared.append((name, raw, parsed))
+
+    results: list[dict[str, Any]] = []
+    for name, raw, _parsed in prepared:
+        results.append(
+            _import_one_upd_xml(
+                repo,
+                user_id=user_id,
+                filename=name,
+                raw=raw,
+                note=note,
+                fallback_number=fallback_number if len(usable) == 1 else "",
+            )
+        )
+
+    if len(results) == 1:
+        return results[0]
+
+    def _sum(key: str) -> int:
+        return sum(int(item.get(key) or 0) for item in results)
+
+    warnings: list[str] = []
+    samples: list[dict[str, str]] = []
+    numbers: list[str] = []
+    for item in results:
+        numbers.append(str(item.get("gtd_number") or ""))
+        warnings.extend(list(item.get("warnings") or []))
+        samples.extend(list(item.get("already_other_gtd_samples") or []))
+    parsed_n = _sum("kiz_parsed")
+    inserted_n = _sum("kiz_inserted")
+    return {
+        "ok": True,
+        "doc_kind": "upd",
+        "gtd_id": int(results[-1].get("gtd_id") or 0),
+        "gtd_number": ", ".join(n for n in numbers if n),
+        "gtd_numbers": numbers,
+        "note": str(note or "").strip()[:2000],
+        "source_filename": "; ".join(str(item.get("source_filename") or "") for item in results)[:255],
+        "page_count": 0,
+        "kiz_parsed": parsed_n,
+        "kiz_inserted": inserted_n,
+        "kiz_already_in_db": _sum("kiz_already_in_db"),
+        "kiz_already_other_gtd": _sum("kiz_already_other_gtd"),
+        "kiz_rejected_invalid": _sum("kiz_rejected_invalid"),
+        "warnings": warnings,
+        "already_other_gtd_samples": samples[:20],
+        "documents": results,
+        "message": (
+            f"Загружено УПД: {len(results)}. Кодов маркировки: {parsed_n}, "
+            f"добавлено новых: {inserted_n}."
+        ),
+    }
+
+
+def update_upd_document(
+    repo: ReviewRepository,
+    *,
+    user_id: int,
+    gtd_id: int,
+    gtd_number: str,
+    note: str = "",
+    files: list[tuple[str, bytes]] | None = None,
+    current: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Rename an UPD row, change the note, or append marking codes from XML."""
+    ensure_supply_gtd_tables(repo)
+    current = current or get_gtd_by_id(repo, user_id=user_id, gtd_id=gtd_id)
+    if not current:
+        raise ValueError("УПД не найдена")
+    stored = " ".join(str(gtd_number or "").split())[:120]
+    if not stored:
+        raise ValueError("Укажите номер УПД")
+    old_number = str(current.get("gtd_number") or "")
+    if stored != old_number:
+        clash = get_document_by_stored_number(repo, user_id=user_id, number=stored)
+        if clash and int(clash.get("id") or 0) != int(gtd_id):
+            raise ValueError(f"Номер {stored} уже занят другим документом.")
+
+    file_list = list(files or [])
+    kiz_list: list[str] = []
+    customs_by_kiz: dict[str, str] = {}
+    warnings: list[str] = []
+    rejected = 0
+    new_names: list[str] = []
+    for name, raw in file_list:
+        if not _filename_is_xml(name):
+            raise ValueError("К УПД можно догрузить только XML.")
+        parsed = parse_upd_xml(raw, filename=name)
+        warnings.extend(list(parsed.get("warnings") or []))
+        rejected += int(parsed.get("kiz_rejected") or 0)
+        for ks in parsed.get("kiz_list") or []:
+            if ks not in kiz_list:
+                kiz_list.append(str(ks))
+        for ks, customs in dict(parsed.get("customs_by_kiz") or {}).items():
+            if customs and not customs_by_kiz.get(ks):
+                customs_by_kiz[str(ks)] = str(customs)
+        if str(name or "").strip():
+            new_names.append(str(name).strip())
+    if file_list and not kiz_list:
+        raise ValueError("В дополнительных XML не найдено ни одного кода маркировки.")
+
+    already_same: list[str] = []
+    already_other: list[dict[str, str]] = []
+    to_insert: list[str] = []
+    if kiz_list:
+        already_same, already_other, to_insert = _classify_existing_kiz(
+            repo,
+            user_id=user_id,
+            gtd_number=stored,
+            kiz_list=kiz_list,
+            gtd_id=int(gtd_id),
+        )
+
+    note_s = str(note or "").strip()[:2000]
+    with repo._connect() as conn:
+        try:
+            conn.execute(
+                repo._sql(
+                    """
+                    UPDATE supply_gtd_documents
+                    SET gtd_number = ?, note = ?,
+                        source_filename = CASE
+                          WHEN ? = '' THEN source_filename
+                          WHEN COALESCE(source_filename, '') = '' THEN ?
+                          ELSE LEFT(source_filename || '; ' || ?, 255)
+                        END
+                    WHERE id = ? AND user_id = ?
+                    """
+                ),
+                (
+                    stored,
+                    note_s,
+                    "; ".join(new_names),
+                    "; ".join(new_names)[:255],
+                    "; ".join(new_names)[:200],
+                    int(gtd_id),
+                    user_id,
+                ),
+            )
+        except UniqueViolation as exc:
+            raise ValueError(f"Номер {stored} уже занят другим документом.") from exc
+        if stored != old_number:
+            conn.execute(
+                repo._sql(
+                    """
+                    UPDATE supply_gtd_kiz
+                    SET gtd_number = ?
+                    WHERE user_id = ? AND gtd_id = ?
+                    """
+                ),
+                (stored, user_id, int(gtd_id)),
+            )
+        if to_insert:
+            _insert_kiz_rows(
+                conn,
+                repo,
+                user_id=user_id,
+                gtd_id=int(gtd_id),
+                gtd_number=stored,
+                to_insert=to_insert,
+                customs_by_kiz=customs_by_kiz,
+            )
+        real_n = _recount_gtd_kiz(conn, repo, user_id=user_id, gtd_id=int(gtd_id))
+
+    already_set = {x for x in already_same} | {x["kiz_short"] for x in already_other}
+    updated = get_gtd_by_id(repo, user_id=user_id, gtd_id=int(gtd_id)) or {}
+    msg = f"{stored} обновлена."
+    if kiz_list:
+        msg += (
+            f" Кодов маркировки в файлах: {len(kiz_list)}, "
+            f"добавлено новых: {len(to_insert)}."
+        )
+    return {
+        "ok": True,
+        "doc_kind": "upd",
+        "gtd_id": int(gtd_id),
+        "gtd_number": stored,
+        "note": note_s,
+        "kiz_count": real_n,
+        "kiz_parsed": len(kiz_list),
+        "kiz_inserted": real_n,
+        "kiz_inserted_new": len(to_insert),
+        "kiz_already_in_db": len(already_set),
+        "kiz_already_other_gtd": len(already_other),
+        "kiz_rejected_invalid": rejected,
+        "warnings": warnings,
+        "already_other_gtd_samples": already_other[:20],
+        "item": updated,
+        "message": msg,
     }
 
 
@@ -1621,6 +2259,23 @@ def start_gtd_update_job(
     current = get_gtd_by_id(repo, user_id=uid, gtd_id=int(gtd_id))
     if not current:
         raise ValueError("ГТД не найдена")
+    if str(current.get("doc_kind") or "gtd") == "upd":
+        if file_list and any(not _filename_is_xml(name) for name, _raw in file_list):
+            raise ValueError("К УПД можно догрузить только XML.")
+        out = update_gtd(
+            repo,
+            user_id=uid,
+            gtd_id=gtd_id,
+            gtd_number=gtd_number,
+            note=note,
+            files=file_list or None,
+            weight_net=weight_net,
+            weight_gross=weight_gross,
+            set_weights=bool(set_weights),
+        )
+        return {"ok": True, "started": False, "async": False, "result": out}
+    if file_list and any(_filename_is_xml(name) for name, _raw in file_list):
+        raise ValueError("К ГТД можно догрузить только PDF. XML УПД загружается отдельно.")
     manual = normalize_gtd_number(gtd_number)
     if not manual:
         raise ValueError(

@@ -6527,7 +6527,7 @@
                 <thead id="supplyGtdThead">
                   <tr>
                     <th data-col="num">№<span class="col-resize-handle"></span></th>
-                    <th data-col="gtd" data-sort="gtd" class="supply-gtd-sortable">Номер ГТД<span class="col-resize-handle"></span></th>
+                    <th data-col="gtd" data-sort="gtd" class="supply-gtd-sortable">Номер<span class="col-resize-handle"></span></th>
                     <th data-col="kiz" data-sort="kiz" class="supply-gtd-sortable">КИЗ<span class="col-resize-handle"></span></th>
                     <th data-col="release" data-sort="release" class="supply-gtd-sortable">Дата выпуска<span class="col-resize-handle"></span></th>
                     <th data-col="mass" data-sort="mass" class="supply-gtd-sortable">Масса Нетто/Брутто<span class="col-resize-handle"></span></th>
@@ -6567,6 +6567,9 @@
                 <label class="wfg-label" for="supplyGtdNumberInput">Номер ГТД</label>
                 <input id="supplyGtdNumberInput" type="text" autocomplete="off"
                        placeholder="10323010/250826/5101277" />
+                <span class="small" style="color:#64748b;margin-top:4px;display:block">
+                  Для PDF номер обязателен. Для XML УПД номер и дата берутся из файла.
+                </span>
               </div>
               <div class="wfg-field" style="grid-column:1 / -1">
                 <label class="wfg-label" for="supplyGtdNoteInput">Примечание</label>
@@ -6574,10 +6577,12 @@
                           placeholder="Необязательно: поставщик, партия, склад…"></textarea>
               </div>
               <div class="wfg-field" style="grid-column:1 / -1">
-                <label class="wfg-label" for="supplyGtdPdfInput">PDF (ДТ / дополнения / стикеры)</label>
-                <input id="supplyGtdPdfInput" type="file" accept="application/pdf,.pdf" multiple />
+                <label class="wfg-label" for="supplyGtdPdfInput">PDF ГТД или XML УПД</label>
+                <input id="supplyGtdPdfInput" type="file" accept="application/pdf,.pdf,application/xml,text/xml,.xml" multiple />
                 <span class="small" style="color:#64748b;margin-top:4px;display:block">
-                  Можно несколько файлов. Текстовый PDF ДТ или стикеры с КИ / Data Matrix.
+                  PDF: декларация, дополнения или стикеры с КИ / Data Matrix.
+                  XML: титул продавца УПД из Диадока — из него берутся коды маркировки.
+                  PDF и XML в одной загрузке не смешиваются. Несколько XML дают отдельные строки списка.
                   Крупные стикерные PDF (от ~150 стр., до 10 000) сканируются в фоне чанками — прогресс на кнопке.
                 </span>
               </div>
@@ -6620,9 +6625,9 @@
                           placeholder="Необязательно: поставщик, партия, склад…"></textarea>
               </div>
               <div class="wfg-field" style="grid-column:1 / -1">
-                <label class="wfg-label" for="supplyGtdEditPdfInput">Догрузить PDF с кодами</label>
+                <label class="wfg-label" for="supplyGtdEditPdfInput" id="supplyGtdEditFileLabel">Догрузить PDF с кодами</label>
                 <input id="supplyGtdEditPdfInput" type="file" accept="application/pdf,.pdf" multiple />
-                <span class="small" style="color:#64748b;margin-top:4px;display:block">
+                <span class="small" id="supplyGtdEditFileHint" style="color:#64748b;margin-top:4px;display:block">
                   Необязательно. Новые КИЗ добавятся к этой ГТД; уже известные не затираются.
                   Крупные PDF (до 10 000 стр.) — фоновое сканирование чанками с прогрессом.
                   Массы можно указать вручную выше или они подставятся из ДТ при догрузке PDF.
@@ -9940,9 +9945,9 @@
     </div>
   </div>
 
-  <script src="/static/ozon_fbs.js?v=235"></script>
+  <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=798"></script>
+  <script src="/static/app.js?v=799"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
