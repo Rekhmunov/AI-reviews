@@ -19,6 +19,11 @@ def test_expense_section_has_logistics_style_picker_and_three_reminder_tabs() ->
     assert "Добавить напоминание" in section
     assert 'id="expenseBotAnalysisPanel"' in section
     assert "Группы для напоминаний" in HTML
+    settings = HTML.split('id="expenseBotSettingsModal"', 1)[1].split('id="expenseBotAddCategoryModal"', 1)[0]
+    category = HTML.split('id="expenseBotAddCategoryModal"', 1)[1].split('id="expenseBotAddEntryModal"', 1)[0]
+    entry = HTML.split('id="expenseBotAddEntryModal"', 1)[1].split('id="section-profile"', 1)[0]
+    for block in (settings, category, entry):
+        assert "event.target===this" not in block
 
 
 def test_reminder_tab_defaults_to_expenses() -> None:
