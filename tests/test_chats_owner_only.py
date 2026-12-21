@@ -20,7 +20,7 @@ def test_chats_visibility_is_owner_only_when_enabled() -> None:
     assert "isChatSyncEnabled()" in js
     assert 'id="nav-chats"' in html
     assert 'id="section-chats"' in html
-    assert "app.js?v=798" in html
+    assert "app.js?v=801" in html
 
 
 def test_chat_sync_defaults_off(monkeypatch) -> None:

@@ -29,4 +29,4 @@ def test_ozon_list_enriches_date_only_supply_titles() -> None:
 
 
 def test_ozon_fbs_cache_bump() -> None:
-    assert "ozon_fbs.js?v=235" in APP_HTML
+    assert "ozon_fbs.js?v=236" in APP_HTML

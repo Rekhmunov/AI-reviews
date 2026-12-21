@@ -1088,6 +1088,9 @@ def prepare_gtd_chz_documents(
             )
 
     gtd_number = str(gtd.get("gtd_number") or "").strip()
+    doc_label = "УПД" if str(gtd.get("doc_kind") or "") == "upd" else "ГТД"
+    # Stored UPD numbers already start with «УПД …».
+    doc_title = gtd_number if gtd_number.startswith("УПД ") else f"{doc_label} {gtd_number}".strip()
     doc_date = _moscow_today()
     documents: list[dict[str, Any]] = []
 
@@ -1102,7 +1105,7 @@ def prepare_gtd_chz_documents(
                 document_number=doc_number,
                 document_date=doc_date,
                 primary_document_type="OTHER",
-                primary_document_custom_name=f"ГТД {gtd_number}"[:255],
+                primary_document_custom_name=doc_title[:255],
                 products=products,
                 kpp=kpp,
                 fias_id=fias_id,
@@ -1111,7 +1114,7 @@ def prepare_gtd_chz_documents(
                 {
                     "doc_type": "LK_RECEIPT",
                     "product_group": pg,
-                    "title": f"Вывод · ГТД {gtd_number} · часть {part_idx}",
+                    "title": f"Вывод · {doc_title} · часть {part_idx}",
                     "kiz_shorts": part,
                     "product_document": body,
                     "sign_payload_b64": _b64_json(body),
@@ -1130,7 +1133,7 @@ def prepare_gtd_chz_documents(
                 {
                     "doc_type": "LP_RETURN",
                     "product_group": pg,
-                    "title": f"Ввод · ГТД {gtd_number} · часть {part_idx}",
+                    "title": f"Ввод · {doc_title} · часть {part_idx}",
                     "kiz_shorts": part,
                     "product_document": body,
                     "sign_payload_b64": _b64_json(body),

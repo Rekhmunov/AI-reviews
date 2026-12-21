@@ -13359,7 +13359,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     @app.post("/api/supply-gtd/import")
     async def import_supply_gtd(
         request: Request,
-        gtd_number: str = Form(...),
+        gtd_number: str = Form(""),
         note: str = Form(""),
         files: list[UploadFile] | None = File(None),
         file: UploadFile | None = File(None),
@@ -13375,23 +13375,42 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         if file is not None:
             uploads.append(file)
         if not uploads:
-            raise HTTPException(status_code=400, detail="Выберите хотя бы один PDF")
+            raise HTTPException(status_code=400, detail="Выберите PDF ГТД или XML УПД")
         parsed_files: list[tuple[str, bytes]] = []
         for up in uploads:
             raw = await up.read()
             if not raw:
                 continue
             name = str(up.filename or "").strip() or "gtd.pdf"
-            if not name.lower().endswith(".pdf"):
-                raise HTTPException(status_code=400, detail=f"Нужен PDF: {name}")
+            lower = name.lower()
+            if not (lower.endswith(".pdf") or lower.endswith(".xml")):
+                raise HTTPException(status_code=400, detail=f"Нужен PDF или XML: {name}")
             parsed_files.append((name, raw))
         if not parsed_files:
             raise HTTPException(status_code=400, detail="Пустые файлы")
+        xml_files = [item for item in parsed_files if item[0].lower().endswith(".xml")]
+        pdf_files = [item for item in parsed_files if item[0].lower().endswith(".pdf")]
+        if xml_files and pdf_files:
+            raise HTTPException(
+                status_code=400,
+                detail="Загрузите либо PDF ГТД, либо XML УПД, без смешивания в одной загрузке",
+            )
         try:
+            if xml_files:
+                result = gtd_mod.import_upd_xmls(
+                    repository,
+                    user_id=_supply_owner_id(user),
+                    files=xml_files,
+                    note=str(note or ""),
+                    fallback_number=str(gtd_number or ""),
+                )
+                return {"ok": True, "started": False, "async": False, "result": result}
+            if not str(gtd_number or "").strip():
+                raise ValueError("Укажите номер ГТД в формате 12345678/010126/1234567")
             return gtd_mod.start_gtd_import_job(
                 repository,
                 user_id=_supply_owner_id(user),
-                files=parsed_files,
+                files=pdf_files,
                 gtd_number=str(gtd_number or ""),
                 note=str(note or ""),
             )
@@ -13448,8 +13467,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             if not raw:
                 continue
             name = str(up.filename or "").strip() or "gtd.pdf"
-            if not name.lower().endswith(".pdf"):
-                raise HTTPException(status_code=400, detail=f"Нужен PDF: {name}")
+            lower = name.lower()
+            if not (lower.endswith(".pdf") or lower.endswith(".xml")):
+                raise HTTPException(status_code=400, detail=f"Нужен PDF или XML: {name}")
             parsed_files.append((name, raw))
         try:
             # Fields present in multipart (even empty) → write weights.

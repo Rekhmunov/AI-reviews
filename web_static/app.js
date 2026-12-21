@@ -29603,8 +29603,8 @@ function renderSupplyGtdTable(items) {
   if (!raw.length) {
     tbody.innerHTML = `<tr><td colspan="8" class="wb-fbs-empty">${
       _supplyGtdState.kizQuery
-        ? "По этому КИЗ ГТД не найдена"
-        : "ГТД ещё не загружены. Нажмите «Добавить ГТД»."
+        ? "По этому КИЗ документ не найден"
+        : "Документы ещё не загружены. Нажмите «Добавить ГТД»."
     }</td></tr>`;
     _supplyGtdApplyColWidths();
     _supplyGtdUpdatePager(0);
@@ -29622,6 +29622,7 @@ function renderSupplyGtdTable(items) {
   tbody.innerHTML = list.map((it, idx) => {
     const id = Number(it.id) || 0;
     const num = String(it.gtd_number || "");
+    const isUpd = String(it.doc_kind || "") === "upd";
     const note = String(it.note || "").trim() || "—";
     const file = String(it.source_filename || "").trim() || "—";
     const kizN = Number(it.kiz_count || it.kiz_inserted || 0) || 0;
@@ -29631,7 +29632,7 @@ function renderSupplyGtdTable(items) {
     const selCls = selected.has(id) ? " is-selected" : "";
     return `<tr data-gtd-id="${id}" class="supply-gtd-row${selCls}" title="Ctrl+клик — выделить несколько">
       <td>${rowNum}</td>
-      <td><strong title="Номер ГТД">${_supplyGtdEsc(num)}</strong></td>
+      <td><strong title="${isUpd ? "Номер УПД" : "Номер ГТД"}">${_supplyGtdEsc(num)}</strong></td>
       <td>${_supplyGtdEsc(String(kizN))}</td>
       <td title="${_supplyGtdEsc(release)}">${_supplyGtdEsc(release)}</td>
       <td title="${_supplyGtdEsc(mass)}">${_supplyGtdEsc(mass)}</td>
@@ -29677,23 +29678,23 @@ async function loadSupplyGtdList(kizQuery) {
       if (data.kiz_resolved === false && !inCab) {
         info = "Не похоже на КИЗ — покажите полный код";
       } else if (inGtd && inCab) {
-        info = `Найдено ГТД: ${_supplyGtdState.items.length} · код есть в базе ЧЗ`;
+        info = `Найдено документов: ${_supplyGtdState.items.length} · код есть в базе ЧЗ`;
         ok = true;
       } else if (inGtd) {
-        info = `Найдено ГТД: ${_supplyGtdState.items.length}`;
+        info = `Найдено документов: ${_supplyGtdState.items.length}`;
         ok = true;
       } else if (inCab) {
-        info = "В ГТД нет, код найден в базе ЧЗ";
+        info = "В списке нет, код найден в базе ЧЗ";
         ok = true;
       } else {
-        info = "КИЗ не найден ни в ГТД, ни в базе ЧЗ";
+        info = "КИЗ не найден ни в списке, ни в базе ЧЗ";
       }
       _supplyGtdSetSearchInfo(info, ok);
       _supplyGtdSetInfo("");
     } else {
       _supplyGtdRenderCabinetHit(null);
       _supplyGtdSetSearchInfo("");
-      _supplyGtdSetInfo(`Загружено ГТД: ${_supplyGtdState.items.length}`, true);
+      _supplyGtdSetInfo(`Загружено документов: ${_supplyGtdState.items.length}`, true);
     }
   } catch (e) {
     _supplyGtdRenderCabinetHit(null);
@@ -29751,15 +29752,27 @@ function showSupplyGtdImportResult(data) {
     alert(data?.message || "Готово");
     return;
   }
-  if (title) title.textContent = data?.ok === false ? "Не загружено" : "ГТД записана";
+  const isUpd = String(data?.doc_kind || "") === "upd";
+  if (title) {
+    title.textContent = data?.ok === false
+      ? "Не загружено"
+      : (isUpd ? "УПД записана" : "ГТД записана");
+  }
   const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
   const other = Array.isArray(data?.already_other_gtd_samples) ? data.already_other_gtd_samples : [];
+  const parsedN = data?.kiz_parsed ?? data?.kiz_count ?? 0;
+  const insertedN = data?.kiz_inserted ?? data?.kiz_inserted_new ?? 0;
   let html = `<p class="${data?.ok === false ? "wb-fbs-collect-mgt-result-err" : "wb-fbs-collect-mgt-result-ok"}">${_supplyGtdEsc(data?.message || "")}</p>`;
+  if (isUpd && data?.ok !== false) {
+    html += `<p>Выгружено кодов маркировки: <strong>${_supplyGtdEsc(String(parsedN))}</strong>. Добавлено новых в базу: <strong>${_supplyGtdEsc(String(insertedN))}</strong>.</p>`;
+  }
   html += "<ul>";
-  html += `<li>Номер ГТД: <strong>${_supplyGtdEsc(data?.gtd_number || "")}</strong></li>`;
-  html += `<li>Страниц PDF: ${_supplyGtdEsc(String(data?.page_count ?? "—"))}</li>`;
-  html += `<li>КИЗ распознано (уникальных): <strong>${_supplyGtdEsc(String(data?.kiz_parsed ?? data?.kiz_count ?? 0))}</strong></li>`;
-  html += `<li>Добавлено новых в базу: <strong>${_supplyGtdEsc(String(data?.kiz_inserted ?? data?.kiz_inserted_new ?? 0))}</strong></li>`;
+  html += `<li>${isUpd ? "Номер УПД" : "Номер ГТД"}: <strong>${_supplyGtdEsc(data?.gtd_number || "")}</strong></li>`;
+  if (!isUpd) {
+    html += `<li>Страниц PDF: ${_supplyGtdEsc(String(data?.page_count ?? "—"))}</li>`;
+  }
+  html += `<li>${isUpd ? "Кодов маркировки распознано" : "КИЗ распознано (уникальных)"}: <strong>${_supplyGtdEsc(String(parsedN))}</strong></li>`;
+  html += `<li>Добавлено новых в базу: <strong>${_supplyGtdEsc(String(insertedN))}</strong></li>`;
   html += `<li>Уже были в базе: ${_supplyGtdEsc(String(data?.kiz_already_in_db ?? 0))}`
     + (data?.kiz_already_other_gtd
       ? ` (из них в другой ГТД: ${Number(data.kiz_already_other_gtd) || 0})`
@@ -29881,13 +29894,23 @@ async function submitSupplyGtdImport() {
   const gtdNumber = String(numEl?.value || "").trim();
   const note = String(noteEl?.value || "");
   const fileList = fileEl?.files ? Array.from(fileEl.files) : [];
+  const xmlFiles = fileList.filter((f) => /\.xml$/i.test(String(f?.name || "")));
+  const pdfFiles = fileList.filter((f) => /\.pdf$/i.test(String(f?.name || "")));
   if (errEl) { errEl.hidden = true; errEl.textContent = ""; errEl.style.color = "#b91c1c"; }
-  if (!gtdNumber) {
-    if (errEl) { errEl.hidden = false; errEl.textContent = "Укажите номер ГТД"; }
+  if (!fileList.length) {
+    if (errEl) { errEl.hidden = false; errEl.textContent = "Выберите PDF ГТД или XML УПД"; }
     return;
   }
-  if (!fileList.length) {
-    if (errEl) { errEl.hidden = false; errEl.textContent = "Выберите хотя бы один PDF"; }
+  if (xmlFiles.length && pdfFiles.length) {
+    if (errEl) { errEl.hidden = false; errEl.textContent = "Загрузите либо PDF, либо XML, без смешивания"; }
+    return;
+  }
+  if (xmlFiles.length !== fileList.length && pdfFiles.length !== fileList.length) {
+    if (errEl) { errEl.hidden = false; errEl.textContent = "Нужен PDF ГТД или XML УПД"; }
+    return;
+  }
+  if (!xmlFiles.length && !gtdNumber) {
+    if (errEl) { errEl.hidden = false; errEl.textContent = "Укажите номер ГТД"; }
     return;
   }
   _supplyGtdState.busy = true;
@@ -29896,9 +29919,16 @@ async function submitSupplyGtdImport() {
     btn.textContent = "Загрузка…";
   }
   try {
+    let merged = null;
+    if (xmlFiles.length) {
+      const fd = new FormData();
+      fd.append("gtd_number", gtdNumber);
+      fd.append("note", note);
+      xmlFiles.forEach((f) => fd.append("files", f, f.name || "upd.xml"));
+      merged = await _supplyGtdPostForm("/api/supply-gtd/import", fd, errEl, btn, "Загрузка XML…");
+    } else {
     // Несколько больших PDF сразу часто дают nginx 413 — грузим по одному:
     // 1-я пачка создаёт ГТД (import), остальные догружают через update.
-    let merged = null;
     let gtdId = 0;
     for (let i = 0; i < fileList.length; i += 1) {
       const packLabel = fileList.length > 1
@@ -29922,6 +29952,7 @@ async function submitSupplyGtdImport() {
         gtdId = Number(result?.gtd_id || result?.item?.id || 0) || 0;
       }
       merged = _supplyGtdMergePackResults(merged, result, i + 1, fileList.length);
+    }
     }
     _supplyGtdState.busy = false;
     closeSupplyGtdImportModal();
@@ -29959,11 +29990,30 @@ function openSupplyGtdEditModal(gtdId) {
   const file = document.getElementById("supplyGtdEditPdfInput");
   const err = document.getElementById("supplyGtdEditErr");
   if (idEl) idEl.value = String(id);
-  if (num) num.value = String(row.gtd_number || "");
+  const isUpd = String(row.doc_kind || "") === "upd";
+  const title = document.getElementById("supplyGtdEditTitle");
+  const numLabel = modal?.querySelector('label[for="supplyGtdEditNumberInput"]');
+  const fileLabel = document.getElementById("supplyGtdEditFileLabel");
+  const fileHint = document.getElementById("supplyGtdEditFileHint");
+  if (title) title.textContent = isUpd ? "Редактировать УПД" : "Редактировать ГТД";
+  if (numLabel) numLabel.textContent = isUpd ? "Номер УПД" : "Номер ГТД";
+  if (num) {
+    num.value = String(row.gtd_number || "");
+    num.placeholder = isUpd ? "УПД 451 от 21.12.2026" : "10323010/250826/5101277";
+  }
+  if (file) {
+    file.value = "";
+    file.accept = isUpd ? "application/xml,text/xml,.xml" : "application/pdf,.pdf";
+  }
+  if (fileLabel) fileLabel.textContent = isUpd ? "Догрузить XML с кодами" : "Догрузить PDF с кодами";
+  if (fileHint) {
+    fileHint.textContent = isUpd
+      ? "Необязательно. Новые коды маркировки из XML добавятся к этой УПД; уже известные не затираются."
+      : "Необязательно. Новые КИЗ добавятся к этой ГТД; уже известные не затираются. Крупные PDF (до 10 000 стр.) — фоновое сканирование чанками с прогрессом. Массы можно указать вручную выше или они подставятся из ДТ при догрузке PDF.";
+  }
   if (note) note.value = String(row.note || "");
   if (netEl) netEl.value = _supplyGtdFmtWeightInput(row.weight_net);
   if (grossEl) grossEl.value = _supplyGtdFmtWeightInput(row.weight_gross);
-  if (file) file.value = "";
   if (err) { err.hidden = true; err.textContent = ""; }
   modal?.classList.remove("hidden");
   setTimeout(() => num?.focus(), 40);
@@ -30072,7 +30122,9 @@ async function submitSupplyGtdEdit() {
       kiz_parsed: merged?.kiz_parsed,
     });
     const title = document.getElementById("supplyGtdResultTitle");
-    if (title) title.textContent = "ГТД обновлена";
+    if (title) {
+      title.textContent = String(merged?.doc_kind || "") === "upd" ? "УПД обновлена" : "ГТД обновлена";
+    }
     await loadSupplyGtdList(_supplyGtdState.kizQuery || "");
   } catch (e) {
     if (errEl) {
@@ -30102,10 +30154,15 @@ function openSupplyGtdDeleteModal(gtdId) {
   const body = document.getElementById("supplyGtdDeleteBody");
   const err = document.getElementById("supplyGtdDeleteErr");
   if (idEl) idEl.value = String(id);
+  const isUpd = String(row.doc_kind || "") === "upd";
+  const deleteTitle = document.getElementById("supplyGtdDeleteTitle");
+  if (deleteTitle) deleteTitle.textContent = isUpd ? "Удалить УПД?" : "Удалить ГТД?";
   if (body) {
     const kizN = Number(row.kiz_count || row.kiz_inserted || 0) || 0;
+    const num = String(row.gtd_number || id);
+    const named = isUpd && !num.startsWith("УПД ") ? `УПД ${num}` : (isUpd ? num : `ГТД ${num}`);
     body.textContent =
-      `Удалить ГТД ${row.gtd_number || id} и все её КИЗ из базы (${kizN} шт.)? `
+      `Удалить ${named} и все её КИЗ из базы (${kizN} шт.)? `
       + "Это действие нельзя отменить.";
   }
   if (err) { err.hidden = true; err.textContent = ""; }
@@ -30777,9 +30834,10 @@ async function _supplyGtdChzFetch(reset) {
     const gtd = data.gtd || {};
     _supplyGtdChzState.gtdNumber = String(gtd.gtd_number || _supplyGtdChzState.gtdNumber || "");
     const sub = document.getElementById("supplyGtdChzSubtitle");
-    if (sub) sub.textContent = _supplyGtdChzState.gtdNumber
-      ? `ГТД ${_supplyGtdChzState.gtdNumber}`
-      : "";
+    if (sub) {
+      const num = _supplyGtdChzState.gtdNumber;
+      sub.textContent = !num ? "" : (num.startsWith("УПД ") ? num : `ГТД ${num}`);
+    }
     const title = document.getElementById("supplyGtdChzTitle");
     if (title) title.textContent = "Работа с ЧЗ";
     const batch = Array.isArray(data.items) ? data.items : [];

@@ -2183,8 +2183,13 @@
         if (packagingExemplarState.payload) {
           packagingExemplarState.payload.gtd_number = num;
         }
-        packagingExemplarState.gtdLookupHint = `Найдена ГТД ${num}`;
+        packagingExemplarState.gtdLookupHint = String(data.message || `Найдена ГТД ${num}`);
         packagingExemplarState.gtdLookupHintTone = "is-ok";
+      } else if (data.found) {
+        packagingExemplarState.gtdLookupHint = String(
+          data.message || "КИЗ найден, но номера ГТД нет — включите ручной ввод"
+        );
+        packagingExemplarState.gtdLookupHintTone = "is-warn";
       } else {
         packagingExemplarState.gtdLookupHint =
           String(data.message || "КИЗ не найден в базе ГТД — включите ручной ввод");
