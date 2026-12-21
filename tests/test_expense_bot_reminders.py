@@ -1,0 +1,145 @@
+"""Recurring MAX group reminders for the expense bot."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from review_processor import expense_bot_reminders as rem
+from review_processor import max_expense_bot as bot
+from review_processor.repository import ReviewRepository
+
+MSK = ZoneInfo("Europe/Moscow")
+
+
+def test_monthly_reminder_is_due_on_that_day_after_the_hour() -> None:
+    row = {
+        "is_enabled": True,
+        "kind": "monthly",
+        "month_day": 20,
+        "hour": 10,
+        "minute": 0,
+        "last_sent_key": "",
+    }
+    before = datetime(2026, 12, 20, 9, 59, tzinfo=MSK)
+    due = datetime(2026, 12, 20, 10, 0, tzinfo=MSK)
+    other_day = datetime(2026, 12, 21, 10, 5, tzinfo=MSK)
+    assert rem.reminder_is_due(row, before) is False
+    assert rem.reminder_is_due(row, due) is True
+    assert rem.reminder_is_due(row, other_day) is False
+    row["last_sent_key"] = "2026-12-20"
+    assert rem.reminder_is_due(row, due) is False
+
+
+def test_weekly_and_daily_labels() -> None:
+    assert rem.schedule_label({"kind": "daily", "hour": 9, "minute": 5}) == "каждый день в 09:05"
+    assert "понедельник" in rem.schedule_label(
+        {"kind": "weekly", "weekday": 0, "hour": 10, "minute": 0}
+    )
+    assert rem.schedule_label({"kind": "monthly", "month_day": 20, "hour": 10, "minute": 0}) == (
+        "каждое 20-е число в 10:00"
+    )
+
+
+def test_group_message_does_not_enter_expense_flow(monkeypatch) -> None:
+    called = {"expense": 0}
+
+    def _boom(*_a, **_k):
+        called["expense"] += 1
+        raise AssertionError("expense handler should stay idle for a group message")
+
+    monkeypatch.setattr(bot, "get_token", lambda *_a, **_k: "token")
+    monkeypatch.setattr(bot, "_handle_message_created", _boom)
+    monkeypatch.setattr(bot, "_remember_group_from_message", lambda *_a, **_k: None)
+    bot.handle_max_update(
+        object(),
+        owner_user_id=1,
+        update={
+            "update_type": "message_created",
+            "message": {
+                "sender": {"user_id": 15, "is_bot": False},
+                "recipient": {"chat_id": -100, "chat_type": "chat"},
+                "body": {"text": "1500 такси"},
+            },
+        },
+    )
+    assert called["expense"] == 0
+
+
+def test_dialog_message_still_reaches_expense_handler(monkeypatch) -> None:
+    called = {"expense": 0}
+    monkeypatch.setattr(bot, "get_token", lambda *_a, **_k: "token")
+    monkeypatch.setattr(bot, "is_max_user_allowed", lambda *_a, **_k: True)
+    monkeypatch.setattr(
+        bot,
+        "_handle_message_created",
+        lambda *_a, **_k: called.__setitem__("expense", called["expense"] + 1),
+    )
+    bot.handle_max_update(
+        object(),
+        owner_user_id=1,
+        update={
+            "update_type": "message_created",
+            "message": {
+                "sender": {"user_id": 15, "is_bot": False},
+                "recipient": {"chat_id": 15, "chat_type": "dialog", "user_id": 15},
+                "body": {"text": "1500 такси"},
+            },
+        },
+    )
+    assert called["expense"] == 1
+
+
+def test_reminder_crud_requires_allowed_group() -> None:
+    repo = ReviewRepository("postgresql://feedpilot:feedpilot@127.0.0.1:5432/feedpilot")
+    owner = 1
+    rem.ensure_reminder_tables(repo)
+    chat_id = -424242
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_reminders WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )
+    group = rem.upsert_group(
+        repo, owner_user_id=owner, chat_id=chat_id, title="Склад", bot_present=True
+    )
+    try:
+        rem.create_reminder(
+            repo,
+            owner_user_id=owner,
+            chat_id=chat_id,
+            body="Сдать отчёт",
+            kind="monthly",
+            hour=10,
+            minute=0,
+            month_day=20,
+        )
+        raise AssertionError("reminder must wait until the group is allowed")
+    except ValueError as exc:
+        assert "не разрешена" in str(exc)
+    rem.set_group_allowed(
+        repo, owner_user_id=owner, group_id=int(group["id"]), is_allowed=True
+    )
+    item = rem.create_reminder(
+        repo,
+        owner_user_id=owner,
+        chat_id=chat_id,
+        body="Сдать отчёт",
+        kind="monthly",
+        hour=10,
+        minute=0,
+        month_day=20,
+    )
+    assert item["schedule_label"] == "каждое 20-е число в 10:00"
+    listed = rem.list_reminders(repo, owner_user_id=owner, kind="monthly")
+    assert any(int(x["id"]) == int(item["id"]) for x in listed)
+    rem.delete_reminder(repo, owner_user_id=owner, reminder_id=int(item["id"]))
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )

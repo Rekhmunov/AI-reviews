@@ -49,6 +49,7 @@ from . import wb_fbs as wb_fbs_mod
 from . import ozon_fbs as ozon_fbs_mod
 from . import supply_source_identity as supply_identity
 from . import max_expense_bot as expense_bot_mod
+from . import expense_bot_reminders as expense_reminders_mod
 from . import ads_sources as ads_sources_mod
 from . import ads_wb as ads_wb_mod
 from . import ads_autopilot as ads_autopilot_mod
@@ -306,6 +307,35 @@ class ExpenseBotSettingsRequest(BaseModel):
     max_token: str | None = Field(default=None, max_length=2000)
     webhook_secret: str | None = Field(default=None, max_length=256)
     allowed_max_user_ids: list[int] | str | None = None
+
+
+class ExpenseBotGroupAllowRequest(BaseModel):
+    is_allowed: bool
+
+
+class ExpenseBotGroupCreateRequest(BaseModel):
+    chat_id: int
+    title: str = Field(default="", max_length=200)
+
+
+class ExpenseBotReminderCreateRequest(BaseModel):
+    chat_id: int
+    body: str = Field(min_length=1, max_length=4000)
+    kind: str
+    hour: int
+    minute: int
+    weekday: int | None = None
+    month_day: int | None = None
+
+
+class ExpenseBotReminderUpdateRequest(BaseModel):
+    chat_id: int | None = None
+    body: str | None = Field(default=None, max_length=4000)
+    hour: int | None = None
+    minute: int | None = None
+    weekday: int | None = None
+    month_day: int | None = None
+    is_enabled: bool | None = None
 
 
 class ExpenseBotCategoryCreateRequest(BaseModel):
@@ -1674,6 +1704,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     ozon_fbs_scheduler = ozon_fbs_mod.OzonFbsScheduler(repository)
     supply_min_auto_scheduler = supply_min_auto.MinAutoScheduler(repository)
     ads_autopilot_daily_scheduler = ads_autopilot_mod.AdsAutopilotDailyScheduler(repository)
+    expense_reminder_scheduler = expense_reminders_mod.ExpenseReminderScheduler(repository)
 
     def _client_ip(request: Request) -> str:
         forwarded = str(request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
@@ -9541,6 +9572,131 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         )
         return {"ok": True, "settings": settings}
 
+    @app.get("/api/bots/expense/groups")
+    def expense_bot_list_groups(request: Request) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        return {
+            "ok": True,
+            "items": expense_reminders_mod.list_groups(repository, owner_user_id=owner_id),
+        }
+
+    @app.post("/api/bots/expense/groups")
+    def expense_bot_add_group(
+        request: Request,
+        body: ExpenseBotGroupCreateRequest,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            item = expense_reminders_mod.add_group_manual(
+                repository,
+                owner_user_id=owner_id,
+                chat_id=int(body.chat_id),
+                title=str(body.title or ""),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": item}
+
+    @app.post("/api/bots/expense/groups/{group_id}")
+    def expense_bot_set_group_allowed(
+        group_id: int,
+        request: Request,
+        body: ExpenseBotGroupAllowRequest,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            item = expense_reminders_mod.set_group_allowed(
+                repository,
+                owner_user_id=owner_id,
+                group_id=int(group_id),
+                is_allowed=bool(body.is_allowed),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": item}
+
+    @app.get("/api/bots/expense/reminders")
+    def expense_bot_list_reminders(
+        request: Request,
+        kind: str | None = None,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            items = expense_reminders_mod.list_reminders(
+                repository,
+                owner_user_id=owner_id,
+                kind=kind,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "items": items}
+
+    @app.post("/api/bots/expense/reminders")
+    def expense_bot_create_reminder(
+        request: Request,
+        body: ExpenseBotReminderCreateRequest,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            item = expense_reminders_mod.create_reminder(
+                repository,
+                owner_user_id=owner_id,
+                chat_id=int(body.chat_id),
+                body=body.body,
+                kind=body.kind,
+                hour=body.hour,
+                minute=body.minute,
+                weekday=body.weekday,
+                month_day=body.month_day,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": item}
+
+    @app.post("/api/bots/expense/reminders/{reminder_id}")
+    def expense_bot_update_reminder(
+        reminder_id: int,
+        request: Request,
+        body: ExpenseBotReminderUpdateRequest,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        try:
+            item = expense_reminders_mod.update_reminder(
+                repository,
+                owner_user_id=owner_id,
+                reminder_id=int(reminder_id),
+                chat_id=body.chat_id,
+                body=body.body,
+                hour=body.hour,
+                minute=body.minute,
+                weekday=body.weekday,
+                month_day=body.month_day,
+                is_enabled=body.is_enabled,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": item}
+
+    @app.post("/api/bots/expense/reminders/{reminder_id}/delete")
+    def expense_bot_delete_reminder(
+        reminder_id: int,
+        request: Request,
+    ) -> dict[str, object]:
+        owner = _require_tenant_owner(request)
+        owner_id = _tenant_owner_id(owner)
+        expense_reminders_mod.delete_reminder(
+            repository,
+            owner_user_id=owner_id,
+            reminder_id=int(reminder_id),
+        )
+        return {"ok": True}
+
     def _expense_bot_category_item(item: dict) -> dict[str, object]:
         return {
             "id": int(item["id"]),
@@ -10059,6 +10215,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         except Exception as _exc:
             _log.warning(
                 "restore_auto_sync_on_startup: ads_autopilot_daily_scheduler start failed: %s",
+                _exc,
+            )
+        try:
+            expense_reminder_scheduler.start()
+        except Exception as _exc:
+            _log.warning(
+                "restore_auto_sync_on_startup: expense reminder scheduler start failed: %s",
                 _exc,
             )
         try:

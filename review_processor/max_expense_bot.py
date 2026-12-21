@@ -1114,6 +1114,15 @@ def _max_api_request(
         raise RuntimeError(f"MAX API {method} {path}: сеть — {exc.reason}") from exc
 
 
+def max_get_chat(*, token: str, chat_id: int) -> dict[str, Any]:
+    data = _max_api_request(
+        method="GET",
+        path=f"/chats/{int(chat_id)}",
+        token=token,
+    )
+    return data if isinstance(data, dict) else {}
+
+
 def max_send_message(
     *,
     token: str,
@@ -1200,7 +1209,13 @@ def max_subscribe_webhook(
         token=token,
         body={
             "url": url,
-            "update_types": ["message_created", "message_callback", "bot_started"],
+            "update_types": [
+                "message_created",
+                "message_callback",
+                "bot_started",
+                "bot_added",
+                "bot_removed",
+            ],
             "secret": secret,
         },
     )
@@ -1381,6 +1396,26 @@ def handle_max_update(
         _log.warning("expense bot: no token for owner=%s", owner_user_id)
         return
 
+    if update_type in {"bot_added", "bot_removed"}:
+        _handle_bot_membership(
+            repo,
+            owner_user_id=owner_user_id,
+            token=token,
+            update=update,
+            present=update_type == "bot_added",
+        )
+        return
+
+    if update_type == "message_created" and _message_is_group(update):
+        _remember_group_from_message(
+            repo,
+            owner_user_id=owner_user_id,
+            token=token,
+            update=update,
+        )
+        # Group chats are only for reminders. Expense dialogs stay unchanged.
+        return
+
     actor_id = _extract_actor_user_id(update)
     if actor_id is not None and not is_max_user_allowed(
         repo, owner_user_id=owner_user_id, max_user_id=actor_id
@@ -1429,6 +1464,81 @@ def handle_max_update(
     if update_type == "message_callback":
         _handle_message_callback(repo, owner_user_id=owner_user_id, token=token, update=update)
         return
+
+
+def _message_is_group(update: dict[str, Any]) -> bool:
+    message = update.get("message") if isinstance(update.get("message"), dict) else {}
+    recipient = message.get("recipient") if isinstance(message.get("recipient"), dict) else {}
+    kind = str(recipient.get("chat_type") or "").strip().lower()
+    return kind in {"chat", "channel"}
+
+
+def _group_title_from_api(token: str, chat_id: int) -> str:
+    try:
+        data = max_get_chat(token=token, chat_id=chat_id)
+    except Exception:
+        _log.debug("expense bot: chat title lookup failed chat=%s", chat_id, exc_info=True)
+        return ""
+    return str(data.get("title") or "").strip()
+
+
+def _handle_bot_membership(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    token: str,
+    update: dict[str, Any],
+    present: bool,
+) -> None:
+    from . import expense_bot_reminders as reminders
+
+    chat_id = update.get("chat_id")
+    if chat_id is None:
+        return
+    title = ""
+    if present:
+        title = _group_title_from_api(token, int(chat_id))
+    reminders.upsert_group(
+        repo,
+        owner_user_id=owner_user_id,
+        chat_id=int(chat_id),
+        title=title,
+        bot_present=present,
+        allow_if_new=False,
+    )
+
+
+def _remember_group_from_message(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    token: str,
+    update: dict[str, Any],
+) -> None:
+    from . import expense_bot_reminders as reminders
+
+    message = update.get("message") if isinstance(update.get("message"), dict) else {}
+    recipient = message.get("recipient") if isinstance(message.get("recipient"), dict) else {}
+    chat_id = recipient.get("chat_id")
+    if chat_id is None:
+        return
+    kind = str(recipient.get("chat_type") or "").strip().lower()
+    if kind != "chat":
+        return
+    existing = reminders.get_group_by_chat(
+        repo, owner_user_id=owner_user_id, chat_id=int(chat_id)
+    )
+    title = ""
+    if not existing or not str(existing.get("title") or "").strip():
+        title = _group_title_from_api(token, int(chat_id))
+    reminders.upsert_group(
+        repo,
+        owner_user_id=owner_user_id,
+        chat_id=int(chat_id),
+        title=title,
+        bot_present=True,
+        allow_if_new=False,
+    )
 
 
 def _handle_message_created(

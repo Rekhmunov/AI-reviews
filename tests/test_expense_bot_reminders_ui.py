@@ -1,0 +1,26 @@
+"""UI: expense bot keeps its pane and adds a group-reminder section."""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "web_templates" / "app.html").read_text(encoding="utf-8")
+JS = (ROOT / "web_static" / "app.js").read_text(encoding="utf-8")
+
+
+def test_expense_section_has_logistics_style_picker_and_three_reminder_tabs() -> None:
+    section = HTML.split('id="section-bots-expense"', 1)[1].split('id="expenseBotSettingsModal"', 1)[0]
+    assert 'id="expenseBotTabSelect"' in section
+    assert "Групповые напоминания" in section
+    assert 'id="expenseBotExpensesPane"' in section
+    assert 'id="expenseBotRemindersPane"' in section
+    assert "Каждый день" in section
+    assert "Каждую неделю" in section
+    assert "Каждый месяц" in section
+    assert "Добавить напоминание" in section
+    assert 'id="expenseBotAnalysisPanel"' in section
+    assert "Группы для напоминаний" in HTML
+
+
+def test_reminder_tab_defaults_to_expenses() -> None:
+    assert 'setExpenseBotTab("expenses")' in JS
+    assert "submitExpenseBotReminder" in JS

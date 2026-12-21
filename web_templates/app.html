@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=496" />
+  <link rel="stylesheet" href="/static/style.css?v=497" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8151,13 +8151,29 @@
 
       <section id="section-bots-expense" class="hidden">
         <div class="row row-between bots-expense-header">
-          <h3 class="section-title bots-expense-title">Бот затрат</h3>
+          <div class="wb-fbs-title-row bots-expense-title-row">
+            <h3 class="section-title bots-expense-title no-margin">Бот затрат</h3>
+            <div class="fbs-source-picker" id="expenseBotTabPicker">
+              <button type="button" class="fbs-source-picker-btn" id="expenseBotTabBtn"
+                      aria-haspopup="listbox" aria-expanded="false" aria-controls="expenseBotTabMenu"
+                      title="Раздел" onclick="toggleFbsSourcePicker('expenseBotTab', event)">
+                <span class="fbs-source-picker-label" id="expenseBotTabBtnLabel">Бот затрат</span>
+                <span class="fbs-source-picker-caret" aria-hidden="true"></span>
+              </button>
+              <div class="fbs-source-picker-menu hidden" id="expenseBotTabMenu" role="listbox" hidden></div>
+              <select id="expenseBotTabSelect" class="fbs-source-picker-native" hidden
+                      onchange="onExpenseBotTabChange()" title="Раздел" tabindex="-1" aria-hidden="true">
+                <option value="expenses" selected>Бот затрат</option>
+                <option value="reminders">Групповые напоминания</option>
+              </select>
+            </div>
+          </div>
           <div class="row bots-expense-header-actions">
             <button type="button" class="icon-btn secondary" id="expenseBotSettingsBtn" onclick="openExpenseBotSettingsModal()" title="Настройки бота" aria-label="Настройки бота">⚙</button>
           </div>
         </div>
 
-        <div class="bots-expense-stack">
+        <div id="expenseBotExpensesPane" class="bots-expense-stack">
           <div class="panel bots-expense-panel" id="expenseBotAnalysisPanel" data-panel="analysis"
                onclick="onExpenseBotPanelClick(event, 'analysis')">
             <button type="button" class="bots-expense-panel-toolbar bots-expense-panel-toggle"
@@ -8297,6 +8313,67 @@
           </div>
         </div>
 
+        <div id="expenseBotRemindersPane" class="hidden">
+          <div class="bots-expense-reminder-tabs" role="tablist" aria-label="Повтор напоминания">
+            <button type="button" class="settings-tab-btn active" id="expenseBotReminderTabDaily"
+                    onclick="showExpenseBotReminderKind('daily')">Каждый день</button>
+            <button type="button" class="settings-tab-btn" id="expenseBotReminderTabWeekly"
+                    onclick="showExpenseBotReminderKind('weekly')">Каждую неделю</button>
+            <button type="button" class="settings-tab-btn" id="expenseBotReminderTabMonthly"
+                    onclick="showExpenseBotReminderKind('monthly')">Каждый месяц</button>
+          </div>
+          <div class="panel bots-expense-reminder-form">
+            <h4 class="no-margin">Добавить напоминание</h4>
+            <div class="bots-expense-reminder-grid">
+              <label class="wfg-label" for="expenseBotReminderGroup">Группа</label>
+              <select id="expenseBotReminderGroup"></select>
+              <label class="wfg-label" for="expenseBotReminderTime">Время по Москве</label>
+              <input id="expenseBotReminderTime" type="time" value="10:00" />
+              <div id="expenseBotReminderWeekdayWrap" class="hidden">
+                <label class="wfg-label" for="expenseBotReminderWeekday">День недели</label>
+                <select id="expenseBotReminderWeekday">
+                  <option value="0">Понедельник</option>
+                  <option value="1">Вторник</option>
+                  <option value="2">Среда</option>
+                  <option value="3">Четверг</option>
+                  <option value="4">Пятница</option>
+                  <option value="5">Суббота</option>
+                  <option value="6">Воскресенье</option>
+                </select>
+              </div>
+              <div id="expenseBotReminderMonthDayWrap" class="hidden">
+                <label class="wfg-label" for="expenseBotReminderMonthDay">Число месяца</label>
+                <input id="expenseBotReminderMonthDay" type="number" min="1" max="31" value="20" />
+              </div>
+              <label class="wfg-label" for="expenseBotReminderBody">Текст</label>
+              <textarea id="expenseBotReminderBody" rows="4" maxlength="4000"
+                        placeholder="Что именно напомнить группе"></textarea>
+            </div>
+            <div id="expenseBotReminderInfo" class="small bots-expense-info"></div>
+            <div class="row bots-expense-reminder-actions">
+              <button type="button" id="expenseBotReminderSaveBtn" onclick="submitExpenseBotReminder()">Добавить напоминание</button>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="table-wrap">
+              <table class="bots-expense-table">
+                <thead>
+                  <tr>
+                    <th>Когда</th>
+                    <th>Группа</th>
+                    <th>Текст</th>
+                    <th>Последняя отправка</th>
+                    <th class="bots-expense-col-actions">Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="expenseBotRemindersTbody">
+                  <tr><td colspan="5" class="muted">Пока нет напоминаний</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <div id="expenseBotSettingsModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
              aria-labelledby="expenseBotSettingsTitle"
              onclick="if(event.target===this)closeExpenseBotSettingsModal()">
@@ -8324,6 +8401,19 @@
               <div class="small muted">
                 Только числовой <code>user_id</code> из MAX. Пустой список — доступ никому.
                 Несколько ID через запятую или с новой строки. Бот без доступа отвечает своим ID.
+              </div>
+
+              <div class="wfg-label">Группы для напоминаний</div>
+              <div id="expenseBotGroupsList" class="bots-expense-groups-list"></div>
+              <div class="row bots-expense-group-add">
+                <input id="expenseBotGroupChatId" type="text" inputmode="numeric" autocomplete="off"
+                       placeholder="chat_id группы" />
+                <button type="button" class="secondary" onclick="addExpenseBotGroupManual()">Добавить группу</button>
+              </div>
+              <div class="small muted">
+                Разрешите боту групповые чаты в кабинете MAX, добавьте его в группу и сделайте администратором
+                с правом писать сообщения. Отметьте группу здесь. Напоминания уходят только в отмеченные группы.
+                Если группы нет в списке, укажите её chat_id.
               </div>
             </div>
             <div id="expenseBotSettingsInfo" class="small bots-expense-modal-info"></div>
@@ -9947,7 +10037,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=801"></script>
+  <script src="/static/app.js?v=802"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

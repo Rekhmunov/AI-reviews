@@ -170,8 +170,8 @@ def test_create_entry_accepts_backdated_day() -> None:
 
 
 def test_cache_bumps() -> None:
-    assert 'href="/static/style.css?v=496"' in APP_HTML
-    assert 'src="/static/app.js?v=801"' in APP_HTML
+    assert 'href="/static/style.css?v=497"' in APP_HTML
+    assert 'src="/static/app.js?v=802"' in APP_HTML
 
 
 def test_an_donut_hover_shows_category_pct() -> None:
@@ -312,7 +312,7 @@ def test_expense_analysis_chart_half_legend_half() -> None:
 
 
 def test_expense_section_title_matches_service_size() -> None:
-    assert 'class="section-title bots-expense-title"' in APP_HTML
+    assert 'class="section-title bots-expense-title no-margin"' in APP_HTML
     block = STYLE.split(".bots-expense-title {", 1)[1].split("}", 1)[0]
     assert "font-size: 24px" in block
     assert "font-weight: 700" in block
