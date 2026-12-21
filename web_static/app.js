@@ -30154,10 +30154,15 @@ function openSupplyGtdDeleteModal(gtdId) {
   const body = document.getElementById("supplyGtdDeleteBody");
   const err = document.getElementById("supplyGtdDeleteErr");
   if (idEl) idEl.value = String(id);
+  const isUpd = String(row.doc_kind || "") === "upd";
+  const deleteTitle = document.getElementById("supplyGtdDeleteTitle");
+  if (deleteTitle) deleteTitle.textContent = isUpd ? "Удалить УПД?" : "Удалить ГТД?";
   if (body) {
     const kizN = Number(row.kiz_count || row.kiz_inserted || 0) || 0;
+    const num = String(row.gtd_number || id);
+    const named = isUpd && !num.startsWith("УПД ") ? `УПД ${num}` : (isUpd ? num : `ГТД ${num}`);
     body.textContent =
-      `Удалить ГТД ${row.gtd_number || id} и все её КИЗ из базы (${kizN} шт.)? `
+      `Удалить ${named} и все её КИЗ из базы (${kizN} шт.)? `
       + "Это действие нельзя отменить.";
   }
   if (err) { err.hidden = true; err.textContent = ""; }

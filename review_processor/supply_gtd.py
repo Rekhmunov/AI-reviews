@@ -1437,6 +1437,13 @@ def update_gtd(
     }
 
 
+def _document_delete_name(item: dict[str, Any]) -> str:
+    num = str(item.get("gtd_number") or "").strip()
+    if str(item.get("doc_kind") or "") == "upd":
+        return num if num.startswith("УПД ") else f"УПД {num}".strip()
+    return f"ГТД {num}".strip()
+
+
 def delete_gtd(
     repo: ReviewRepository, *, user_id: int, gtd_id: int
 ) -> dict[str, Any]:
@@ -1462,7 +1469,7 @@ def delete_gtd(
         "gtd_number": str(current.get("gtd_number") or ""),
         "kiz_deleted": kiz_n,
         "message": (
-            f"ГТД {current.get('gtd_number')} удалена вместе с {kiz_n} КИЗ."
+            f"{_document_delete_name(current)} удалена вместе с {kiz_n} КИЗ."
         ),
     }
 
