@@ -22922,21 +22922,6 @@ body.ttn-col-resizing {
   font-size: 14px;
   line-height: 20px;
 }
-.bots-expense-group-add {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-}
-.bots-expense-group-add input {
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-}
-.bots-expense-group-add button {
-  min-height: 40px;
-  white-space: nowrap;
-}
 @media (max-width: 640px) {
   .bots-expense-reminder-grid {
     grid-template-columns: 1fr;

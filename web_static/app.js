@@ -47687,17 +47687,18 @@ function _expenseBotGroupLabel(group) {
 function renderExpenseBotGroups() {
   const box = document.getElementById("expenseBotGroupsList");
   const sel = document.getElementById("expenseBotReminderGroup");
-  const groups = Array.isArray(_expenseBotGroups) ? _expenseBotGroups : [];
+  const groups = (Array.isArray(_expenseBotGroups) ? _expenseBotGroups : []).filter(
+    (g) => g.bot_present && g.is_admin
+  );
   if (box) {
     if (!groups.length) {
-      box.innerHTML = `<div class="small muted">Групп пока нет. Добавьте бота в группу — она появится здесь.</div>`;
+      box.innerHTML = `<div class="small muted">Групп пока нет. Добавьте бота в группу и сделайте его администратором — она появится здесь.</div>`;
     } else {
       box.innerHTML = groups.map((g) => {
-        const status = g.bot_present ? "" : " · бота сейчас нет в группе";
         return `<label class="bots-expense-group-row">
           <input type="checkbox" ${g.is_allowed ? "checked" : ""}
                  onchange="toggleExpenseBotGroupAllowed(${Number(g.id) || 0}, this.checked)" />
-          <span>${esc(_expenseBotGroupLabel(g))}${esc(status)}</span>
+          <span>${esc(_expenseBotGroupLabel(g))}</span>
         </label>`;
       }).join("");
     }
@@ -47740,30 +47741,6 @@ async function toggleExpenseBotGroupAllowed(groupId, isAllowed) {
   }
 }
 window.toggleExpenseBotGroupAllowed = toggleExpenseBotGroupAllowed;
-
-async function addExpenseBotGroupManual() {
-  const inp = document.getElementById("expenseBotGroupChatId");
-  const chatId = Number(String(inp?.value || "").trim());
-  if (!Number.isInteger(chatId) || chatId === 0) {
-    _expenseBotSetInfo("expenseBotSettingsInfo", "Укажите числовой chat_id группы", "err");
-    return;
-  }
-  try {
-    const res = await fetch("/api/bots/expense/groups", {
-      method: "POST",
-      headers: jsonHeaders(),
-      body: JSON.stringify({ chat_id: chatId }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || "Не удалось добавить группу");
-    if (inp) inp.value = "";
-    await loadExpenseBotGroups();
-    _expenseBotSetInfo("expenseBotSettingsInfo", "Группа добавлена и разрешена", "ok");
-  } catch (err) {
-    _expenseBotSetInfo("expenseBotSettingsInfo", err.message || String(err), "err");
-  }
-}
-window.addExpenseBotGroupManual = addExpenseBotGroupManual;
 
 function renderExpenseBotReminders(items) {
   const tbody = document.getElementById("expenseBotRemindersTbody");
@@ -47992,6 +47969,7 @@ async function saveExpenseBotSettings() {
     _expenseBotSettings = data.settings || {};
     if (tokenInp) tokenInp.value = "";
     _fillExpenseBotSettingsForm(_expenseBotSettings);
+    await loadExpenseBotGroups();
     const count = (_expenseBotSettings.allowed_max_user_ids || []).length;
     _expenseBotSetInfo(
       "expenseBotSettingsInfo",

@@ -1123,6 +1123,16 @@ def max_get_chat(*, token: str, chat_id: int) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def max_get_membership(*, token: str, chat_id: int) -> dict[str, Any]:
+    """Return the bot's own membership in a group chat or channel."""
+    data = _max_api_request(
+        method="GET",
+        path=f"/chats/{int(chat_id)}/members/me",
+        token=token,
+    )
+    return data if isinstance(data, dict) else {}
+
+
 def max_send_message(
     *,
     token: str,
@@ -1215,6 +1225,7 @@ def max_subscribe_webhook(
                 "bot_started",
                 "bot_added",
                 "bot_removed",
+                "bot_admin_permissions_changed",
             ],
             "secret": secret,
         },
@@ -1406,6 +1417,15 @@ def handle_max_update(
         )
         return
 
+    if update_type == "bot_admin_permissions_changed":
+        _handle_bot_admin_changed(
+            repo,
+            owner_user_id=owner_user_id,
+            token=token,
+            update=update,
+        )
+        return
+
     if update_type == "message_created" and _message_is_group(update):
         _remember_group_from_message(
             repo,
@@ -1505,6 +1525,34 @@ def _handle_bot_membership(
         title=title,
         bot_present=present,
         allow_if_new=False,
+        is_admin=False if not present else None,
+    )
+    if present:
+        reminders.refresh_group_admin_status(
+            repo,
+            owner_user_id=owner_user_id,
+            token=token,
+            chat_id=int(chat_id),
+        )
+
+
+def _handle_bot_admin_changed(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    token: str,
+    update: dict[str, Any],
+) -> None:
+    from . import expense_bot_reminders as reminders
+
+    chat_id = update.get("chat_id")
+    if chat_id is None:
+        return
+    reminders.refresh_group_admin_status(
+        repo,
+        owner_user_id=owner_user_id,
+        token=token,
+        chat_id=int(chat_id),
     )
 
 
@@ -1538,6 +1586,12 @@ def _remember_group_from_message(
         title=title,
         bot_present=True,
         allow_if_new=False,
+    )
+    reminders.refresh_group_admin_status(
+        repo,
+        owner_user_id=owner_user_id,
+        token=token,
+        chat_id=int(chat_id),
     )
 
 
