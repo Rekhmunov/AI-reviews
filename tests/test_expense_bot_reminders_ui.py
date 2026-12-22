@@ -13,9 +13,13 @@ def test_expense_section_has_logistics_style_picker_and_three_reminder_tabs() ->
     assert "Групповые напоминания" in section
     assert 'id="expenseBotExpensesPane"' in section
     assert 'id="expenseBotRemindersPane"' in section
+    assert "Разовые" in section
+    assert section.find("Разовые") < section.find("Каждый день")
     assert "Каждый день" in section
     assert "Каждую неделю" in section
     assert "Каждый месяц" in section
+    assert 'id="expenseBotReminderOnceDate"' in section
+    assert "showExpenseBotReminderKind('once')" in HTML
     assert "Добавить напоминание" in section
     assert 'id="expenseBotAnalysisPanel"' in section
     assert "Группы для напоминаний" in HTML

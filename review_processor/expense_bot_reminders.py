@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -17,7 +17,7 @@ from .repository import ReviewRepository
 _log = logging.getLogger(__name__)
 
 MSK = ZoneInfo("Europe/Moscow")
-KINDS = ("daily", "weekly", "monthly")
+KINDS = ("once", "daily", "weekly", "monthly")
 WEEKDAY_LABELS = (
     "понедельник",
     "вторник",
@@ -66,12 +66,19 @@ def ensure_reminder_tables(repo: ReviewRepository) -> None:
                 minute INTEGER NOT NULL,
                 weekday INTEGER,
                 month_day INTEGER,
+                once_date DATE,
                 is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
                 last_sent_key TEXT NOT NULL DEFAULT '',
                 last_sent_at TIMESTAMPTZ,
                 last_error TEXT NOT NULL DEFAULT '',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
+            """
+        )
+        conn.execute(
+            """
+            ALTER TABLE expense_bot_reminders
+            ADD COLUMN IF NOT EXISTS once_date DATE
             """
         )
         conn.execute(
@@ -93,7 +100,7 @@ def _now_msk(now: datetime | None = None) -> datetime:
 def normalize_kind(value: object) -> str:
     kind = str(value or "").strip().lower()
     if kind not in KINDS:
-        raise ValueError("Выберите повтор: каждый день, каждую неделю или каждый месяц")
+        raise ValueError("Выберите повтор: разовое, каждый день, каждую неделю или каждый месяц")
     return kind
 
 
@@ -122,6 +129,8 @@ def schedule_label(row: dict[str, Any]) -> str:
     mm = int(row.get("minute") or 0)
     clock = f"{hh:02d}:{mm:02d}"
     kind = str(row.get("kind") or "")
+    if kind == "once":
+        return f"один раз, {_format_once_date(row.get('once_date'))}, в {clock}"
     if kind == "daily":
         return f"каждый день в {clock}"
     if kind == "weekly":
@@ -132,12 +141,55 @@ def schedule_label(row: dict[str, Any]) -> str:
     return f"каждое {day}-е число в {clock}"
 
 
+def _format_once_date(value: object) -> str:
+    parsed = _parse_once_date(value, required=False)
+    if parsed is None:
+        return "дата не указана"
+    return parsed.strftime("%d.%m.%Y")
+
+
+def _once_date_iso(value: object) -> str:
+    parsed = _parse_once_date(value, required=False)
+    return parsed.isoformat() if parsed else ""
+
+
+def _parse_once_date(value: object, *, required: bool = True) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value or "").strip()
+    if not text:
+        if required:
+            raise ValueError("Укажите дату напоминания")
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError as exc:
+        raise ValueError("Укажите дату напоминания") from exc
+
+
 def reminder_is_due(row: dict[str, Any], now: datetime | None = None) -> bool:
     """True when today's slot has arrived and this period was not sent yet."""
     if not bool(row.get("is_enabled")):
         return False
     current = _now_msk(now)
     kind = str(row.get("kind") or "")
+    if kind == "once":
+        once_day = _parse_once_date(row.get("once_date"), required=False)
+        if once_day is None:
+            return False
+        slot = datetime(
+            once_day.year,
+            once_day.month,
+            once_day.day,
+            int(row.get("hour") or 0),
+            int(row.get("minute") or 0),
+            tzinfo=MSK,
+        )
+        if current < slot:
+            return False
+        return not str(row.get("last_sent_key") or "")
     if kind == "weekly" and current.weekday() != int(row.get("weekday") or -1):
         return False
     if kind == "monthly" and current.day != int(row.get("month_day") or -1):
@@ -395,6 +447,7 @@ def _reminder_item(row: dict[str, Any], group: dict[str, Any] | None = None) -> 
         "minute": int(row.get("minute") or 0),
         "weekday": None if row.get("weekday") is None else int(row.get("weekday")),
         "month_day": None if row.get("month_day") is None else int(row.get("month_day")),
+        "once_date": _once_date_iso(row.get("once_date")),
         "is_enabled": bool(row.get("is_enabled")),
         "last_sent_key": str(row.get("last_sent_key") or ""),
         "last_sent_at": str(row.get("last_sent_at") or ""),
@@ -407,7 +460,23 @@ def _reminder_item(row: dict[str, Any], group: dict[str, Any] | None = None) -> 
     return item
 
 
-def _validate_schedule(kind: str, weekday: object, month_day: object) -> tuple[int | None, int | None]:
+def _validate_schedule(
+    kind: str,
+    weekday: object,
+    month_day: object,
+    once_date: object = None,
+    *,
+    hour: int | None = None,
+    minute: int | None = None,
+    require_future: bool = False,
+) -> tuple[int | None, int | None, date | None]:
+    if kind == "once":
+        once_day = _parse_once_date(once_date)
+        if require_future and hour is not None and minute is not None:
+            slot = datetime(once_day.year, once_day.month, once_day.day, hour, minute, tzinfo=MSK)
+            if slot <= _now_msk():
+                raise ValueError("Укажите будущие дату и время")
+        return None, None, once_day
     if kind == "weekly":
         try:
             wd = int(weekday)
@@ -415,7 +484,7 @@ def _validate_schedule(kind: str, weekday: object, month_day: object) -> tuple[i
             raise ValueError("Выберите день недели") from exc
         if not (0 <= wd <= 6):
             raise ValueError("Выберите день недели")
-        return wd, None
+        return wd, None, None
     if kind == "monthly":
         try:
             day = int(month_day)
@@ -423,8 +492,8 @@ def _validate_schedule(kind: str, weekday: object, month_day: object) -> tuple[i
             raise ValueError("Укажите число месяца") from exc
         if not (1 <= day <= 31):
             raise ValueError("Число месяца должно быть от 1 до 31")
-        return None, day
-    return None, None
+        return None, day, None
+    return None, None, None
 
 
 def _require_allowed_group(
@@ -453,24 +522,33 @@ def create_reminder(
     minute: object,
     weekday: object = None,
     month_day: object = None,
+    once_date: object = None,
 ) -> dict[str, Any]:
     ensure_reminder_tables(repo)
     kind_s = normalize_kind(kind)
     text = normalize_body(body)
     hh, mm = normalize_time(hour, minute)
-    wd, day = _validate_schedule(kind_s, weekday, month_day)
+    wd, day, once_day = _validate_schedule(
+        kind_s,
+        weekday,
+        month_day,
+        once_date,
+        hour=hh,
+        minute=mm,
+        require_future=True,
+    )
     group = _require_allowed_group(repo, owner_user_id=owner_user_id, chat_id=int(chat_id))
     with repo._connect() as conn:
         cur = conn.execute(
             repo._sql(
                 """
                 INSERT INTO expense_bot_reminders (
-                    owner_user_id, chat_id, body, kind, hour, minute, weekday, month_day
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    owner_user_id, chat_id, body, kind, hour, minute, weekday, month_day, once_date
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
                 """
             ),
-            (int(owner_user_id), int(chat_id), text, kind_s, hh, mm, wd, day),
+            (int(owner_user_id), int(chat_id), text, kind_s, hh, mm, wd, day, once_day),
         )
         row = cur.fetchone()
         rid = int(row["id"] if hasattr(row, "keys") else row[0])
@@ -510,7 +588,18 @@ def list_reminders(
     ensure_reminder_tables(repo)
     kind_s = normalize_kind(kind) if kind else ""
     with repo._connect() as conn:
-        if kind_s:
+        if kind_s == "once":
+            rows = conn.execute(
+                repo._sql(
+                    """
+                    SELECT * FROM expense_bot_reminders
+                    WHERE owner_user_id = ? AND kind = ?
+                    ORDER BY once_date, hour, minute, id
+                    """
+                ),
+                (int(owner_user_id), kind_s),
+            ).fetchall()
+        elif kind_s:
             rows = conn.execute(
                 repo._sql(
                     """
@@ -561,10 +650,11 @@ def update_reminder(
     next_hour = current["hour"] if hour is None else hour
     next_minute = current["minute"] if minute is None else minute
     hh, mm = normalize_time(next_hour, next_minute)
-    wd, day = _validate_schedule(
+    wd, day, once_day = _validate_schedule(
         str(current["kind"]),
         current["weekday"] if weekday is None else weekday,
         current["month_day"] if month_day is None else month_day,
+        current.get("once_date"),
     )
     enabled = bool(current["is_enabled"]) if is_enabled is None else bool(is_enabled)
     if enabled or next_chat != int(current["chat_id"]):
@@ -575,11 +665,11 @@ def update_reminder(
                 """
                 UPDATE expense_bot_reminders
                 SET chat_id = ?, body = ?, hour = ?, minute = ?,
-                    weekday = ?, month_day = ?, is_enabled = ?
+                    weekday = ?, month_day = ?, once_date = ?, is_enabled = ?
                 WHERE id = ? AND owner_user_id = ?
                 """
             ),
-            (next_chat, next_body, hh, mm, wd, day, enabled, int(reminder_id), int(owner_user_id)),
+            (next_chat, next_body, hh, mm, wd, day, once_day, enabled, int(reminder_id), int(owner_user_id)),
         )
     item = get_reminder(repo, owner_user_id=owner_user_id, reminder_id=reminder_id)
     if not item:
@@ -702,6 +792,14 @@ def send_due_reminders(repo: ReviewRepository, *, now: datetime | None = None) -
             sent_key=current.date().isoformat(),
             error="",
         )
+        if str(row.get("kind") or "") == "once":
+            with repo._connect() as conn:
+                conn.execute(
+                    repo._sql(
+                        "UPDATE expense_bot_reminders SET is_enabled = FALSE WHERE id = ?"
+                    ),
+                    (rid,),
+                )
         sent += 1
     return {"sent": sent, "failed": failed}
 

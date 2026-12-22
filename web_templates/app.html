@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=500" />
+  <link rel="stylesheet" href="/static/style.css?v=501" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8315,6 +8315,8 @@
 
         <div id="expenseBotRemindersPane" class="hidden">
           <div class="bots-expense-reminder-tabs" role="tablist" aria-label="Повтор напоминания">
+            <button type="button" class="settings-tab-btn" id="expenseBotReminderTabOnce"
+                    onclick="showExpenseBotReminderKind('once')">Разовые</button>
             <button type="button" class="settings-tab-btn active" id="expenseBotReminderTabDaily"
                     onclick="showExpenseBotReminderKind('daily')">Каждый день</button>
             <button type="button" class="settings-tab-btn" id="expenseBotReminderTabWeekly"
@@ -8329,6 +8331,10 @@
               <select id="expenseBotReminderGroup"></select>
               <label class="wfg-label" for="expenseBotReminderTime">Время по Москве</label>
               <input id="expenseBotReminderTime" type="time" value="10:00" />
+              <div id="expenseBotReminderOnceDateWrap" class="hidden">
+                <label class="wfg-label" for="expenseBotReminderOnceDate">Дата</label>
+                <input id="expenseBotReminderOnceDate" type="date" />
+              </div>
               <div id="expenseBotReminderWeekdayWrap" class="hidden">
                 <label class="wfg-label" for="expenseBotReminderWeekday">День недели</label>
                 <select id="expenseBotReminderWeekday">
@@ -10024,7 +10030,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=805"></script>
+  <script src="/static/app.js?v=806"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

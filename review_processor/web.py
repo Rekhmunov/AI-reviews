@@ -321,6 +321,7 @@ class ExpenseBotReminderCreateRequest(BaseModel):
     minute: int
     weekday: int | None = None
     month_day: int | None = None
+    once_date: str | None = None
 
 
 class ExpenseBotReminderUpdateRequest(BaseModel):
@@ -9639,6 +9640,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 minute=body.minute,
                 weekday=body.weekday,
                 month_day=body.month_day,
+                once_date=body.once_date,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

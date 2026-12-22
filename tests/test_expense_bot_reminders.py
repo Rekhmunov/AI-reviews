@@ -31,6 +31,26 @@ def test_monthly_reminder_is_due_on_that_day_after_the_hour() -> None:
     assert rem.reminder_is_due(row, due) is False
 
 
+def test_once_reminder_is_due_after_its_datetime_only_until_sent() -> None:
+    row = {
+        "is_enabled": True,
+        "kind": "once",
+        "once_date": "2026-12-23",
+        "hour": 15,
+        "minute": 30,
+        "last_sent_key": "",
+    }
+    before = datetime(2026, 12, 23, 15, 29, tzinfo=MSK)
+    due = datetime(2026, 12, 23, 15, 30, tzinfo=MSK)
+    later = datetime(2026, 12, 24, 9, 0, tzinfo=MSK)
+    assert rem.reminder_is_due(row, before) is False
+    assert rem.reminder_is_due(row, due) is True
+    assert rem.reminder_is_due(row, later) is True
+    row["last_sent_key"] = "2026-12-23"
+    assert rem.reminder_is_due(row, later) is False
+    assert rem.schedule_label(row) == "один раз, 23.12.2026, в 15:30"
+
+
 def test_weekly_and_daily_labels() -> None:
     assert rem.schedule_label({"kind": "daily", "hour": 9, "minute": 5}) == "каждый день в 09:05"
     assert "понедельник" in rem.schedule_label(
@@ -140,6 +160,66 @@ def test_due_reminder_sends_the_saved_text(monkeypatch) -> None:
     monkeypatch.setattr(bot, "max_send_message", _send)
     rem.send_due_reminders(repo, now=datetime(2026, 12, 22, 10, 0, tzinfo=MSK))
     assert (chat_id, body) in sent
+    rem.delete_reminder(repo, owner_user_id=owner, reminder_id=int(item["id"]))
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )
+
+
+def test_once_reminder_is_saved_for_a_future_datetime() -> None:
+    repo = ReviewRepository("postgresql://feedpilot:feedpilot@127.0.0.1:5432/feedpilot")
+    owner = 1
+    chat_id = -424248
+    rem.ensure_reminder_tables(repo)
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_reminders WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )
+    group = rem.upsert_group(
+        repo,
+        owner_user_id=owner,
+        chat_id=chat_id,
+        title="Разово",
+        bot_present=True,
+        is_admin=True,
+    )
+    rem.set_group_allowed(repo, owner_user_id=owner, group_id=int(group["id"]), is_allowed=True)
+    try:
+        rem.create_reminder(
+            repo,
+            owner_user_id=owner,
+            chat_id=chat_id,
+            body="Один раз",
+            kind="once",
+            hour=10,
+            minute=0,
+            once_date="2020-01-01",
+        )
+        raise AssertionError("past one-time reminder must be rejected")
+    except ValueError as exc:
+        assert "будущие" in str(exc)
+    item = rem.create_reminder(
+        repo,
+        owner_user_id=owner,
+        chat_id=chat_id,
+        body="Один раз\nвторая строка",
+        kind="once",
+        hour=18,
+        minute=15,
+        once_date="2026-12-30",
+    )
+    assert item["kind"] == "once"
+    assert item["once_date"] == "2026-12-30"
+    assert item["schedule_label"] == "один раз, 30.12.2026, в 18:15"
+    listed = rem.list_reminders(repo, owner_user_id=owner, kind="once")
+    assert any(int(x["id"]) == int(item["id"]) for x in listed)
     rem.delete_reminder(repo, owner_user_id=owner, reminder_id=int(item["id"]))
     with repo._connect() as conn:
         conn.execute(
