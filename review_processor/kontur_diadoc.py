@@ -185,6 +185,48 @@ class KonturDiadocClient:
     def get_my_organizations(self) -> DiadocResult:
         return self._request("GET", "GetMyOrganizations")
 
+    def get_organization_by_fns_id(self, fns_participant_id: str) -> DiadocResult:
+        qs = urlencode({"fnsParticipantId": fns_participant_id.strip()})
+        return self._request("GET", f"GetOrganization?{qs}")
+
+    def get_or_create_roaming_organization(self, *, my_box_id: str, fns_participant_id: str) -> DiadocResult:
+        qs = urlencode({"myBoxId": my_box_id.strip()})
+        payload = json.dumps({"FnsParticipantId": fns_participant_id.strip()}).encode("utf-8")
+        return self._request(
+            "POST",
+            f"GetOrCreateRoamingOrganizationByFnsParticipantId?{qs}",
+            data=payload,
+        )
+
+    @staticmethod
+    def normalize_fns_participant_id(value: str) -> str:
+        raw = "".join(str(value or "").split())
+        if len(raw) > 3 and raw[:3].isalnum():
+            prefix = raw[:3].upper()
+            rest = raw[3:]
+            if rest.startswith("-"):
+                return prefix + rest
+            return f"{prefix}-{rest}"
+        return raw
+
+    @staticmethod
+    def organization_box_id(payload: Any) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        boxes = payload.get("Boxes") or payload.get("boxes") or []
+        if not isinstance(boxes, list):
+            return ""
+        for box in boxes:
+            if not isinstance(box, dict):
+                continue
+            guid = str(box.get("BoxIdGuid") or box.get("boxIdGuid") or "").strip()
+            if guid:
+                return guid
+            box_id = str(box.get("BoxId") or box.get("boxId") or "").strip()
+            if box_id:
+                return box_id
+        return ""
+
     def send_order_request(
         self,
         *,

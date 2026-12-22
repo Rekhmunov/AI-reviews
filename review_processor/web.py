@@ -20781,6 +20781,26 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             return box
         return str((settings or {}).get("diadoc_to_box_id") or "").strip()
 
+    def _resolve_carrier_box_from_diadoc(client, *, fns_participant_id: str, my_box_id: str) -> str:
+        from .kontur_diadoc import KonturDiadocClient
+
+        fns_id = KonturDiadocClient.normalize_fns_participant_id(fns_participant_id)
+        if not fns_id:
+            return ""
+        found = client.get_organization_by_fns_id(fns_id)
+        box_id = KonturDiadocClient.organization_box_id(found.data) if found.ok else ""
+        if box_id:
+            return box_id
+        if fns_id[:3].upper() == "2BM":
+            return ""
+        created = client.get_or_create_roaming_organization(
+            my_box_id=my_box_id,
+            fns_participant_id=fns_id,
+        )
+        if not created.ok:
+            return ""
+        return KonturDiadocClient.organization_box_id(created.data)
+
     def _diadoc_sender_box_for_record(owner_id: int, record: dict[str, object]) -> str:
         """FromBoxId: ящик Диадока юр. лица — грузоотправителя этой ТН."""
         entities = repository.list_supply_legal_entities(user_id=owner_id)
@@ -25992,19 +26012,34 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
                 carrier_fields = ctx.get("carrier_fields") if isinstance(ctx, dict) else None
             except Exception:
                 carrier_fields = None
-            to_box_id = ""
-            if isinstance(carrier_fields, dict):
-                to_box_id = str(carrier_fields.get("carrier_box_id") or "").strip()
-            if not to_box_id:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Укажите ящик перевозчика в Поставки → Настройки → Водители",
-                )
             previous = str(src_settings.get("diadoc_refresh_token") or "")
             auth = client.authenticate()
             _persist_rotated_refresh(owner_id, source_id, client, previous)
             if not auth.ok:
                 raise HTTPException(status_code=502, detail=auth.error or "Диадок не выдал токен")
+            to_box_id = ""
+            carrier_fns_id = ""
+            if isinstance(carrier_fields, dict):
+                to_box_id = str(carrier_fields.get("carrier_box_id") or "").strip()
+                carrier_fns_id = str(carrier_fields.get("carrier_fns_id") or "").strip()
+            if not to_box_id:
+                to_box_id = _resolve_carrier_box_from_diadoc(
+                    client,
+                    fns_participant_id=carrier_fns_id,
+                    my_box_id=from_box_id,
+                )
+                driver_id = int(record.get("driver_id") or 0)
+                if to_box_id and driver_id > 0:
+                    repository.save_supply_driver_carrier_box_id(
+                        user_id=owner_id,
+                        driver_id=driver_id,
+                        carrier_box_id=to_box_id,
+                    )
+            if not to_box_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Не удалось найти ящик перевозчика в Диадоке. Укажите FNSId в карточке водителя",
+                )
             res = client.send_waybill_diadoc(
                 from_box_id=from_box_id,
                 to_box_id=to_box_id,

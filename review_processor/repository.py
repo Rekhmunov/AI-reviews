@@ -10503,6 +10503,21 @@ class ReviewRepository:
         d["documents"] = self.driver_documents_line(d)
         return d
 
+    def save_supply_driver_carrier_box_id(
+        self, *, user_id: int, driver_id: int, carrier_box_id: str
+    ) -> None:
+        box_id = re.sub(r"\s+", "", str(carrier_box_id or "").strip())[:80]
+        if int(driver_id or 0) <= 0 or not box_id:
+            return
+        with self._connect() as conn:
+            self._migrate_supply_tables(conn)
+            conn.execute(
+                self._sql(
+                    "UPDATE supply_drivers SET carrier_box_id = ? WHERE user_id = ? AND id = ?"
+                ),
+                (box_id, user_id, int(driver_id)),
+            )
+
     def update_supply_driver(
         self,
         *,
