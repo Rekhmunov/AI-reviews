@@ -60,6 +60,28 @@ def test_edo_settings_pane_is_per_cabinet() -> None:
     assert "def build_ttn_etrn_xml" in etrn
 
 
+def test_carrier_box_can_be_resolved_from_fns_id() -> None:
+    assert KonturDiadocClient.normalize_fns_participant_id(
+        "2beedde552c8618469998cf1783067f148f"
+    ) == "2BE-edde552c8618469998cf1783067f148f"
+    assert KonturDiadocClient.normalize_fns_participant_id("2BM-1839264655-732644841") == (
+        "2BM-1839264655-732644841"
+    )
+    box = KonturDiadocClient.organization_box_id(
+        {"Boxes": [{"BoxId": "b2c3d4e5f6789012abcdef3456789012@diadoc.ru", "BoxIdGuid": "b2c3d4e5-f678-9012-abcd-ef3456789012"}]}
+    )
+    assert box == "b2c3d4e5-f678-9012-abcd-ef3456789012"
+    assert "get_organization_by_fns_id" in WEB
+    assert "GetOrCreateRoamingOrganizationByFnsParticipantId" in (
+        ROOT / "review_processor" / "kontur_diadoc.py"
+    ).read_text(encoding="utf-8")
+    assert "save_supply_driver_carrier_box_id" in WEB
+    xml_builder = (ROOT / "review_processor" / "ttn_docs.py").read_text(encoding="utf-8").split(
+        "def build_ttn_etrn_xml", 1
+    )[1]
+    assert "get_organization_by_fns_id" not in xml_builder
+
+
 def test_sender_box_ignores_contractor_id_collision() -> None:
     from review_processor.ttn_docs import diadoc_sender_box_for_record
 
