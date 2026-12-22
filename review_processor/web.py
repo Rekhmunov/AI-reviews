@@ -20781,25 +20781,42 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             return box
         return str((settings or {}).get("diadoc_to_box_id") or "").strip()
 
-    def _resolve_carrier_box_from_diadoc(client, *, fns_participant_id: str, my_box_id: str) -> str:
+    def _resolve_carrier_box_from_diadoc(client, *, fns_participant_id: str, my_box_id: str) -> tuple[str, str]:
         from .kontur_diadoc import KonturDiadocClient
 
-        fns_id = KonturDiadocClient.normalize_fns_participant_id(fns_participant_id)
+        raw_fns = "".join(str(fns_participant_id or "").split())
+        fns_id = KonturDiadocClient.normalize_fns_participant_id(raw_fns)
         if not fns_id:
-            return ""
-        found = client.get_organization_by_fns_id(fns_id)
-        box_id = KonturDiadocClient.organization_box_id(found.data) if found.ok else ""
-        if box_id:
-            return box_id
+            return "", "В карточке водителя этой накладной нет FNSId перевозчика"
+        candidates = []
+        for item in (raw_fns, fns_id):
+            if item and item not in candidates:
+                candidates.append(item)
+        last_error = ""
+        for candidate in candidates:
+            found = client.get_organization_by_fns_id(candidate)
+            box_id = KonturDiadocClient.organization_box_id(found.data) if found.ok else ""
+            if box_id:
+                return box_id, ""
+            if not found.ok:
+                last_error = found.error or f"HTTP {found.status_code}"
         if fns_id[:3].upper() == "2BM":
-            return ""
+            return "", last_error or "Диадок не вернул ящик перевозчика"
         created = client.get_or_create_roaming_organization(
             my_box_id=my_box_id,
             fns_participant_id=fns_id,
         )
-        if not created.ok:
-            return ""
-        return KonturDiadocClient.organization_box_id(created.data)
+        box_id = KonturDiadocClient.organization_box_id(created.data) if created.ok else ""
+        if box_id:
+            return box_id, ""
+        last_error = created.error or last_error or f"HTTP {created.status_code}"
+        _log.warning(
+            "diadoc carrier box lookup failed fns=%s status=%s error=%s",
+            fns_id,
+            created.status_code,
+            last_error[:300],
+        )
+        return "", last_error
 
     def _diadoc_sender_box_for_record(owner_id: int, record: dict[str, object]) -> str:
         """FromBoxId: ящик Диадока юр. лица — грузоотправителя этой ТН."""
@@ -26022,7 +26039,7 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
             if isinstance(carrier_fields, dict):
                 stored_box_id = str(carrier_fields.get("carrier_box_id") or "").strip()
                 carrier_fns_id = str(carrier_fields.get("carrier_fns_id") or "").strip()
-            to_box_id = _resolve_carrier_box_from_diadoc(
+            to_box_id, lookup_error = _resolve_carrier_box_from_diadoc(
                 client,
                 fns_participant_id=carrier_fns_id,
                 my_box_id=from_box_id,
@@ -26037,10 +26054,10 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
             if not to_box_id:
                 to_box_id = stored_box_id
             if not to_box_id:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Не удалось найти ящик перевозчика в Диадоке. Укажите FNSId в карточке водителя",
-                )
+                detail = "Не удалось найти ящик перевозчика в Диадоке"
+                if lookup_error:
+                    detail = f"{detail}: {lookup_error[:300]}"
+                raise HTTPException(status_code=400, detail=detail)
             res = client.send_waybill_diadoc(
                 from_box_id=from_box_id,
                 to_box_id=to_box_id,
