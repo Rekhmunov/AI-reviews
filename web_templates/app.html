@@ -5858,8 +5858,8 @@
                         <input id="newDriverCarrierOgrn" type="text" inputmode="numeric" maxlength="15" placeholder="13 или 15 цифр" autocomplete="off" />
                       </div>
                       <div class="wfg-field">
-                        <label class="wfg-label" for="newDriverCarrierBoxId">ID ящика Diadoc</label>
-                        <input id="newDriverCarrierBoxId" type="text" maxlength="80" placeholder="UUID ящика получателя" autocomplete="off" />
+                        <label class="wfg-label" for="newDriverCarrierBoxId">Ящик перевозчика</label>
+                        <input id="newDriverCarrierBoxId" type="text" maxlength="80" placeholder="GUID ящика Диадока" autocomplete="off" />
                       </div>
                       <div class="wfg-field">
                         <label class="wfg-label" for="newDriverCarrierAddrIndex">Индекс</label>
@@ -6117,6 +6117,10 @@
                 <div class="wfg-field">
                   <label class="wfg-label" for="newLegalEdoId">Идентификатор ЭДО</label>
                   <input id="newLegalEdoId" type="text" maxlength="80" placeholder="2BM-…" autocomplete="off" />
+                </div>
+                <div class="wfg-field">
+                  <label class="wfg-label" for="newLegalDiadocBoxId">Ящик отправителя</label>
+                  <input id="newLegalDiadocBoxId" type="text" maxlength="80" placeholder="GUID ящика Диадока" autocomplete="off" />
                 </div>
               </div>
               <div class="wfg-field" style="grid-column:1 / -1;margin-top:16px">
@@ -9966,7 +9970,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=811"></script>
+  <script src="/static/app.js?v=812"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

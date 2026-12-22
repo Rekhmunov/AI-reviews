@@ -44,6 +44,14 @@ def test_edo_settings_pane_is_per_cabinet() -> None:
     assert "function _edoGroupByClientId" in JS
     assert "data-source-ids" in JS
     assert "propagate_supply_edo_refresh_token" in WEB
+    assert "edoNewFromBox" not in JS
+    assert "edoNewToBox" not in JS
+    assert "Ящик отправителя" not in JS.split("function _edoSourceFormHtml", 1)[1].split("function openEdoSourceForm", 1)[0]
+    assert 'id="newLegalDiadocBoxId"' in HTML
+    assert "Ящик отправителя" in HTML
+    assert 'id="newDriverCarrierBoxId"' in HTML
+    assert "Ящик перевозчика" in HTML
+    assert "_diadoc_sender_box_for_record" in WEB
 
 
 def test_diadoc_oidc_uses_bearer() -> None:
@@ -96,6 +104,45 @@ def test_source_edo_settings_are_isolated_and_masked() -> None:
         conn.execute(
             repo._sql("DELETE FROM supply_edo_source_settings WHERE user_id = ? AND source_id IN (?, ?)"),
             (1, 91001, 91002),
+        )
+
+
+def test_legal_entity_keeps_sender_diadoc_box() -> None:
+    import os
+
+    url = os.environ.get("APP_DB_URL") or "postgresql://feedpilot:feedpilot@127.0.0.1:5432/feedpilot"
+    try:
+        repo = ReviewRepository(url)
+        repo._ensure_supply_tables()
+    except Exception:
+        return
+    created = repo.create_supply_legal_entity(
+        user_id=1,
+        short_name="edo-box-le",
+        full_name="edo-box-le",
+        diadoc_box_id="box-sender-1",
+        edo_id="2BM-TEST",
+    )
+    assert created.get("diadoc_box_id") == "box-sender-1"
+    assert created.get("edo_id") == "2BM-TEST"
+    listed = repo.list_supply_legal_entities(user_id=1)
+    row = next(item for item in listed if int(item.get("id") or 0) == int(created["id"]))
+    assert row.get("diadoc_box_id") == "box-sender-1"
+    repo.update_supply_legal_entity(
+        user_id=1,
+        entity_id=int(created["id"]),
+        short_name="edo-box-le",
+        full_name="edo-box-le",
+        diadoc_box_id="box-sender-2",
+        edo_id="2BM-TEST",
+    )
+    listed = repo.list_supply_legal_entities(user_id=1)
+    row = next(item for item in listed if int(item.get("id") or 0) == int(created["id"]))
+    assert row.get("diadoc_box_id") == "box-sender-2"
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql("DELETE FROM supply_legal_entities WHERE user_id = ? AND id = ?"),
+            (1, int(created["id"])),
         )
 
 

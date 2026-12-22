@@ -958,8 +958,8 @@ class UpsertSupplyEdoSourceSettingsRequest(BaseModel):
     diadoc_client_id: str = ""
     diadoc_client_secret: str | None = None
     diadoc_refresh_token: str | None = None
-    diadoc_from_box_id: str = ""
-    diadoc_to_box_id: str = ""
+    diadoc_from_box_id: str | None = None
+    diadoc_to_box_id: str | None = None
     cert_thumbprint: str = ""
 
 
@@ -1075,6 +1075,7 @@ class CreateSupplyLegalEntityRequest(BaseModel):
     addr_flat: str = ""
     addr_fias: str = ""
     edo_id: str = ""
+    diadoc_box_id: str = ""
     signature_image: str | None = None
     fbs_sources: list[dict[str, object]] | None = None
 
@@ -1099,6 +1100,7 @@ class UpdateSupplyLegalEntityRequest(BaseModel):
     addr_flat: str = ""
     addr_fias: str = ""
     edo_id: str = ""
+    diadoc_box_id: str = ""
     signature_image: str | None = None  # new base64 or None
     clear_signature: bool = False        # True = delete existing
     fbs_sources: list[dict[str, object]] | None = None
@@ -20779,6 +20781,22 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             return box
         return str((settings or {}).get("diadoc_to_box_id") or "").strip()
 
+    def _diadoc_sender_box_for_record(owner_id: int, record: dict[str, object]) -> str:
+        """FromBoxId: ящик Диадока юр. лица — грузоотправителя этой ТН."""
+        le_id = int(record.get("legal_entity_id") or 0)
+        source_id = int(record.get("fbs_source_id") or 0)
+        entities = repository.list_supply_legal_entities(user_id=owner_id)
+        chosen: dict[str, object] | None = None
+        if le_id > 0:
+            chosen = next((le for le in entities if int(le.get("id") or 0) == le_id), None)
+        if chosen is None and source_id > 0:
+            for le in entities:
+                binds = le.get("fbs_sources") if isinstance(le.get("fbs_sources"), list) else []
+                if any(int(bind.get("source_id") or 0) == source_id for bind in binds if isinstance(bind, dict)):
+                    chosen = le
+                    break
+        return str((chosen or {}).get("diadoc_box_id") or "").strip()
+
     @app.get("/api/supply-edo-settings")
     def get_supply_edo_settings(request: Request) -> dict[str, object]:
         user = _require_user(request)
@@ -22919,6 +22937,7 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
             addr_flat=payload.addr_flat,
             addr_fias=payload.addr_fias,
             edo_id=payload.edo_id,
+            diadoc_box_id=payload.diadoc_box_id,
             signature_image=payload.signature_image,
             fbs_sources=list(payload.fbs_sources or []),
         )
@@ -22954,6 +22973,7 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
             addr_flat=payload.addr_flat,
             addr_fias=payload.addr_fias,
             edo_id=payload.edo_id,
+            diadoc_box_id=payload.diadoc_box_id,
             signature_image=payload.signature_image,
             clear_signature=payload.clear_signature,
             fbs_sources=payload.fbs_sources,
@@ -25961,11 +25981,16 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
                 src_settings.get("diadoc_client_id")
                 and src_settings.get("has_client_secret")
                 and src_settings.get("has_refresh_token")
-                and src_settings.get("diadoc_from_box_id")
             ):
                 raise HTTPException(
                     status_code=400,
                     detail="Заполните Диадок этого кабинета в Поставки → Настройки → ЭДО",
+                )
+            from_box_id = _diadoc_sender_box_for_record(owner_id, record)
+            if not from_box_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Укажите ящик отправителя в Поставки → Настройки → Юр. лица",
                 )
             try:
                 from . import ttn_docs as _ttn_docs
@@ -25976,13 +26001,13 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
                 carrier_fields = ctx.get("carrier_fields") if isinstance(ctx, dict) else None
             except Exception:
                 carrier_fields = None
-            to_box_id = _resolve_diadoc_to_box_id(
-                src_settings, carrier_fields if isinstance(carrier_fields, dict) else None
-            )
+            to_box_id = ""
+            if isinstance(carrier_fields, dict):
+                to_box_id = str(carrier_fields.get("carrier_box_id") or "").strip()
             if not to_box_id:
                 raise HTTPException(
                     status_code=400,
-                    detail="Укажите ящик перевозчика в ЭДО кабинета или в карточке перевозчика",
+                    detail="Укажите ящик перевозчика в Поставки → Настройки → Водители",
                 )
             previous = str(src_settings.get("diadoc_refresh_token") or "")
             auth = client.authenticate()
@@ -25990,7 +26015,7 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
             if not auth.ok:
                 raise HTTPException(status_code=502, detail=auth.error or "Диадок не выдал токен")
             res = client.send_waybill_diadoc(
-                from_box_id=str(src_settings.get("diadoc_from_box_id") or ""),
+                from_box_id=from_box_id,
                 to_box_id=to_box_id,
                 xml_bytes=xml_bytes,
                 signature_bytes=signature_bytes,
@@ -26202,7 +26227,7 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
                     previous = str(src_settings.get("diadoc_refresh_token") or "")
                     auth = dclient.authenticate()
                     _persist_rotated_refresh(owner_id, source_id, dclient, previous)
-                    box_id = str(src_settings.get("diadoc_from_box_id") or "")
+                    box_id = _diadoc_sender_box_for_record(owner_id, record)
                     if not auth.ok:
                         refreshed.append(doc)
                         continue
