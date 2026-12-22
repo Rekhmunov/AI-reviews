@@ -8243,13 +8243,8 @@ button.active-prod-btn {
   font-size: 13px;
 }
 
-.edo-source-lead {
-  margin: 8px 0 16px;
-  color: #64748b;
-  max-width: 640px;
-}
 .edo-source-toolbar {
-  margin: 0 0 16px;
+  margin: 16px 0;
 }
 .edo-source-checks {
   display: flex;

@@ -28,6 +28,9 @@ def test_edo_settings_pane_is_per_cabinet() -> None:
     pane = HTML.split('id="supplies-settings-pane-edo"', 1)[1].split('id="supplies-settings-pane-chz"', 1)[0]
     assert "edoSourceSettingsList" in pane
     assert "Добавить источник" in pane
+    assert "ЭДО — эТрН в Диадок" not in pane
+    assert "Для каждого кабинета FBS свои ключи Диадока" not in pane
+    assert "Выпуск токенов" not in pane
     assert "openEdoSourceForm" in JS
     assert "edo-new-source-cb" in JS
     assert "edoNewSourceId" not in JS
