@@ -8243,6 +8243,48 @@ button.active-prod-btn {
   font-size: 13px;
 }
 
+.edo-source-lead {
+  margin: 8px 0 16px;
+  color: #64748b;
+  max-width: 640px;
+}
+.edo-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.edo-source-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff;
+}
+.edo-source-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.edo-source-card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: #0f172a;
+}
+.edo-source-card-meta {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #64748b;
+}
+.edo-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+}
+
 /* ── Worker form grid (add + edit) ──────────────────────────────────────── */
 
 .worker-form-grid {

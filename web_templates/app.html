@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=501" />
+  <link rel="stylesheet" href="/static/style.css?v=502" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -6364,77 +6364,14 @@
 
         <div id="supplies-settings-pane-edo" class="hidden">
           <div class="panel">
-            <div class="row row-between" style="margin-bottom:16px">
-              <div>
-                <h4 class="no-margin">ЭДО - Контур.Логистика</h4>
-                <p class="small" style="margin:8px 0 0;color:#64748b;max-width:640px">
-                  эТрН уходит в API Контур.Логистика, Заявка (ЭЗЗ) — через Диадок.
-                  Подпись — КриптоПро ЭЦП в браузере при отправке.
-                </p>
-              </div>
-              <label class="small" style="display:flex;align-items:center;gap:8px;white-space:nowrap">
-                <input type="checkbox" id="edoSettingsEnabled" />
-                Включено
-              </label>
-            </div>
-
-            <p class="small" style="margin:0 0 8px;color:#475569;font-weight:600">эТрН — API Контур.Логистика</p>
-            <p class="small" style="margin:0 0 12px;color:#64748b;max-width:640px">
-              Нужен только API-ключ (<code>x-kontur-apikey</code>): отправка титула и статус перевозки.
+            <h4 class="no-margin">ЭДО — эТрН в Диадок</h4>
+            <p class="small edo-source-lead">
+              Для каждого кабинета FBS свои ключи Диадока и ящик отправителя.
+              Титул 1 подписывается КриптоПро при отправке.
+              Refresh-токен выпускается в Кабинете интегратора, раздел «Выпуск токенов».
             </p>
-            <div class="worker-form-grid">
-              <div class="wfg-field" style="grid-column:span 2">
-                <label class="wfg-label" for="edoApiKey">API-ключ</label>
-                <input id="edoApiKey" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
-                <span id="edoApiKeyPreview" class="small" style="color:#64748b"></span>
-              </div>
-            </div>
-
-            <p class="small" style="margin:24px 0 8px;color:#475569;font-weight:600">Заявка (ЭЗЗ) — Диадок</p>
-            <p class="small" style="margin:0 0 12px;color:#64748b;max-width:640px">
-              По документации Диадок: Client ID + логин/пароль для авторизации,
-              From/To BoxId — ящики отправителя и перевозчика для PostMessage и статуса.
-            </p>
-            <div class="worker-form-grid">
-              <div class="wfg-field">
-                <label class="wfg-label" for="edoDiadocClientId">Client ID</label>
-                <input id="edoDiadocClientId" type="text" placeholder="Ключ разработчика Диадок" autocomplete="off" />
-              </div>
-              <div class="wfg-field">
-                <label class="wfg-label" for="edoDiadocLogin">Логин</label>
-                <input id="edoDiadocLogin" type="text" placeholder="user@company.ru" autocomplete="username" />
-              </div>
-              <div class="wfg-field">
-                <label class="wfg-label" for="edoDiadocPassword">Пароль</label>
-                <input id="edoDiadocPassword" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
-                <span id="edoDiadocPasswordPreview" class="small" style="color:#64748b"></span>
-              </div>
-              <div class="wfg-field">
-                <label class="wfg-label" for="edoDiadocFromBox">Ящик отправителя (From BoxId)</label>
-                <input id="edoDiadocFromBox" type="text" placeholder="GUID ящика грузоотправителя" autocomplete="off" />
-              </div>
-              <div class="wfg-field">
-                <label class="wfg-label" for="edoDiadocToBox">Ящик перевозчика (To BoxId)</label>
-                <input id="edoDiadocToBox" type="text" placeholder="GUID ящика перевозчика" autocomplete="off" />
-              </div>
-            </div>
-
-            <p class="small" style="margin:24px 0 8px;color:#475569;font-weight:600">Подпись (необязательно)</p>
-            <p class="small" style="margin:0 0 12px;color:#64748b;max-width:640px">
-              Отпечаток только подставляет сертификат в модалке отправки. Без него сертификат выбирается вручную.
-            </p>
-            <div class="worker-form-grid">
-              <div class="wfg-field" style="grid-column:span 2">
-                <label class="wfg-label" for="edoCertThumbprint">Отпечаток сертификата КриптоПро</label>
-                <input id="edoCertThumbprint" type="text" placeholder="AABBCC… — если пусто, выбор при отправке" autocomplete="off" />
-              </div>
-            </div>
-
-            <div class="row" style="margin-top:16px;gap:8px;align-items:center">
-              <button type="button" onclick="saveSupplyEdoSettings()">Сохранить</button>
-              <button type="button" class="secondary" onclick="testSupplyEdoSettings()">Проверить подключение</button>
-              <span id="edoSettingsInfo" class="small"></span>
-            </div>
+            <div id="edoSourceSettingsList" class="edo-source-list"></div>
+            <p id="edoSettingsInfo" class="small"></p>
           </div>
         </div>
 
@@ -10030,7 +9967,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=806"></script>
+  <script src="/static/app.js?v=807"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

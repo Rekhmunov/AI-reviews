@@ -950,6 +950,17 @@ class OzonEdoSendRequest(BaseModel):
     doc_type: str  # zakaz | etrn
     signature_base64: str
     xml_base64: str | None = None  # optional; server rebuilds if omitted
+    channel: str = ""  # diadoc — титул 1 эТрН в Диадок; пусто — прежний канал
+
+
+class UpsertSupplyEdoSourceSettingsRequest(BaseModel):
+    is_enabled: bool = True
+    diadoc_client_id: str = ""
+    diadoc_client_secret: str | None = None
+    diadoc_refresh_token: str | None = None
+    diadoc_from_box_id: str = ""
+    diadoc_to_box_id: str = ""
+    cert_thumbprint: str = ""
 
 
 class ToggleSupplySourceRequest(BaseModel):
@@ -20796,6 +20807,114 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             is_enabled=payload.is_enabled,
         )
 
+    def _edo_fbs_sources(owner_id: int) -> list[dict[str, object]]:
+        from . import wb_fbs as wb_fbs_mod
+        from .ozon_fbs import is_ozon_fbs_source
+
+        out: list[dict[str, object]] = []
+        for src in repository.list_supply_sources(user_id=owner_id):
+            if not src.get("is_enabled"):
+                continue
+            wb = wb_fbs_mod.is_wb_fbs_source(src)
+            oz = is_ozon_fbs_source(src)
+            if not wb and not oz:
+                continue
+            out.append(
+                {
+                    "id": int(src.get("id") or 0),
+                    "name": str(src.get("name") or ""),
+                    "marketplace": "ozon" if oz and not wb else "wb",
+                }
+            )
+        return out
+
+    def _diadoc_client_for_source(owner_id: int, source_id: int):
+        from .kontur_diadoc import KonturDiadocClient
+
+        settings = repository.get_supply_edo_source_settings(
+            user_id=owner_id, source_id=source_id, include_secrets=True
+        )
+        client = KonturDiadocClient(
+            client_id=str(settings.get("diadoc_client_id") or ""),
+            client_secret=str(settings.get("diadoc_client_secret") or ""),
+            refresh_token=str(settings.get("diadoc_refresh_token") or ""),
+        )
+        return client, settings
+
+    def _persist_rotated_refresh(owner_id: int, source_id: int, client, previous: str) -> None:
+        current = str(getattr(client, "refresh_token", "") or "").strip()
+        if current and current != str(previous or "").strip():
+            repository.save_supply_edo_source_refresh_token(
+                user_id=owner_id, source_id=source_id, refresh_token=current
+            )
+
+    @app.get("/api/supply-edo-source-settings")
+    def list_supply_edo_source_settings(request: Request) -> dict[str, object]:
+        user = _require_user(request)
+        if not _can_view_supplies(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_id = _supply_owner_id(user)
+        items = []
+        for src in _edo_fbs_sources(owner_id):
+            sid = int(src["id"])
+            row = repository.get_supply_edo_source_settings(user_id=owner_id, source_id=sid)
+            items.append({**src, **row})
+        return {"items": items}
+
+    @app.put("/api/supply-edo-source-settings/{source_id}")
+    def put_supply_edo_source_settings(
+        request: Request, source_id: int, payload: UpsertSupplyEdoSourceSettingsRequest
+    ) -> dict[str, object]:
+        user = _require_user(request)
+        if str(user.get("role") or "") not in ROLE_CAN_ACCESS_SETTINGS and not bool(
+            user.get("can_supply_settings") or user.get("can_view_settings")
+        ):
+            raise HTTPException(status_code=403, detail="Нет доступа к настройкам ЭДО")
+        owner_id = _supply_owner_id(user)
+        allowed = {int(src["id"]) for src in _edo_fbs_sources(owner_id)}
+        if int(source_id) not in allowed:
+            raise HTTPException(status_code=404, detail="Источник FBS не найден")
+        try:
+            return repository.upsert_supply_edo_source_settings(
+                user_id=owner_id,
+                source_id=int(source_id),
+                is_enabled=payload.is_enabled,
+                diadoc_client_id=payload.diadoc_client_id,
+                diadoc_client_secret=payload.diadoc_client_secret,
+                diadoc_refresh_token=payload.diadoc_refresh_token,
+                diadoc_from_box_id=payload.diadoc_from_box_id,
+                diadoc_to_box_id=payload.diadoc_to_box_id,
+                cert_thumbprint=payload.cert_thumbprint,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/supply-edo-source-settings/{source_id}/test")
+    def test_supply_edo_source_settings(request: Request, source_id: int) -> dict[str, object]:
+        user = _require_user(request)
+        if not _can_view_supplies(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_id = _supply_owner_id(user)
+        allowed = {int(src["id"]) for src in _edo_fbs_sources(owner_id)}
+        if int(source_id) not in allowed:
+            raise HTTPException(status_code=404, detail="Источник FBS не найден")
+        client, settings = _diadoc_client_for_source(owner_id, int(source_id))
+        if not (
+            settings.get("diadoc_client_id")
+            and settings.get("has_client_secret")
+            and settings.get("has_refresh_token")
+        ):
+            raise HTTPException(status_code=400, detail="Заполните Client ID, Client Secret и refresh-токен")
+        previous = str(settings.get("diadoc_refresh_token") or "")
+        auth = client.authenticate()
+        _persist_rotated_refresh(owner_id, int(source_id), client, previous)
+        if not auth.ok:
+            return {"ok": False, "error": auth.error or "Диадок не принял токен"}
+        orgs = client.get_my_organizations()
+        if not orgs.ok:
+            return {"ok": False, "error": orgs.error or "Не удалось прочитать ящики Диадока"}
+        return {"ok": True}
+
     @app.post("/api/supply-edo-settings/test")
     def test_supply_edo_settings(request: Request) -> dict[str, object]:
         """Проверка ключа Contour.Логистика (+ опционально Diadoc auth)."""
@@ -21061,8 +21180,6 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                     login=str(settings.get("diadoc_login") or ""),
                     password=str(settings.get("diadoc_password") or ""),
                 )
-                box_id = str(settings.get("diadoc_from_box_id") or "")
-                entity_id = str(doc.get("entity_id") or "")
                 if box_id and entity_id:
                     res = dclient.get_document(
                         box_id=box_id,
@@ -25809,6 +25926,83 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
             xml_bytes, fname, _meta = _ttn_build_edo_xml(request, record_id, doc_type)
 
         settings = repository.get_supply_edo_settings(user_id=owner_id, include_secrets=True)
+        send_channel = str(payload.channel or "").strip().lower()
+        if doc_type == "etrn" and send_channel == "diadoc":
+            record = _get_ttn_catalog_record(user, record_id)
+            source_id = int(record.get("fbs_source_id") or 0)
+            if source_id <= 0:
+                raise HTTPException(status_code=400, detail="У ТН нет кабинета FBS")
+            client, src_settings = _diadoc_client_for_source(owner_id, source_id)
+            if not src_settings.get("is_enabled"):
+                raise HTTPException(status_code=400, detail="ЭДО для этого кабинета выключен в Настройки → ЭДО")
+            if not (
+                src_settings.get("diadoc_client_id")
+                and src_settings.get("has_client_secret")
+                and src_settings.get("has_refresh_token")
+                and src_settings.get("diadoc_from_box_id")
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Заполните Диадок этого кабинета в Поставки → Настройки → ЭДО",
+                )
+            try:
+                from . import ttn_docs as _ttn_docs
+
+                ctx = _ttn_docs.collect_ttn_doc_context(
+                    repository=repository, owner_id=owner_id, record=record
+                )
+                carrier_fields = ctx.get("carrier_fields") if isinstance(ctx, dict) else None
+            except Exception:
+                carrier_fields = None
+            to_box_id = _resolve_diadoc_to_box_id(
+                src_settings, carrier_fields if isinstance(carrier_fields, dict) else None
+            )
+            if not to_box_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Укажите ящик перевозчика в ЭДО кабинета или в карточке перевозчика",
+                )
+            previous = str(src_settings.get("diadoc_refresh_token") or "")
+            auth = client.authenticate()
+            _persist_rotated_refresh(owner_id, source_id, client, previous)
+            if not auth.ok:
+                raise HTTPException(status_code=502, detail=auth.error or "Диадок не выдал токен")
+            res = client.send_waybill_diadoc(
+                from_box_id=str(src_settings.get("diadoc_from_box_id") or ""),
+                to_box_id=to_box_id,
+                xml_bytes=xml_bytes,
+                signature_bytes=signature_bytes,
+            )
+            if not res.ok:
+                repository.upsert_ttn_edo_document(
+                    user_id=owner_id,
+                    ttn_record_id=record_id,
+                    doc_type=doc_type,
+                    channel="diadoc",
+                    status="error",
+                    status_label="Ошибка отправки",
+                    last_error=res.error or f"HTTP {res.status_code}",
+                    raw_json=res.raw[:8000],
+                )
+                raise HTTPException(status_code=502, detail=res.error or "Ошибка Diadoc")
+            ids = KonturDiadocClient.parse_post_message_ids(res.data)
+            st = repository.upsert_ttn_edo_document(
+                user_id=owner_id,
+                ttn_record_id=record_id,
+                doc_type=doc_type,
+                channel="diadoc",
+                message_id=ids.get("message_id") or "",
+                entity_id=ids.get("entity_id") or "",
+                status="sent",
+                status_label="Отправлено в Diadoc (ожидание статусов ГИС ЭПД)",
+                last_error="",
+                raw_json=_jj.dumps(res.data, ensure_ascii=False)[:8000]
+                if isinstance(res.data, (dict, list))
+                else (res.raw[:8000]),
+                mark_sent=True,
+            )
+            return {"ok": True, "doc_type": doc_type, "channel": "diadoc", "document": st}
+
         if not settings.get("is_enabled"):
             raise HTTPException(status_code=400, detail="ЭДО выключен в настройках")
 
@@ -25971,14 +26165,36 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
                         status_label=str(doc.get("status_label") or ""),
                         last_error=res.error or f"HTTP {res.status_code}",
                     )
-            elif channel == "diadoc" and doc.get("message_id") and settings.get("diadoc_client_id"):
-                dclient = KonturDiadocClient(
-                    api_url=str(settings.get("diadoc_url") or ""),
-                    client_id=str(settings.get("diadoc_client_id") or ""),
-                    login=str(settings.get("diadoc_login") or ""),
-                    password=str(settings.get("diadoc_password") or ""),
+            elif channel == "diadoc" and doc.get("message_id"):
+                record = _get_ttn_catalog_record(user, record_id)
+                source_id = int(record.get("fbs_source_id") or 0)
+                src_settings = (
+                    repository.get_supply_edo_source_settings(
+                        user_id=owner_id, source_id=source_id, include_secrets=True
+                    )
+                    if source_id > 0
+                    else {}
                 )
-                box_id = str(settings.get("diadoc_from_box_id") or "")
+                if src_settings.get("has_refresh_token") and src_settings.get("diadoc_client_id"):
+                    dclient, _src = _diadoc_client_for_source(owner_id, source_id)
+                    previous = str(src_settings.get("diadoc_refresh_token") or "")
+                    auth = dclient.authenticate()
+                    _persist_rotated_refresh(owner_id, source_id, dclient, previous)
+                    box_id = str(src_settings.get("diadoc_from_box_id") or "")
+                    if not auth.ok:
+                        refreshed.append(doc)
+                        continue
+                elif settings.get("diadoc_client_id"):
+                    dclient = KonturDiadocClient(
+                        api_url=str(settings.get("diadoc_url") or ""),
+                        client_id=str(settings.get("diadoc_client_id") or ""),
+                        login=str(settings.get("diadoc_login") or ""),
+                        password=str(settings.get("diadoc_password") or ""),
+                    )
+                    box_id = str(settings.get("diadoc_from_box_id") or "")
+                else:
+                    refreshed.append(doc)
+                    continue
                 entity_id = str(doc.get("entity_id") or "")
                 if box_id and entity_id:
                     res = dclient.get_document(
