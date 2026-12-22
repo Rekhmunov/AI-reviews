@@ -8251,6 +8251,26 @@ button.active-prod-btn {
 .edo-source-toolbar {
   margin: 0 0 16px;
 }
+.edo-source-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.edo-source-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 14px;
+  color: #0f172a;
+  cursor: pointer;
+}
+.edo-source-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
 .edo-source-form-actions {
   display: flex;
   flex-wrap: wrap;
@@ -8330,6 +8350,14 @@ button.active-prod-btn {
 .wfg-field select {
   width: 100%;
   box-sizing: border-box;
+}
+.wfg-field .edo-source-check input.small-check {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 16px;
 }
 
 .wfg-span-2 { grid-column: span 2; }
