@@ -26017,24 +26017,25 @@ p{{margin:2pt 0}}tr{{page-break-inside:avoid}}
             _persist_rotated_refresh(owner_id, source_id, client, previous)
             if not auth.ok:
                 raise HTTPException(status_code=502, detail=auth.error or "Диадок не выдал токен")
-            to_box_id = ""
+            stored_box_id = ""
             carrier_fns_id = ""
             if isinstance(carrier_fields, dict):
-                to_box_id = str(carrier_fields.get("carrier_box_id") or "").strip()
+                stored_box_id = str(carrier_fields.get("carrier_box_id") or "").strip()
                 carrier_fns_id = str(carrier_fields.get("carrier_fns_id") or "").strip()
-            if not to_box_id:
-                to_box_id = _resolve_carrier_box_from_diadoc(
-                    client,
-                    fns_participant_id=carrier_fns_id,
-                    my_box_id=from_box_id,
+            to_box_id = _resolve_carrier_box_from_diadoc(
+                client,
+                fns_participant_id=carrier_fns_id,
+                my_box_id=from_box_id,
+            )
+            driver_id = int(record.get("driver_id") or 0)
+            if to_box_id and driver_id > 0 and to_box_id != stored_box_id:
+                repository.save_supply_driver_carrier_box_id(
+                    user_id=owner_id,
+                    driver_id=driver_id,
+                    carrier_box_id=to_box_id,
                 )
-                driver_id = int(record.get("driver_id") or 0)
-                if to_box_id and driver_id > 0:
-                    repository.save_supply_driver_carrier_box_id(
-                        user_id=owner_id,
-                        driver_id=driver_id,
-                        carrier_box_id=to_box_id,
-                    )
+            if not to_box_id:
+                to_box_id = stored_box_id
             if not to_box_id:
                 raise HTTPException(
                     status_code=400,

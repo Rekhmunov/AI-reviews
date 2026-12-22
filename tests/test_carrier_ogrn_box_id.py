@@ -28,14 +28,14 @@ def test_normalize_carrier_ogrn_box_empty_stays_empty():
 
 def test_ui_has_carrier_ogrn_and_box_id_fields():
     assert 'id="newDriverCarrierOgrn"' in HTML
-    assert 'id="newDriverCarrierBoxId"' in HTML
+    assert 'id="newDriverCarrierBoxId"' not in HTML
     assert "ОГРН / ОГРНИП" in HTML
-    assert "Ящик перевозчика" in HTML
+    assert "Ящик перевозчика" not in HTML
     assert '["carrier_ogrn", "ОГРН / ОГРНИП"]' in APP_JS
-    assert '["carrier_box_id", "Ящик перевозчика"]' in APP_JS
+    assert '["carrier_box_id", "Ящик перевозчика"]' not in APP_JS
     assert "newDriverCarrierOgrn" in APP_JS
-    assert "newDriverCarrierBoxId" in APP_JS
-    assert "app.js?v=813" in HTML
+    assert "newDriverCarrierBoxId" not in APP_JS
+    assert "app.js?v=814" in HTML
 
 
 def test_web_models_accept_carrier_ogrn_box_id():

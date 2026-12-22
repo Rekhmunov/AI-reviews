@@ -10610,6 +10610,15 @@ class ReviewRepository:
                 ).fetchone()
                 if existing_docs:
                     docs_val = str(self._row_to_dict(existing_docs).get("documents") or "").strip() or None
+            if not cf["carrier_box_id"]:
+                existing_box = conn.execute(
+                    self._sql("SELECT carrier_box_id FROM supply_drivers WHERE user_id = ? AND id = ?"),
+                    (user_id, driver_id),
+                ).fetchone()
+                if existing_box:
+                    cf["carrier_box_id"] = str(
+                        self._row_to_dict(existing_box).get("carrier_box_id") or ""
+                    ).strip()
             result = conn.execute(
                 self._sql(
                     "UPDATE supply_drivers SET full_name = ?, last_name = ?, first_name = ?, middle_name = ?, "
