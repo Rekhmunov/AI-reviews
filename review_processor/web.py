@@ -20855,11 +20855,22 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=403, detail="Нет доступа")
         owner_id = _supply_owner_id(user)
         items = []
+        available = []
         for src in _edo_fbs_sources(owner_id):
             sid = int(src["id"])
             row = repository.get_supply_edo_source_settings(user_id=owner_id, source_id=sid)
-            items.append({**src, **row})
-        return {"items": items}
+            packed = {**src, **row}
+            available.append(src)
+            configured = bool(
+                row.get("updated_at")
+                or row.get("diadoc_client_id")
+                or row.get("has_client_secret")
+                or row.get("has_refresh_token")
+                or row.get("diadoc_from_box_id")
+            )
+            if configured:
+                items.append(packed)
+        return {"items": items, "available": available}
 
     @app.put("/api/supply-edo-source-settings/{source_id}")
     def put_supply_edo_source_settings(

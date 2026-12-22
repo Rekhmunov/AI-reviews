@@ -8248,6 +8248,15 @@ button.active-prod-btn {
   color: #64748b;
   max-width: 640px;
 }
+.edo-source-toolbar {
+  margin: 0 0 16px;
+}
+.edo-source-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
 .edo-source-list {
   display: flex;
   flex-direction: column;

@@ -25620,6 +25620,118 @@ function _edoSourceCardHtml(item) {
   </article>`;
 }
 
+let _edoAvailableSources = [];
+let _edoConfiguredIds = new Set();
+
+function _edoSourceFormHtml(sources) {
+  const options = sources.map((src) => {
+    const mp = String(src.marketplace || "") === "ozon" ? "Ozon FBS" : "WB FBS";
+    return `<option value="${Number(src.id)}">${esc(src.name || ("Кабинет " + src.id))} · ${esc(mp)}</option>`;
+  }).join("");
+  return `
+    <div class="edo-source-card-head">
+      <div>
+        <h5 class="edo-source-card-title">Новый источник</h5>
+        <p class="edo-source-card-meta">Выберите кабинет и заполните доступ в Диадок</p>
+      </div>
+    </div>
+    <div class="worker-form-grid">
+      <div class="wfg-field" style="grid-column:span 2">
+        <label class="wfg-label" for="edoNewSourceId">Источник</label>
+        <select id="edoNewSourceId">${options}</select>
+      </div>
+      <div class="wfg-field">
+        <label class="wfg-label" for="edoNewClientId">Client ID</label>
+        <input id="edoNewClientId" type="text" autocomplete="off" />
+      </div>
+      <div class="wfg-field">
+        <label class="wfg-label" for="edoNewSecret">Client Secret</label>
+        <input id="edoNewSecret" type="password" autocomplete="new-password" />
+      </div>
+      <div class="wfg-field" style="grid-column:span 2">
+        <label class="wfg-label" for="edoNewRefresh">Refresh-токен</label>
+        <input id="edoNewRefresh" type="password" autocomplete="new-password" />
+        <span class="small" style="color:#64748b">Нужен, чтобы сервер сам получал доступ к API. Client ID и Secret токен не заменяют.</span>
+      </div>
+      <div class="wfg-field">
+        <label class="wfg-label" for="edoNewFromBox">Ящик отправителя</label>
+        <input id="edoNewFromBox" type="text" placeholder="GUID ящика этого кабинета" autocomplete="off" />
+      </div>
+      <div class="wfg-field">
+        <label class="wfg-label" for="edoNewToBox">Ящик перевозчика</label>
+        <input id="edoNewToBox" type="text" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
+      </div>
+      <div class="wfg-field" style="grid-column:span 2">
+        <label class="wfg-label" for="edoNewCert">Отпечаток сертификата КриптоПро</label>
+        <input id="edoNewCert" type="text" placeholder="Если пусто, сертификат выбирается при отправке" autocomplete="off" />
+      </div>
+    </div>
+    <div class="edo-source-form-actions">
+      <button type="button" onclick="saveNewEdoSourceSettings()">Сохранить</button>
+      <button type="button" class="secondary" onclick="closeEdoSourceForm()">Отмена</button>
+      <span id="edoNewSourceInfo" class="small"></span>
+    </div>`;
+}
+
+function openEdoSourceForm() {
+  const form = document.getElementById("edoSourceForm");
+  if (!form) return;
+  const free = _edoAvailableSources.filter((src) => !_edoConfiguredIds.has(Number(src.id)));
+  if (!free.length) {
+    _edoSetInfo("edoSettingsInfo", _edoAvailableSources.length
+      ? "Все кабинеты FBS уже добавлены"
+      : "Нет кабинетов FBS. Сначала добавьте источник в Настройки → Источники.", false);
+    return;
+  }
+  form.hidden = false;
+  form.classList.remove("hidden");
+  form.innerHTML = _edoSourceFormHtml(free);
+  _edoSetInfo("edoSettingsInfo", "");
+}
+window.openEdoSourceForm = openEdoSourceForm;
+
+function closeEdoSourceForm() {
+  const form = document.getElementById("edoSourceForm");
+  if (!form) return;
+  form.hidden = true;
+  form.classList.add("hidden");
+  form.innerHTML = "";
+}
+window.closeEdoSourceForm = closeEdoSourceForm;
+
+async function saveNewEdoSourceSettings() {
+  const sid = Number(document.getElementById("edoNewSourceId")?.value || 0);
+  if (!sid) {
+    _edoSetInfo("edoNewSourceInfo", "Выберите источник", false);
+    return;
+  }
+  _edoSetInfo("edoNewSourceInfo", "Сохранение…");
+  const body = {
+    is_enabled: true,
+    diadoc_client_id: document.getElementById("edoNewClientId")?.value.trim() || "",
+    diadoc_client_secret: document.getElementById("edoNewSecret")?.value.trim() || "",
+    diadoc_refresh_token: document.getElementById("edoNewRefresh")?.value.trim() || "",
+    diadoc_from_box_id: document.getElementById("edoNewFromBox")?.value.trim() || "",
+    diadoc_to_box_id: document.getElementById("edoNewToBox")?.value.trim() || "",
+    cert_thumbprint: document.getElementById("edoNewCert")?.value.trim() || "",
+  };
+  if (!body.diadoc_client_id || !body.diadoc_client_secret) {
+    _edoSetInfo("edoNewSourceInfo", "Укажите Client ID и Client Secret", false);
+    return;
+  }
+  const res = await fetch(`/api/supply-edo-source-settings/${sid}`, {
+    method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
+  }).catch(() => null);
+  const data = await res?.json().catch(() => ({})) || {};
+  if (!res || !res.ok) {
+    _edoSetInfo("edoNewSourceInfo", data.detail || "Ошибка сохранения", false);
+    return;
+  }
+  closeEdoSourceForm();
+  await loadSupplyEdoSettings();
+}
+window.saveNewEdoSourceSettings = saveNewEdoSourceSettings;
+
 async function loadSupplyEdoSettings() {
   const list = document.getElementById("edoSourceSettingsList");
   if (!list) return;
@@ -25632,11 +25744,13 @@ async function loadSupplyEdoSettings() {
     return;
   }
   const items = Array.isArray(data.items) ? data.items : [];
+  _edoAvailableSources = Array.isArray(data.available) ? data.available : [];
+  _edoConfiguredIds = new Set(items.map((item) => Number(item.id || item.source_id || 0)));
   if (!items.length) {
-    list.innerHTML = '<p class="small" style="color:#64748b">Нет кабинетов FBS. Добавьте источник в Настройки → Источники.</p>';
-    return;
+    list.innerHTML = '<p class="small" style="color:#64748b">Источники ЭДО ещё не добавлены.</p>';
+  } else {
+    list.innerHTML = items.map(_edoSourceCardHtml).join("");
   }
-  list.innerHTML = items.map(_edoSourceCardHtml).join("");
   _edoSetInfo("edoSettingsInfo", "");
 }
 

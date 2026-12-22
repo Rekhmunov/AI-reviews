@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=502" />
+  <link rel="stylesheet" href="/static/style.css?v=503" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -6370,6 +6370,10 @@
               Титул 1 подписывается КриптоПро при отправке.
               Refresh-токен выпускается в Кабинете интегратора, раздел «Выпуск токенов».
             </p>
+            <div class="edo-source-toolbar">
+              <button type="button" onclick="openEdoSourceForm()">Добавить источник</button>
+            </div>
+            <div id="edoSourceForm" class="edo-source-card hidden" hidden></div>
             <div id="edoSourceSettingsList" class="edo-source-list"></div>
             <p id="edoSettingsInfo" class="small"></p>
           </div>
@@ -9967,7 +9971,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=807"></script>
+  <script src="/static/app.js?v=808"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
