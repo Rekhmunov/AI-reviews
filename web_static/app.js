@@ -25607,10 +25607,6 @@ function _edoSourceCardHtml(item) {
         <label class="wfg-label" for="edoSrc_${sid}_toBox">Ящик перевозчика</label>
         <input id="edoSrc_${sid}_toBox" type="text" value="${esc(item.diadoc_to_box_id || "")}" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
       </div>
-      <div class="wfg-field" style="grid-column:span 2">
-        <label class="wfg-label" for="edoSrc_${sid}_cert">Отпечаток сертификата КриптоПро</label>
-        <input id="edoSrc_${sid}_cert" type="text" value="${esc(item.cert_thumbprint || "")}" placeholder="Если пусто, сертификат выбирается при отправке" autocomplete="off" />
-      </div>
     </div>
     <div class="edo-source-actions">
       <button type="button" onclick="saveSupplyEdoSourceSettings(${sid})">Сохранить</button>
@@ -25665,10 +25661,6 @@ function _edoSourceFormHtml(sources) {
         <label class="wfg-label" for="edoNewToBox">Ящик перевозчика</label>
         <input id="edoNewToBox" type="text" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
       </div>
-      <div class="wfg-field" style="grid-column:span 2">
-        <label class="wfg-label" for="edoNewCert">Отпечаток сертификата КриптоПро</label>
-        <input id="edoNewCert" type="text" placeholder="Если пусто, сертификат выбирается при отправке" autocomplete="off" />
-      </div>
     </div>
     <div class="edo-source-form-actions">
       <button type="button" onclick="saveNewEdoSourceSettings()">Сохранить</button>
@@ -25719,7 +25711,7 @@ async function saveNewEdoSourceSettings() {
     diadoc_refresh_token: document.getElementById("edoNewRefresh")?.value.trim() || "",
     diadoc_from_box_id: document.getElementById("edoNewFromBox")?.value.trim() || "",
     diadoc_to_box_id: document.getElementById("edoNewToBox")?.value.trim() || "",
-    cert_thumbprint: document.getElementById("edoNewCert")?.value.trim() || "",
+    cert_thumbprint: "",
   };
   if (!body.diadoc_client_id || !body.diadoc_client_secret) {
     _edoSetInfo("edoNewSourceInfo", "Укажите Client ID и Client Secret", false);
@@ -25772,7 +25764,7 @@ async function saveSupplyEdoSourceSettings(sourceId) {
     diadoc_client_id: _edoSourceField(sid, "clientId")?.value.trim() || "",
     diadoc_from_box_id: _edoSourceField(sid, "fromBox")?.value.trim() || "",
     diadoc_to_box_id: _edoSourceField(sid, "toBox")?.value.trim() || "",
-    cert_thumbprint: _edoSourceField(sid, "cert")?.value.trim() || "",
+    cert_thumbprint: "",
   };
   const secret = _edoSourceField(sid, "secret")?.value || "";
   const refresh = _edoSourceField(sid, "refresh")?.value || "";
@@ -25971,7 +25963,7 @@ async function openOzonEdoSendModal(supplyOrderId, docType, source) {
     if (_ozonEdoSource === "wb-diadoc") {
       const pack = await fetch("/api/supply-edo-source-settings", { headers: jsonHeaders() }).then((r) => r.json()).catch(() => ({}));
       const settings = (pack.items || []).find((row) => Number(row.id || row.source_id) === Number(_wbEdoSourceId)) || {};
-      preferred = String(settings.cert_thumbprint || "").replace(/\s+/g, "").toUpperCase();
+      preferred = "";
       const ready = !!(
         settings.is_enabled
         && settings.diadoc_client_id
