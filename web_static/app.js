@@ -47687,17 +47687,18 @@ function _expenseBotGroupLabel(group) {
 function renderExpenseBotGroups() {
   const box = document.getElementById("expenseBotGroupsList");
   const sel = document.getElementById("expenseBotReminderGroup");
-  const groups = Array.isArray(_expenseBotGroups) ? _expenseBotGroups : [];
+  const groups = (Array.isArray(_expenseBotGroups) ? _expenseBotGroups : []).filter(
+    (g) => g.bot_present && g.is_admin
+  );
   if (box) {
     if (!groups.length) {
       box.innerHTML = `<div class="small muted">Групп пока нет. Добавьте бота в группу и сделайте его администратором — она появится здесь.</div>`;
     } else {
       box.innerHTML = groups.map((g) => {
-        const status = g.bot_present ? "" : " · бота сейчас нет в группе";
         return `<label class="bots-expense-group-row">
           <input type="checkbox" ${g.is_allowed ? "checked" : ""}
                  onchange="toggleExpenseBotGroupAllowed(${Number(g.id) || 0}, this.checked)" />
-          <span>${esc(_expenseBotGroupLabel(g))}${esc(status)}</span>
+          <span>${esc(_expenseBotGroupLabel(g))}</span>
         </label>`;
       }).join("");
     }

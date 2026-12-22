@@ -29,6 +29,7 @@ def test_expense_section_has_logistics_style_picker_and_three_reminder_tabs() ->
     assert "Разрешите боту групповые чаты" not in settings
     assert "укажите её chat_id" not in settings
     assert "Напоминания уходят только в отмеченные группы" not in settings
+    assert "бота сейчас нет в группе" not in JS
     category = HTML.split('id="expenseBotAddCategoryModal"', 1)[1].split('id="expenseBotAddEntryModal"', 1)[0]
     entry = HTML.split('id="expenseBotAddEntryModal"', 1)[1].split('id="section-profile"', 1)[0]
     for block in (settings, category, entry):

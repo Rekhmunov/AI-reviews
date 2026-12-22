@@ -157,8 +157,9 @@ def test_settings_list_keeps_only_real_admin_groups(monkeypatch) -> None:
     admin_chat = -424243
     member_chat = -424244
     manual_chat = -424245
+    gone_chat = -424246
     with repo._connect() as conn:
-        for chat_id in (admin_chat, member_chat, manual_chat):
+        for chat_id in (admin_chat, member_chat, manual_chat, gone_chat):
             conn.execute(
                 repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
                 (owner, chat_id),
@@ -191,11 +192,20 @@ def test_settings_list_keeps_only_real_admin_groups(monkeypatch) -> None:
         rem.refresh_group_admin_status(
             repo, owner_user_id=owner, token="token", chat_id=chat_id
         )
+    rem.upsert_group(
+        repo,
+        owner_user_id=owner,
+        chat_id=gone_chat,
+        title="Новости Glosix",
+        bot_present=False,
+        is_admin=True,
+    )
     visible = rem.list_groups(repo, owner_user_id=owner, admin_only=True)
     visible_ids = {int(item["chat_id"]) for item in visible}
     assert admin_chat in visible_ids
     assert member_chat not in visible_ids
     assert manual_chat not in visible_ids
+    assert gone_chat not in visible_ids
     admin = rem.get_group_by_chat(repo, owner_user_id=owner, chat_id=admin_chat)
     assert admin and admin["is_admin"] is True
     member = rem.get_group_by_chat(repo, owner_user_id=owner, chat_id=member_chat)
@@ -208,7 +218,7 @@ def test_settings_list_keeps_only_real_admin_groups(monkeypatch) -> None:
     except ValueError as exc:
         assert "не администратор" in str(exc)
     with repo._connect() as conn:
-        for chat_id in (admin_chat, member_chat, manual_chat):
+        for chat_id in (admin_chat, member_chat, manual_chat, gone_chat):
             conn.execute(
                 repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
                 (owner, chat_id),
