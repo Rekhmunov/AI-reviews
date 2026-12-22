@@ -49,8 +49,9 @@ def test_edo_settings_pane_is_per_cabinet() -> None:
     assert "Ящик отправителя" not in JS.split("function _edoSourceFormHtml", 1)[1].split("function openEdoSourceForm", 1)[0]
     assert 'id="newLegalDiadocBoxId"' in HTML
     assert "Ящик отправителя" in HTML
-    assert 'id="newDriverCarrierBoxId"' in HTML
-    assert "Ящик перевозчика" in HTML
+    assert 'id="newDriverCarrierBoxId"' not in HTML
+    assert "Ящик перевозчика" not in HTML
+    assert 'id="newDriverCarrierFnsId"' in HTML
     assert "_diadoc_sender_box_for_record" in WEB
     helper = WEB.split("def _diadoc_sender_box_for_record", 1)[1].split("@app.get", 1)[0]
     assert "diadoc_sender_box_for_record" in helper
@@ -63,6 +64,9 @@ def test_edo_settings_pane_is_per_cabinet() -> None:
 def test_carrier_box_can_be_resolved_from_fns_id() -> None:
     assert KonturDiadocClient.normalize_fns_participant_id(
         "2beedde552c8618469998cf1783067f148f"
+    ) == "2BE-edde552c8618469998cf1783067f148f"
+    assert KonturDiadocClient.normalize_fns_participant_id(
+        "2BE-edde552c8618469998cf1783067f148f"
     ) == "2BE-edde552c8618469998cf1783067f148f"
     assert KonturDiadocClient.normalize_fns_participant_id("2BM-1839264655-732644841") == (
         "2BM-1839264655-732644841"
