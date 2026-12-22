@@ -1141,6 +1141,8 @@ def build_ozon_etrn_xml(
     cargo_name: str = "",
     cargo_kg: int | float | None = None,
     cargo_mark_ids: list[str] | None = None,
+    tare_code: str = "",
+    waybill_uid: str = "",
     now: datetime | None = None,
 ) -> bytes:
     """Build formal eTrN title-1 XML draft bytes (UTF-8)."""
@@ -1293,18 +1295,22 @@ def build_ozon_etrn_xml(
         ДатИнфГО=date_ru,
         ВрИнфГО=time_ru,
     )
-    sod = _el(
-        doc,
-        "СодИнфГО",
-        СодОпер=(
+    sod_attrs = {
+        "СодОпер": (
             "Лицом, осуществляющим погрузку груза, при указанных обстоятельствах "
             "передан водителю груз с указанными характеристиками"
         ),
-        НомерТрН=supply_num or "Без номера",
-        ДатаТрН=date_ru,
-        НомЗак=supply_num or "Без номера",
-        ДатаЗак=date_ru,
-    )
+        "НомерТрН": supply_num or "Без номера",
+        "ДатаТрН": date_ru,
+        "НомЗак": supply_num or "Без номера",
+        "ДатаЗак": date_ru,
+    }
+    # УИД_ТрН выдаёт ГИС ЭПД. В титуле 1 поле необязательное: свой UUID
+    # сюда не подставляем. Если оператор уже выдал УИД, пишем его как есть.
+    uid = str(waybill_uid or "").strip()
+    if uid:
+        sod_attrs = {"УИД_ТрН": uid, **sod_attrs}
+    sod = _el(doc, "СодИнфГО", **sod_attrs)
 
     # --- СвГО ---
     sv_go = _el(sod, "СвГО", ГОЭксп="0")
@@ -1348,13 +1354,24 @@ def build_ozon_etrn_xml(
     # КолМестГр = число транспортных грузомест (паллет), если они есть в Ozon.
     # Ozon FBS: ID каждого ГМ (container_id) → Марк; иначе «Отсутствует».
     sv_gruz = _el(sod, "СвГруз")
+    # ВидТар по умолчанию «00» (нет тары) — так собирается эТрН Ozon.
+    # WB FBS принимает только короб 4G или паллету 8A, один тип на накладную.
+    tare = str(tare_code or "").strip().upper()
+    if tare not in ("4G", "8A"):
+        tare = "00"
+    if tare == "8A":
+        packing_label = "Паллеты"
+    elif tare == "4G":
+        packing_label = "Коробки"
+    else:
+        packing_label = "Паллеты" if int(cargo.get("pallets") or 0) > 0 else "Коробки"
     op = _el(
         sv_gruz,
         "ОпГруз",
         НаимГруз=cargo["cargo_name"],
         СостГруз="Без повреждений",
-        СпУпак="Паллеты" if int(cargo.get("pallets") or 0) > 0 else "Коробки",
-        ВидТар="00",
+        СпУпак=packing_label,
+        ВидТар=tare,
         КолМестГр=str(cargo["total_places"]),
         УчГосСист="0",
     )

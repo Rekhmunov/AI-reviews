@@ -175,10 +175,57 @@ def format_ozon_fbs_waybill_number(doc_number: object) -> str:
     return f"{num} FBS"
 
 
+# Грузополучатель FBS на российские точки WB — ООО «РВБ».
+# Реквизиты из карточки, которую публикует Wildberries.
+WB_RVB_CONSIGNEE_NAME = 'ООО "РВБ"'
+WB_RVB_CONSIGNEE_INN = "9714053621"
+WB_RVB_CONSIGNEE_KPP = "507401001"
+WB_RVB_CONSIGNEE_ADDRESS = (
+    "142181, Московская область, г.о. Подольск, д. Коледино, "
+    "тер. Индустриальный Парк Коледино, д. 6 стр. 1"
+)
+WB_RVB_CONSIGNEE_ADDR_FIELDS: dict[str, str] = {
+    "Индекс": "142181",
+    "КодРегион": "50",
+    "Район": "г.о. Подольск",
+    "НаселПункт": "д. Коледино",
+    "Улица": "тер. Индустриальный Парк Коледино",
+    "Дом": "6",
+    "Корпус": "стр. 1",
+    "raw": WB_RVB_CONSIGNEE_ADDRESS,
+}
+
+
+def _is_wb_fbs_platform(record: dict[str, Any]) -> bool:
+    plat = str(record.get("fbs_platform") or "").strip().lower()
+    return plat in ("wb", "wildberries", "wb_fbs")
+
+
+def wb_fbs_tare_code(packing_type: object) -> str:
+    """Один тип грузоместа для эТрН WB FBS: паллета 8A или короб 4G."""
+    packing = str(packing_type or "").strip().lower()
+    if "палл" in packing or "pallet" in packing:
+        return "8A"
+    return "4G"
+
+
+def wb_rvb_consignee() -> dict[str, Any]:
+    return {
+        "name": WB_RVB_CONSIGNEE_NAME,
+        "inn": WB_RVB_CONSIGNEE_INN,
+        "kpp": WB_RVB_CONSIGNEE_KPP,
+        "edo_guid": "",
+        "address": WB_RVB_CONSIGNEE_ADDRESS,
+        "addr_fields": dict(WB_RVB_CONSIGNEE_ADDR_FIELDS),
+    }
+
+
 def build_ttn_cargoes_json(record: dict[str, Any]) -> dict[str, Any]:
     places = max(1, _as_int(record.get("cargo_places"), default=1))
     packing = str(record.get("packing_type") or "").strip().lower()
-    if any(token in packing for token in ("короб", "box")) and "палл" not in packing:
+    if _is_wb_fbs_platform(record):
+        cargo_type = "PALLET" if wb_fbs_tare_code(packing) == "8A" else "BOX"
+    elif any(token in packing for token in ("короб", "box")) and "палл" not in packing:
         cargo_type = "BOX"
     else:
         cargo_type = "PALLET"
@@ -393,7 +440,17 @@ def collect_ttn_doc_context(
         "loader_name": loader_name,
         "shipper_phone": str(le.get("phone") or "").strip(),
         "legal_entities": list(repository.list_supply_legal_entities(user_id=owner_id) or []),
-        "consignee": _consignee_payload(consignee_party),
+        "consignee": (
+            wb_rvb_consignee()
+            if _is_wb_fbs_platform(record)
+            else _consignee_payload(consignee_party)
+        ),
+        "tare_code": (
+            wb_fbs_tare_code(record.get("packing_type"))
+            if _is_wb_fbs_platform(record)
+            else ""
+        ),
+        "waybill_uid": str(record.get("waybill_uid") or record.get("etrn_uid") or "").strip(),
         "cargo_name": str(record.get("cargo_description") or "").strip() or "Груз",
         "cargo_kg": _as_kg(record.get("cargo_weight")),
         "doc_number": doc_number,
@@ -464,6 +521,8 @@ def build_ttn_etrn_xml(
         consignee=ctx["consignee"],
         cargo_name=ctx["cargo_name"],
         cargo_kg=ctx["cargo_kg"],
+        tare_code=str(ctx.get("tare_code") or ""),
+        waybill_uid=str(ctx.get("waybill_uid") or ""),
     )
     short = ctx["supplier_short"]
     num = ctx["doc_number"] or record.get("id")
