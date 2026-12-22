@@ -29,6 +29,8 @@ def test_edo_settings_pane_is_per_cabinet() -> None:
     assert "edoSourceSettingsList" in pane
     assert "Добавить источник" in pane
     assert "openEdoSourceForm" in JS
+    assert "edo-new-source-cb" in JS
+    assert "edoNewSourceId" not in JS
     assert "edoApiKey" not in pane
     assert "edoDiadocLogin" not in pane
     assert "/api/supply-edo-source-settings" in JS

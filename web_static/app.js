@@ -25624,21 +25624,25 @@ let _edoAvailableSources = [];
 let _edoConfiguredIds = new Set();
 
 function _edoSourceFormHtml(sources) {
-  const options = sources.map((src) => {
+  const checks = sources.map((src) => {
+    const sid = Number(src.id);
     const mp = String(src.marketplace || "") === "ozon" ? "Ozon FBS" : "WB FBS";
-    return `<option value="${Number(src.id)}">${esc(src.name || ("Кабинет " + src.id))} · ${esc(mp)}</option>`;
+    return `<label class="edo-source-check">
+      <input type="checkbox" class="edo-new-source-cb small-check" value="${sid}" />
+      <span>${esc(src.name || ("Кабинет " + sid))} · ${esc(mp)}</span>
+    </label>`;
   }).join("");
   return `
     <div class="edo-source-card-head">
       <div>
         <h5 class="edo-source-card-title">Новый источник</h5>
-        <p class="edo-source-card-meta">Выберите кабинет и заполните доступ в Диадок</p>
+        <p class="edo-source-card-meta">Отметьте кабинеты и заполните доступ в Диадок</p>
       </div>
     </div>
     <div class="worker-form-grid">
       <div class="wfg-field" style="grid-column:span 2">
-        <label class="wfg-label" for="edoNewSourceId">Источник</label>
-        <select id="edoNewSourceId">${options}</select>
+        <span class="wfg-label">Источник</span>
+        <div class="edo-source-checks" role="group" aria-label="Кабинеты">${checks}</div>
       </div>
       <div class="wfg-field">
         <label class="wfg-label" for="edoNewClientId">Client ID</label>
@@ -25700,9 +25704,11 @@ function closeEdoSourceForm() {
 window.closeEdoSourceForm = closeEdoSourceForm;
 
 async function saveNewEdoSourceSettings() {
-  const sid = Number(document.getElementById("edoNewSourceId")?.value || 0);
-  if (!sid) {
-    _edoSetInfo("edoNewSourceInfo", "Выберите источник", false);
+  const ids = [...document.querySelectorAll(".edo-new-source-cb:checked")]
+    .map((el) => Number(el.value || 0))
+    .filter((id) => id > 0);
+  if (!ids.length) {
+    _edoSetInfo("edoNewSourceInfo", "Отметьте хотя бы один кабинет", false);
     return;
   }
   _edoSetInfo("edoNewSourceInfo", "Сохранение…");
@@ -25719,13 +25725,16 @@ async function saveNewEdoSourceSettings() {
     _edoSetInfo("edoNewSourceInfo", "Укажите Client ID и Client Secret", false);
     return;
   }
-  const res = await fetch(`/api/supply-edo-source-settings/${sid}`, {
-    method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
-  }).catch(() => null);
-  const data = await res?.json().catch(() => ({})) || {};
-  if (!res || !res.ok) {
-    _edoSetInfo("edoNewSourceInfo", data.detail || "Ошибка сохранения", false);
-    return;
+  for (const sid of ids) {
+    const res = await fetch(`/api/supply-edo-source-settings/${sid}`, {
+      method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => ({})) || {};
+    if (!res || !res.ok) {
+      _edoSetInfo("edoNewSourceInfo", data.detail || "Ошибка сохранения", false);
+      await loadSupplyEdoSettings();
+      return;
+    }
   }
   closeEdoSourceForm();
   await loadSupplyEdoSettings();
