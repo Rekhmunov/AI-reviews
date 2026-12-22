@@ -47,6 +47,35 @@ def _as_kg(value: object) -> float | None:
     return num if num > 0 else None
 
 
+def diadoc_sender_box_for_record(
+    entities: list[dict[str, Any]], record: dict[str, Any]
+) -> str:
+    """Ящик Диадока отправителя. У контрагента legal_entity_id — это не id юрлица."""
+    shipper_type = _party_kind(record.get("shipper_type"), default="le")
+    try:
+        le_id = int(record.get("legal_entity_id") or 0)
+    except (TypeError, ValueError):
+        le_id = 0
+    try:
+        source_id = int(record.get("fbs_source_id") or 0)
+    except (TypeError, ValueError):
+        source_id = 0
+    chosen: dict[str, Any] | None = None
+    if shipper_type == "le" and le_id > 0:
+        chosen = next((le for le in entities if int(le.get("id") or 0) == le_id), None)
+    if chosen is None and source_id > 0:
+        for le in entities:
+            binds = le.get("fbs_sources") if isinstance(le.get("fbs_sources"), list) else []
+            if any(
+                int(bind.get("source_id") or 0) == source_id
+                for bind in binds
+                if isinstance(bind, dict)
+            ):
+                chosen = le
+                break
+    return str((chosen or {}).get("diadoc_box_id") or "").strip()
+
+
 def _party_kind(value: object, *, default: str) -> str:
     raw = str(value or "").strip().lower()
     if raw in {"le", "legal", "legal_entity"}:

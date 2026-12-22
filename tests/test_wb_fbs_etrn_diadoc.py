@@ -52,6 +52,33 @@ def test_edo_settings_pane_is_per_cabinet() -> None:
     assert 'id="newDriverCarrierBoxId"' in HTML
     assert "Ящик перевозчика" in HTML
     assert "_diadoc_sender_box_for_record" in WEB
+    helper = WEB.split("def _diadoc_sender_box_for_record", 1)[1].split("@app.get", 1)[0]
+    assert "diadoc_sender_box_for_record" in helper
+    etrn = (ROOT / "review_processor" / "ttn_docs.py").read_text(encoding="utf-8")
+    xml_builder = etrn.split("def build_ttn_etrn_xml", 1)[1]
+    assert "diadoc_box_id" not in xml_builder
+    assert "def build_ttn_etrn_xml" in etrn
+
+
+def test_sender_box_ignores_contractor_id_collision() -> None:
+    from review_processor.ttn_docs import diadoc_sender_box_for_record
+
+    entities = [
+        {"id": 7, "diadoc_box_id": "box-wrong", "fbs_sources": []},
+        {"id": 3, "diadoc_box_id": "box-source", "fbs_sources": [{"source_id": 15}]},
+    ]
+    contractor_shipper = {
+        "shipper_type": "contractor",
+        "legal_entity_id": 7,
+        "fbs_source_id": 15,
+    }
+    assert diadoc_sender_box_for_record(entities, contractor_shipper) == "box-source"
+    legal_shipper = {
+        "shipper_type": "le",
+        "legal_entity_id": 7,
+        "fbs_source_id": 15,
+    }
+    assert diadoc_sender_box_for_record(entities, legal_shipper) == "box-wrong"
 
 
 def test_diadoc_oidc_uses_bearer() -> None:

@@ -30,12 +30,12 @@ def test_ui_has_carrier_ogrn_and_box_id_fields():
     assert 'id="newDriverCarrierOgrn"' in HTML
     assert 'id="newDriverCarrierBoxId"' in HTML
     assert "ОГРН / ОГРНИП" in HTML
-    assert "ID ящика Diadoc" in HTML
+    assert "Ящик перевозчика" in HTML
     assert '["carrier_ogrn", "ОГРН / ОГРНИП"]' in APP_JS
-    assert '["carrier_box_id", "ID ящика Diadoc"]' in APP_JS
+    assert '["carrier_box_id", "Ящик перевозчика"]' in APP_JS
     assert "newDriverCarrierOgrn" in APP_JS
     assert "newDriverCarrierBoxId" in APP_JS
-    assert "app.js?v=704" in HTML
+    assert "app.js?v=812" in HTML
 
 
 def test_web_models_accept_carrier_ogrn_box_id():

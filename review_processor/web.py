@@ -20783,19 +20783,10 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     def _diadoc_sender_box_for_record(owner_id: int, record: dict[str, object]) -> str:
         """FromBoxId: ящик Диадока юр. лица — грузоотправителя этой ТН."""
-        le_id = int(record.get("legal_entity_id") or 0)
-        source_id = int(record.get("fbs_source_id") or 0)
         entities = repository.list_supply_legal_entities(user_id=owner_id)
-        chosen: dict[str, object] | None = None
-        if le_id > 0:
-            chosen = next((le for le in entities if int(le.get("id") or 0) == le_id), None)
-        if chosen is None and source_id > 0:
-            for le in entities:
-                binds = le.get("fbs_sources") if isinstance(le.get("fbs_sources"), list) else []
-                if any(int(bind.get("source_id") or 0) == source_id for bind in binds if isinstance(bind, dict)):
-                    chosen = le
-                    break
-        return str((chosen or {}).get("diadoc_box_id") or "").strip()
+        from .ttn_docs import diadoc_sender_box_for_record
+
+        return diadoc_sender_box_for_record(entities, record)
 
     @app.get("/api/supply-edo-settings")
     def get_supply_edo_settings(request: Request) -> dict[str, object]:
