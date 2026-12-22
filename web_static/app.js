@@ -47760,7 +47760,7 @@ function renderExpenseBotReminders(items) {
     return `<tr>
       <td>${esc(it.schedule_label || "")}</td>
       <td>${esc(group)}</td>
-      <td>${esc(it.body || "")}</td>
+      <td class="bots-expense-reminder-text">${esc(it.body || "")}</td>
       <td>${esc(last)}</td>
       <td class="bots-expense-col-actions">
         <button type="button" class="secondary" onclick="toggleExpenseBotReminder(${id}, ${enabled ? "false" : "true"})">${enabled ? "Выключить" : "Включить"}</button>

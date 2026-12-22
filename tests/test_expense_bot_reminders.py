@@ -90,6 +90,64 @@ def test_dialog_message_still_reaches_expense_handler(monkeypatch) -> None:
     assert called["expense"] == 1
 
 
+def test_reminder_body_keeps_line_breaks_and_emoji() -> None:
+    text = "Напоминание ✅\n\nВторая строка\n😊 **как на сайте**"
+    assert rem.normalize_body(f"  {text}  ") == text
+
+
+def test_due_reminder_sends_the_saved_text(monkeypatch) -> None:
+    repo = ReviewRepository("postgresql://feedpilot:feedpilot@127.0.0.1:5432/feedpilot")
+    owner = 1
+    chat_id = -424247
+    body = "Напоминание ✅\n\nВторая строка\n😊"
+    rem.ensure_reminder_tables(repo)
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_reminders WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )
+    group = rem.upsert_group(
+        repo,
+        owner_user_id=owner,
+        chat_id=chat_id,
+        title="Текст",
+        bot_present=True,
+        is_admin=True,
+    )
+    rem.set_group_allowed(repo, owner_user_id=owner, group_id=int(group["id"]), is_allowed=True)
+    item = rem.create_reminder(
+        repo,
+        owner_user_id=owner,
+        chat_id=chat_id,
+        body=body,
+        kind="daily",
+        hour=10,
+        minute=0,
+    )
+    sent = []
+
+    monkeypatch.setattr(bot, "get_token", lambda *_a, **_k: "token")
+    monkeypatch.setattr(rem, "refresh_group_admin_status", lambda *_a, **_k: None)
+
+    def _send(*, token, chat_id, text):
+        sent.append((chat_id, text))
+        return {"ok": True}
+
+    monkeypatch.setattr(bot, "max_send_message", _send)
+    rem.send_due_reminders(repo, now=datetime(2026, 12, 22, 10, 0, tzinfo=MSK))
+    assert (chat_id, body) in sent
+    rem.delete_reminder(repo, owner_user_id=owner, reminder_id=int(item["id"]))
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
+            (owner, chat_id),
+        )
+
+
 def test_reminder_crud_requires_allowed_group() -> None:
     repo = ReviewRepository("postgresql://feedpilot:feedpilot@127.0.0.1:5432/feedpilot")
     owner = 1

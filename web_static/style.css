@@ -23081,6 +23081,11 @@ body.ttn-col-resizing {
 .bots-expense-table .muted {
   color: #94a3b8;
 }
+.bots-expense-reminder-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
 .bots-expense-modal {
   width: 100%;
 }

@@ -30,6 +30,10 @@ def test_expense_section_has_logistics_style_picker_and_three_reminder_tabs() ->
     assert "укажите её chat_id" not in settings
     assert "Напоминания уходят только в отмеченные группы" not in settings
     assert "бота сейчас нет в группе" not in JS
+    assert "bots-expense-reminder-text" in JS
+    css = (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
+    assert ".bots-expense-reminder-text" in css
+    assert "white-space: pre-wrap" in css.split(".bots-expense-reminder-text", 1)[1][:180]
     category = HTML.split('id="expenseBotAddCategoryModal"', 1)[1].split('id="expenseBotAddEntryModal"', 1)[0]
     entry = HTML.split('id="expenseBotAddEntryModal"', 1)[1].split('id="section-profile"', 1)[0]
     for block in (settings, category, entry):
