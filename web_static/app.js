@@ -3125,7 +3125,7 @@ const _CARRIER_FIELDS = [
   ["carrier_phone", "Телефон"],
   ["carrier_fns_id", "FNSId"],
   ["carrier_ogrn", "ОГРН / ОГРНИП"],
-  ["carrier_box_id", "ID ящика Diadoc"],
+  ["carrier_box_id", "Ящик перевозчика"],
   ["carrier_addr_index", "Индекс"],
   ["carrier_addr_region_code", "Код региона"],
   ["carrier_addr_district", "Район"],
@@ -4293,7 +4293,7 @@ function _readNewLegalAddrFields() {
 function _clearNewLegalFormFields() {
   [
     "newLegalShortName", "newLegalFullName", "newLegalRequisites", "newLegalSignatories",
-    "newLegalInPerson", "newLegalBasis", "newLegalPhone", "newLegalEdoId",
+    "newLegalInPerson", "newLegalBasis", "newLegalPhone", "newLegalEdoId", "newLegalDiadocBoxId",
     "newLegalAddrIndex", "newLegalAddrRegion", "newLegalAddrDistrict", "newLegalAddrCity",
     "newLegalAddrSettlement", "newLegalAddrStreet", "newLegalAddrHouse", "newLegalAddrCorpus", "newLegalAddrFlat",
     "newLegalAddrFias",
@@ -4309,7 +4309,7 @@ function _sstEditFieldHtml({ attr, label, value, span = 1, extra = "" }) {
   </div>`;
 }
 
-function _sstAddrEditFieldsHtml(item, dataAttr, { includeEdoId = false } = {}) {
+function _sstAddrEditFieldsHtml(item, dataAttr, { includeEdoId = false, includeDiadocBox = false } = {}) {
   const specs = [
     ["addr_index", "Индекс", 1, 'inputmode="numeric" maxlength="6" placeholder="101000"'],
     ["addr_region_code", "Код региона", 1, 'inputmode="numeric" maxlength="2" placeholder="77"'],
@@ -4333,7 +4333,13 @@ function _sstAddrEditFieldsHtml(item, dataAttr, { includeEdoId = false } = {}) {
     value: item.edo_id,
     span: 2,
     extra: 'maxlength="80" placeholder="2BM-…"',
-  });
+  }) + (includeDiadocBox ? _sstEditFieldHtml({
+    attr: 'data-field="diadoc_box_id"',
+    label: "Ящик отправителя",
+    value: item.diadoc_box_id,
+    span: 2,
+    extra: 'maxlength="80" placeholder="GUID ящика Диадока"',
+  }) : "");
 }
 
 function _sstPartyEditPanelHtml(item, kind) {
@@ -4365,7 +4371,7 @@ function _sstPartyEditPanelHtml(item, kind) {
       <section class="sst-edit-section">
         <h5 class="sst-edit-section-title">${addrTitle} <span class="sst-edit-section-hint">поля эТрН</span></h5>
         <div class="sst-edit-grid">
-          ${_sstAddrEditFieldsHtml(item, addrAttr, { includeEdoId: true })}
+          ${_sstAddrEditFieldsHtml(item, addrAttr, { includeEdoId: true, includeDiadocBox: isLe })}
         </div>
       </section>
       ${isLe ? `<section class="sst-edit-section">
@@ -4382,7 +4388,7 @@ function _sstPartyEditPanelHtml(item, kind) {
 }
 
 function _legalAddrEditInputsHtml(item) {
-  return `<div class="sst-edit-grid">${_sstAddrEditFieldsHtml(item, "data-le-addr", { includeEdoId: true })}</div>`;
+  return `<div class="sst-edit-grid">${_sstAddrEditFieldsHtml(item, "data-le-addr", { includeEdoId: true, includeDiadocBox: true })}</div>`;
 }
 
 async function loadSupplyLegalEntities() {
@@ -4476,9 +4482,10 @@ async function saveEditLegalEntity(id) {
     return;
   }
   const edoId = panel.querySelector("[data-field='edo_id']")?.value.trim() || "";
+  const diadocBoxId = panel.querySelector("[data-field='diadoc_box_id']")?.value.trim() || "";
   const sigPayload = {
     short_name: short, full_name: full, requisites: req, signatories: sig,
-    in_person: inp, basis: bas, phone, edo_id: edoId, address: item?.address || "",
+    in_person: inp, basis: bas, phone, edo_id: edoId, diadoc_box_id: diadocBoxId, address: item?.address || "",
   };
   _LE_ADDR_FIELDS.forEach(([key]) => {
     sigPayload[key] = panel.querySelector(`[data-le-addr="${key}"]`)?.value.trim() || "";
@@ -4525,11 +4532,12 @@ async function saveSupplyLegalEntity() {
   const bas = document.getElementById("newLegalBasis")?.value.trim() || "";
   const phone = document.getElementById("newLegalPhone")?.value.trim() || "";
   const edoId = document.getElementById("newLegalEdoId")?.value.trim() || "";
+  const diadocBoxId = document.getElementById("newLegalDiadocBoxId")?.value.trim() || "";
   const info = document.getElementById("addLegalEntityInfo");
   if (!short) { if (info) { info.textContent = "Введите короткое название"; info.style.color = "#b91c1c"; } return; }
   const newSigPayload = {
     short_name: short, full_name: full, requisites: req, signatories: sig,
-    in_person: inp, basis: bas, phone, edo_id: edoId, address: "",
+    in_person: inp, basis: bas, phone, edo_id: edoId, diadoc_box_id: diadocBoxId, address: "",
     ..._readNewLegalAddrFields(),
     fbs_sources: _readWarehouseFbsSourcesFromDom(document.getElementById("newLegalFbsSources")),
   };
@@ -25564,10 +25572,6 @@ function _edoSetInfo(elId, text, ok) {
   el.style.color = ok === true ? "#16a34a" : ok === false ? "#b91c1c" : "#64748b";
 }
 
-function _edoSourceField(sourceId, name) {
-  return document.getElementById(`edoSrc_${sourceId}_${name}`);
-}
-
 function _edoSourceMarketplaceLabel(item) {
   return String(item?.marketplace || "") === "ozon" ? "Ozon FBS" : "WB FBS";
 }
@@ -25595,11 +25599,6 @@ function _edoGroupByClientId(items) {
   return groups;
 }
 
-function _edoSharedValue(items, key) {
-  const values = [...new Set((items || []).map((item) => String(item?.[key] || "").trim()))];
-  return values.length === 1 ? values[0] : null;
-}
-
 function _edoSourceCardHtml(group) {
   const items = Array.isArray(group?.items) ? group.items : [group];
   const primary = items[0] || {};
@@ -25609,33 +25608,7 @@ function _edoSourceCardHtml(group) {
   const markets = [...new Set(items.map(_edoSourceMarketplaceLabel))];
   const secretHint = primary.has_client_secret ? `Сохранён: ${primary.client_secret_preview || "••••"}` : "Не задан";
   const refreshHint = primary.has_refresh_token ? `Сохранён: ${primary.refresh_token_preview || "••••"}` : "Не задан";
-  const sharedFrom = _edoSharedValue(items, "diadoc_from_box_id");
-  const sharedTo = _edoSharedValue(items, "diadoc_to_box_id");
   const enabled = items.every((item) => !!item.is_enabled);
-  const fromFields = sharedFrom !== null
-    ? `<div class="wfg-field">
-        <label class="wfg-label" for="edoGrp_${sid}_fromBox">Ящик отправителя</label>
-        <input id="edoGrp_${sid}_fromBox" type="text" value="${esc(sharedFrom)}" placeholder="GUID ящика этого кабинета" autocomplete="off" />
-      </div>`
-    : items.map((item) => {
-        const itemId = Number(item.id || item.source_id || 0);
-        return `<div class="wfg-field">
-          <label class="wfg-label" for="edoSrc_${itemId}_fromBox">Ящик отправителя · ${esc(item.name || ("Кабинет " + itemId))}</label>
-          <input id="edoSrc_${itemId}_fromBox" type="text" value="${esc(item.diadoc_from_box_id || "")}" placeholder="GUID ящика этого кабинета" autocomplete="off" />
-        </div>`;
-      }).join("");
-  const toFields = sharedTo !== null
-    ? `<div class="wfg-field">
-        <label class="wfg-label" for="edoGrp_${sid}_toBox">Ящик перевозчика</label>
-        <input id="edoGrp_${sid}_toBox" type="text" value="${esc(sharedTo)}" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
-      </div>`
-    : items.map((item) => {
-        const itemId = Number(item.id || item.source_id || 0);
-        return `<div class="wfg-field">
-          <label class="wfg-label" for="edoSrc_${itemId}_toBox">Ящик перевозчика · ${esc(item.name || ("Кабинет " + itemId))}</label>
-          <input id="edoSrc_${itemId}_toBox" type="text" value="${esc(item.diadoc_to_box_id || "")}" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
-        </div>`;
-      }).join("");
   return `<article class="edo-source-card" data-primary-id="${sid}" data-source-ids="${sourceIds.join(",")}">
     <div class="edo-source-card-head">
       <div>
@@ -25662,8 +25635,6 @@ function _edoSourceCardHtml(group) {
         <input id="edoGrp_${sid}_refresh" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
         <span class="small" style="color:#64748b">${esc(refreshHint)}</span>
       </div>
-      ${fromFields}
-      ${toFields}
     </div>
     <div class="edo-source-actions">
       <button type="button" onclick="saveSupplyEdoSourceSettings(${sid})">Сохранить</button>
@@ -25720,14 +25691,6 @@ function _edoSourceFormHtml(sources) {
         <input id="edoNewRefresh" type="password" autocomplete="new-password" />
         <span class="small" style="color:#64748b">Нужен, чтобы сервер сам получал доступ к API. Client ID и Secret токен не заменяют.</span>
       </div>
-      <div class="wfg-field">
-        <label class="wfg-label" for="edoNewFromBox">Ящик отправителя</label>
-        <input id="edoNewFromBox" type="text" placeholder="GUID ящика этого кабинета" autocomplete="off" />
-      </div>
-      <div class="wfg-field">
-        <label class="wfg-label" for="edoNewToBox">Ящик перевозчика</label>
-        <input id="edoNewToBox" type="text" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
-      </div>
     </div>
     <div class="edo-source-form-actions">
       <button type="button" onclick="saveNewEdoSourceSettings()">Сохранить</button>
@@ -25776,8 +25739,6 @@ async function saveNewEdoSourceSettings() {
     diadoc_client_id: document.getElementById("edoNewClientId")?.value.trim() || "",
     diadoc_client_secret: document.getElementById("edoNewSecret")?.value.trim() || "",
     diadoc_refresh_token: document.getElementById("edoNewRefresh")?.value.trim() || "",
-    diadoc_from_box_id: document.getElementById("edoNewFromBox")?.value.trim() || "",
-    diadoc_to_box_id: document.getElementById("edoNewToBox")?.value.trim() || "",
     cert_thumbprint: "",
   };
   if (!body.diadoc_client_id || !body.diadoc_client_secret) {
@@ -25835,8 +25796,6 @@ async function saveSupplyEdoSourceSettings(sourceId) {
   const infoId = `edoGrp_${sid}_info`;
   const ids = _edoCardSourceIds(sid);
   _edoSetInfo(infoId, "Сохранение…");
-  const sharedFrom = _edoGroupField(sid, "fromBox");
-  const sharedTo = _edoGroupField(sid, "toBox");
   const secret = _edoGroupField(sid, "secret")?.value || "";
   const refresh = _edoGroupField(sid, "refresh")?.value || "";
   const clientId = _edoGroupField(sid, "clientId")?.value.trim() || "";
@@ -25845,8 +25804,6 @@ async function saveSupplyEdoSourceSettings(sourceId) {
     const body = {
       is_enabled: enabled,
       diadoc_client_id: clientId,
-      diadoc_from_box_id: (sharedFrom || _edoSourceField(memberId, "fromBox"))?.value.trim() || "",
-      diadoc_to_box_id: (sharedTo || _edoSourceField(memberId, "toBox"))?.value.trim() || "",
       cert_thumbprint: "",
     };
     if (secret.trim()) body.diadoc_client_secret = secret.trim();

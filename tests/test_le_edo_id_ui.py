@@ -27,7 +27,8 @@ def test_le_edo_id_form_under_fias() -> None:
     assert "newContractorEdoId" in JS
     assert 'data-field="edo_id"' in JS
     assert "includeEdoId: true" in JS
-    assert "{ includeEdoId = false }" in JS
+    assert "includeEdoId = false" in JS
+    assert "includeDiadocBox = false" in JS
 
 
 def test_le_edo_id_persisted_in_api_and_repo() -> None:
