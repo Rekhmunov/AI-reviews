@@ -25568,52 +25568,119 @@ function _edoSourceField(sourceId, name) {
   return document.getElementById(`edoSrc_${sourceId}_${name}`);
 }
 
-function _edoSourceCardHtml(item) {
-  const sid = Number(item.id || item.source_id || 0);
-  const mp = String(item.marketplace || "") === "ozon" ? "Ozon FBS" : "WB FBS";
-  const secretHint = item.has_client_secret ? `Сохранён: ${item.client_secret_preview || "••••"}` : "Не задан";
-  const refreshHint = item.has_refresh_token ? `Сохранён: ${item.refresh_token_preview || "••••"}` : "Не задан";
-  return `<article class="edo-source-card" data-source-id="${sid}">
+function _edoSourceMarketplaceLabel(item) {
+  return String(item?.marketplace || "") === "ozon" ? "Ozon FBS" : "WB FBS";
+}
+
+function _edoGroupByClientId(items) {
+  const groups = [];
+  const byClient = new Map();
+  for (const item of items || []) {
+    const sid = Number(item.id || item.source_id || 0);
+    if (!sid) continue;
+    const clientId = String(item.diadoc_client_id || "").trim();
+    if (!clientId) {
+      groups.push({ primaryId: sid, clientId: "", items: [item] });
+      continue;
+    }
+    const existing = byClient.get(clientId);
+    if (existing) {
+      existing.items.push(item);
+      continue;
+    }
+    const group = { primaryId: sid, clientId, items: [item] };
+    byClient.set(clientId, group);
+    groups.push(group);
+  }
+  return groups;
+}
+
+function _edoSharedValue(items, key) {
+  const values = [...new Set((items || []).map((item) => String(item?.[key] || "").trim()))];
+  return values.length === 1 ? values[0] : null;
+}
+
+function _edoSourceCardHtml(group) {
+  const items = Array.isArray(group?.items) ? group.items : [group];
+  const primary = items[0] || {};
+  const sid = Number(group?.primaryId || primary.id || primary.source_id || 0);
+  const sourceIds = items.map((item) => Number(item.id || item.source_id || 0)).filter((id) => id > 0);
+  const names = items.map((item) => item.name || ("Кабинет " + Number(item.id || item.source_id || 0)));
+  const markets = [...new Set(items.map(_edoSourceMarketplaceLabel))];
+  const secretHint = primary.has_client_secret ? `Сохранён: ${primary.client_secret_preview || "••••"}` : "Не задан";
+  const refreshHint = primary.has_refresh_token ? `Сохранён: ${primary.refresh_token_preview || "••••"}` : "Не задан";
+  const sharedFrom = _edoSharedValue(items, "diadoc_from_box_id");
+  const sharedTo = _edoSharedValue(items, "diadoc_to_box_id");
+  const enabled = items.every((item) => !!item.is_enabled);
+  const fromFields = sharedFrom !== null
+    ? `<div class="wfg-field">
+        <label class="wfg-label" for="edoGrp_${sid}_fromBox">Ящик отправителя</label>
+        <input id="edoGrp_${sid}_fromBox" type="text" value="${esc(sharedFrom)}" placeholder="GUID ящика этого кабинета" autocomplete="off" />
+      </div>`
+    : items.map((item) => {
+        const itemId = Number(item.id || item.source_id || 0);
+        return `<div class="wfg-field">
+          <label class="wfg-label" for="edoSrc_${itemId}_fromBox">Ящик отправителя · ${esc(item.name || ("Кабинет " + itemId))}</label>
+          <input id="edoSrc_${itemId}_fromBox" type="text" value="${esc(item.diadoc_from_box_id || "")}" placeholder="GUID ящика этого кабинета" autocomplete="off" />
+        </div>`;
+      }).join("");
+  const toFields = sharedTo !== null
+    ? `<div class="wfg-field">
+        <label class="wfg-label" for="edoGrp_${sid}_toBox">Ящик перевозчика</label>
+        <input id="edoGrp_${sid}_toBox" type="text" value="${esc(sharedTo)}" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
+      </div>`
+    : items.map((item) => {
+        const itemId = Number(item.id || item.source_id || 0);
+        return `<div class="wfg-field">
+          <label class="wfg-label" for="edoSrc_${itemId}_toBox">Ящик перевозчика · ${esc(item.name || ("Кабинет " + itemId))}</label>
+          <input id="edoSrc_${itemId}_toBox" type="text" value="${esc(item.diadoc_to_box_id || "")}" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
+        </div>`;
+      }).join("");
+  return `<article class="edo-source-card" data-primary-id="${sid}" data-source-ids="${sourceIds.join(",")}">
     <div class="edo-source-card-head">
       <div>
-        <h5 class="edo-source-card-title">${esc(item.name || ("Кабинет " + sid))}</h5>
-        <p class="edo-source-card-meta">${esc(mp)}</p>
+        <h5 class="edo-source-card-title">${esc(names.join(" · "))}</h5>
+        <p class="edo-source-card-meta">${esc(markets.join(" · "))}</p>
       </div>
       <label class="small" style="display:flex;align-items:center;gap:8px;white-space:nowrap">
-        <input type="checkbox" id="edoSrc_${sid}_enabled" ${item.is_enabled ? "checked" : ""} />
+        <input type="checkbox" id="edoGrp_${sid}_enabled" ${enabled ? "checked" : ""} />
         Включено
       </label>
     </div>
     <div class="worker-form-grid">
       <div class="wfg-field">
-        <label class="wfg-label" for="edoSrc_${sid}_clientId">Client ID</label>
-        <input id="edoSrc_${sid}_clientId" type="text" value="${esc(item.diadoc_client_id || "")}" autocomplete="off" />
+        <label class="wfg-label" for="edoGrp_${sid}_clientId">Client ID</label>
+        <input id="edoGrp_${sid}_clientId" type="text" value="${esc(primary.diadoc_client_id || "")}" autocomplete="off" />
       </div>
       <div class="wfg-field">
-        <label class="wfg-label" for="edoSrc_${sid}_secret">Client Secret</label>
-        <input id="edoSrc_${sid}_secret" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
+        <label class="wfg-label" for="edoGrp_${sid}_secret">Client Secret</label>
+        <input id="edoGrp_${sid}_secret" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
         <span class="small" style="color:#64748b">${esc(secretHint)}</span>
       </div>
       <div class="wfg-field" style="grid-column:span 2">
-        <label class="wfg-label" for="edoSrc_${sid}_refresh">Refresh-токен</label>
-        <input id="edoSrc_${sid}_refresh" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
+        <label class="wfg-label" for="edoGrp_${sid}_refresh">Refresh-токен</label>
+        <input id="edoGrp_${sid}_refresh" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
         <span class="small" style="color:#64748b">${esc(refreshHint)}</span>
       </div>
-      <div class="wfg-field">
-        <label class="wfg-label" for="edoSrc_${sid}_fromBox">Ящик отправителя</label>
-        <input id="edoSrc_${sid}_fromBox" type="text" value="${esc(item.diadoc_from_box_id || "")}" placeholder="GUID ящика этого кабинета" autocomplete="off" />
-      </div>
-      <div class="wfg-field">
-        <label class="wfg-label" for="edoSrc_${sid}_toBox">Ящик перевозчика</label>
-        <input id="edoSrc_${sid}_toBox" type="text" value="${esc(item.diadoc_to_box_id || "")}" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
-      </div>
+      ${fromFields}
+      ${toFields}
     </div>
     <div class="edo-source-actions">
       <button type="button" onclick="saveSupplyEdoSourceSettings(${sid})">Сохранить</button>
       <button type="button" class="secondary" onclick="testSupplyEdoSourceSettings(${sid})">Проверить подключение</button>
-      <span id="edoSrc_${sid}_info" class="small"></span>
+      <span id="edoGrp_${sid}_info" class="small"></span>
     </div>
   </article>`;
+}
+
+function _edoGroupField(primaryId, name) {
+  return document.getElementById(`edoGrp_${primaryId}_${name}`);
+}
+
+function _edoCardSourceIds(primaryId) {
+  const card = document.querySelector(`.edo-source-card[data-primary-id="${primaryId}"]`);
+  const raw = String(card?.dataset?.sourceIds || primaryId || "");
+  return raw.split(",").map((part) => Number(part || 0)).filter((id) => id > 0);
 }
 
 let _edoAvailableSources = [];
@@ -25745,38 +25812,53 @@ async function loadSupplyEdoSettings() {
     return;
   }
   const items = Array.isArray(data.items) ? data.items : [];
-  _edoAvailableSources = Array.isArray(data.available) ? data.available : [];
+  const available = Array.isArray(data.available) ? data.available : [];
+  const seenAvailable = new Set();
+  _edoAvailableSources = available.filter((src) => {
+    const id = Number(src.id || 0);
+    if (!id || seenAvailable.has(id)) return false;
+    seenAvailable.add(id);
+    return true;
+  });
   _edoConfiguredIds = new Set(items.map((item) => Number(item.id || item.source_id || 0)));
-  if (!items.length) {
+  const groups = _edoGroupByClientId(items);
+  if (!groups.length) {
     list.innerHTML = '<p class="small" style="color:#64748b">Источники ЭДО ещё не добавлены.</p>';
   } else {
-    list.innerHTML = items.map(_edoSourceCardHtml).join("");
+    list.innerHTML = groups.map(_edoSourceCardHtml).join("");
   }
   _edoSetInfo("edoSettingsInfo", "");
 }
 
 async function saveSupplyEdoSourceSettings(sourceId) {
   const sid = Number(sourceId || 0);
-  const infoId = `edoSrc_${sid}_info`;
+  const infoId = `edoGrp_${sid}_info`;
+  const ids = _edoCardSourceIds(sid);
   _edoSetInfo(infoId, "Сохранение…");
-  const body = {
-    is_enabled: !!_edoSourceField(sid, "enabled")?.checked,
-    diadoc_client_id: _edoSourceField(sid, "clientId")?.value.trim() || "",
-    diadoc_from_box_id: _edoSourceField(sid, "fromBox")?.value.trim() || "",
-    diadoc_to_box_id: _edoSourceField(sid, "toBox")?.value.trim() || "",
-    cert_thumbprint: "",
-  };
-  const secret = _edoSourceField(sid, "secret")?.value || "";
-  const refresh = _edoSourceField(sid, "refresh")?.value || "";
-  if (secret.trim()) body.diadoc_client_secret = secret.trim();
-  if (refresh.trim()) body.diadoc_refresh_token = refresh.trim();
-  const res = await fetch(`/api/supply-edo-source-settings/${sid}`, {
-    method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
-  }).catch(() => null);
-  const data = await res?.json().catch(() => ({})) || {};
-  if (!res || !res.ok) {
-    _edoSetInfo(infoId, data.detail || "Ошибка сохранения", false);
-    return;
+  const sharedFrom = _edoGroupField(sid, "fromBox");
+  const sharedTo = _edoGroupField(sid, "toBox");
+  const secret = _edoGroupField(sid, "secret")?.value || "";
+  const refresh = _edoGroupField(sid, "refresh")?.value || "";
+  const clientId = _edoGroupField(sid, "clientId")?.value.trim() || "";
+  const enabled = !!_edoGroupField(sid, "enabled")?.checked;
+  for (const memberId of ids) {
+    const body = {
+      is_enabled: enabled,
+      diadoc_client_id: clientId,
+      diadoc_from_box_id: (sharedFrom || _edoSourceField(memberId, "fromBox"))?.value.trim() || "",
+      diadoc_to_box_id: (sharedTo || _edoSourceField(memberId, "toBox"))?.value.trim() || "",
+      cert_thumbprint: "",
+    };
+    if (secret.trim()) body.diadoc_client_secret = secret.trim();
+    if (refresh.trim()) body.diadoc_refresh_token = refresh.trim();
+    const res = await fetch(`/api/supply-edo-source-settings/${memberId}`, {
+      method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => ({})) || {};
+    if (!res || !res.ok) {
+      _edoSetInfo(infoId, data.detail || "Ошибка сохранения", false);
+      return;
+    }
   }
   _edoSetInfo(infoId, "Сохранено", true);
   await loadSupplyEdoSettings();
@@ -25784,9 +25866,10 @@ async function saveSupplyEdoSourceSettings(sourceId) {
 
 async function testSupplyEdoSourceSettings(sourceId) {
   const sid = Number(sourceId || 0);
-  const infoId = `edoSrc_${sid}_info`;
+  const infoId = `edoGrp_${sid}_info`;
+  const testId = _edoCardSourceIds(sid)[0] || sid;
   _edoSetInfo(infoId, "Проверка…");
-  const res = await fetch(`/api/supply-edo-source-settings/${sid}/test`, {
+  const res = await fetch(`/api/supply-edo-source-settings/${testId}/test`, {
     method: "POST", headers: jsonHeaders(),
   }).catch(() => null);
   const data = await res?.json().catch(() => ({})) || {};

@@ -14054,6 +14054,50 @@ class ReviewRepository:
                 (encrypt_secret(clean), _utc_now(), user_id, int(source_id)),
             )
 
+    def propagate_supply_edo_refresh_token(
+        self,
+        *,
+        user_id: int,
+        client_id: str,
+        previous_refresh: str,
+        refresh_token: str,
+    ) -> None:
+        """Keep cabinets that share one Client ID on the same rotated refresh token."""
+        cid = str(client_id or "").strip()
+        clean = str(refresh_token or "").strip()
+        previous = str(previous_refresh or "").strip()
+        if not cid or not clean or not previous or clean == previous:
+            return
+        with self._connect() as conn:
+            self._migrate_supply_tables(conn)
+            rows = conn.execute(
+                self._sql(
+                    """
+                    SELECT source_id, diadoc_refresh_token_encrypted
+                    FROM supply_edo_source_settings
+                    WHERE user_id = ? AND diadoc_client_id = ?
+                    """
+                ),
+                (user_id, cid),
+            ).fetchall()
+            now = _utc_now()
+            enc = encrypt_secret(clean)
+            for row in rows:
+                data = self._row_to_dict(row)
+                stored = decrypt_secret(str(data.get("diadoc_refresh_token_encrypted") or "")) or ""
+                if stored != previous:
+                    continue
+                conn.execute(
+                    self._sql(
+                        """
+                        UPDATE supply_edo_source_settings
+                        SET diadoc_refresh_token_encrypted = ?, updated_at = ?
+                        WHERE user_id = ? AND source_id = ?
+                        """
+                    ),
+                    (enc, now, user_id, int(data.get("source_id") or 0)),
+                )
+
     def list_ozon_edo_documents(self, *, user_id: int, supply_order_id: int) -> list[dict[str, Any]]:
         with self._connect() as conn:
             self._migrate_supply_tables(conn)

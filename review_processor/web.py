@@ -20812,6 +20812,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         from .ozon_fbs import is_ozon_fbs_source
 
         out: list[dict[str, object]] = []
+        seen: set[int] = set()
         for src in repository.list_supply_sources(user_id=owner_id):
             if not src.get("is_enabled"):
                 continue
@@ -20819,9 +20820,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             oz = is_ozon_fbs_source(src)
             if not wb and not oz:
                 continue
+            sid = int(src.get("id") or 0)
+            if sid <= 0 or sid in seen:
+                continue
+            seen.add(sid)
             out.append(
                 {
-                    "id": int(src.get("id") or 0),
+                    "id": sid,
                     "name": str(src.get("name") or ""),
                     "marketplace": "ozon" if oz and not wb else "wb",
                 }
@@ -20846,6 +20851,12 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         if current and current != str(previous or "").strip():
             repository.save_supply_edo_source_refresh_token(
                 user_id=owner_id, source_id=source_id, refresh_token=current
+            )
+            repository.propagate_supply_edo_refresh_token(
+                user_id=owner_id,
+                client_id=str(getattr(client, "client_id", "") or ""),
+                previous_refresh=str(previous or ""),
+                refresh_token=current,
             )
 
     @app.get("/api/supply-edo-source-settings")

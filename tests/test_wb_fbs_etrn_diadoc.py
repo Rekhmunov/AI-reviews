@@ -38,6 +38,9 @@ def test_edo_settings_pane_is_per_cabinet() -> None:
     assert "/api/supply-edo-source-settings" in JS
     assert "channel == \"diadoc\"" in WEB or 'send_channel == "diadoc"' in WEB
     assert "send_waybill_diadoc" in WEB
+    assert "function _edoGroupByClientId" in JS
+    assert "data-source-ids" in JS
+    assert "propagate_supply_edo_refresh_token" in WEB
 
 
 def test_diadoc_oidc_uses_bearer() -> None:
@@ -90,4 +93,51 @@ def test_source_edo_settings_are_isolated_and_masked() -> None:
         conn.execute(
             repo._sql("DELETE FROM supply_edo_source_settings WHERE user_id = ? AND source_id IN (?, ?)"),
             (1, 91001, 91002),
+        )
+
+
+def test_shared_client_id_refresh_rotates_for_every_cabinet() -> None:
+    import os
+
+    url = os.environ.get("APP_DB_URL") or "postgresql://feedpilot:feedpilot@127.0.0.1:5432/feedpilot"
+    try:
+        repo = ReviewRepository(url)
+        repo._ensure_supply_tables()
+    except Exception:
+        return
+    for source_id in (91011, 91012):
+        repo.upsert_supply_edo_source_settings(
+            user_id=1,
+            source_id=source_id,
+            is_enabled=True,
+            diadoc_client_id="shared-client",
+            diadoc_client_secret="secret-shared",
+            diadoc_refresh_token="refresh-old",
+            diadoc_from_box_id="box-a",
+        )
+    repo.upsert_supply_edo_source_settings(
+        user_id=1,
+        source_id=91013,
+        is_enabled=True,
+        diadoc_client_id="other-client",
+        diadoc_client_secret="secret-other",
+        diadoc_refresh_token="refresh-other",
+    )
+    repo.save_supply_edo_source_refresh_token(user_id=1, source_id=91011, refresh_token="refresh-new")
+    repo.propagate_supply_edo_refresh_token(
+        user_id=1,
+        client_id="shared-client",
+        previous_refresh="refresh-old",
+        refresh_token="refresh-new",
+    )
+    first = repo.get_supply_edo_source_settings(user_id=1, source_id=91011, include_secrets=True)
+    second = repo.get_supply_edo_source_settings(user_id=1, source_id=91012, include_secrets=True)
+    other = repo.get_supply_edo_source_settings(user_id=1, source_id=91013, include_secrets=True)
+    assert first["diadoc_refresh_token"] == "refresh-new"
+    assert second["diadoc_refresh_token"] == "refresh-new"
+    assert other["diadoc_refresh_token"] == "refresh-other"
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql("DELETE FROM supply_edo_source_settings WHERE user_id = ? AND source_id IN (?, ?, ?)"),
+            (1, 91011, 91012, 91013),
         )
