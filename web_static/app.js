@@ -47662,18 +47662,28 @@ function onExpenseBotTabChange() {
 window.onExpenseBotTabChange = onExpenseBotTabChange;
 
 function showExpenseBotReminderKind(kind) {
-  const next = kind === "weekly" || kind === "monthly" ? kind : "daily";
+  const next = kind === "once" || kind === "weekly" || kind === "monthly" ? kind : "daily";
   _expenseBotReminderKind = next;
-  ["daily", "weekly", "monthly"].forEach((key) => {
+  ["once", "daily", "weekly", "monthly"].forEach((key) => {
     const btn = document.getElementById(
-      key === "daily" ? "expenseBotReminderTabDaily"
-        : key === "weekly" ? "expenseBotReminderTabWeekly"
-          : "expenseBotReminderTabMonthly"
+      key === "once" ? "expenseBotReminderTabOnce"
+        : key === "daily" ? "expenseBotReminderTabDaily"
+          : key === "weekly" ? "expenseBotReminderTabWeekly"
+            : "expenseBotReminderTabMonthly"
     );
     if (btn) btn.classList.toggle("active", key === next);
   });
+  document.getElementById("expenseBotReminderOnceDateWrap")?.classList.toggle("hidden", next !== "once");
   document.getElementById("expenseBotReminderWeekdayWrap")?.classList.toggle("hidden", next !== "weekly");
   document.getElementById("expenseBotReminderMonthDayWrap")?.classList.toggle("hidden", next !== "monthly");
+  const dateInp = document.getElementById("expenseBotReminderOnceDate");
+  if (next === "once" && dateInp && !dateInp.value) {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    dateInp.value = `${yyyy}-${mm}-${dd}`;
+  }
   loadExpenseBotReminders();
 }
 window.showExpenseBotReminderKind = showExpenseBotReminderKind;
@@ -47806,6 +47816,13 @@ async function submitExpenseBotReminder() {
     hour: Number(parts[0]),
     minute: Number(parts[1]),
   };
+  if (payload.kind === "once") {
+    payload.once_date = String(document.getElementById("expenseBotReminderOnceDate")?.value || "");
+    if (!payload.once_date) {
+      _expenseBotSetInfo("expenseBotReminderInfo", "Укажите дату напоминания", "err");
+      return;
+    }
+  }
   if (payload.kind === "weekly") {
     payload.weekday = Number(document.getElementById("expenseBotReminderWeekday")?.value || 0);
   }
