@@ -25539,13 +25539,14 @@ window.showSuppliesSettingsTab = function(tab) {
 
 let _ozonEdoSupplyId = null;
 let _ozonEdoDocType = "etrn";
-let _ozonEdoSource = "ozon"; // ozon | ttn
+let _ozonEdoSource = "ozon"; // ozon | ttn | wb-diadoc
+let _wbEdoSourceId = 0;
 let _ozonEdoStatusSupplyId = null;
 let _ozonEdoStatusDocType = "";
 let _ozonEdoStatusSource = "ozon";
 
 function _edoApiBase(entityId, source) {
-  const src = source === "ttn" ? "ttn" : "ozon";
+  const src = source === "ttn" || source === "wb-diadoc" ? "ttn" : "ozon";
   return src === "ttn"
     ? `/api/supply-ttn-records/${entityId}`
     : `/api/ozon-supplies/${entityId}`;
@@ -25563,87 +25564,130 @@ function _edoSetInfo(elId, text, ok) {
   el.style.color = ok === true ? "#16a34a" : ok === false ? "#b91c1c" : "#64748b";
 }
 
-async function loadSupplyEdoSettings() {
-  const res = await fetch("/api/supply-edo-settings", { headers: jsonHeaders() }).catch(() => null);
-  if (!res || !res.ok) return;
-  const s = await res.json().catch(() => ({}));
-  const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ""; };
-  set("edoApiKey", "");
-  set("edoCertThumbprint", s.cert_thumbprint || "");
-  set("edoDiadocClientId", s.diadoc_client_id || "");
-  set("edoDiadocLogin", s.diadoc_login || "");
-  set("edoDiadocPassword", "");
-  set("edoDiadocFromBox", s.diadoc_from_box_id || "");
-  set("edoDiadocToBox", s.diadoc_to_box_id || "");
-  const en = document.getElementById("edoSettingsEnabled");
-  if (en) en.checked = !!s.is_enabled;
-  const prev = document.getElementById("edoApiKeyPreview");
-  if (prev) prev.textContent = s.has_api_key ? `Сохранён: ${s.api_key_preview || "••••"}` : "Ключ не задан";
-  const pwdPrev = document.getElementById("edoDiadocPasswordPreview");
-  if (pwdPrev) pwdPrev.textContent = s.has_diadoc_password ? `Сохранён: ${s.diadoc_password_preview || "••••"}` : "";
+function _edoSourceField(sourceId, name) {
+  return document.getElementById(`edoSrc_${sourceId}_${name}`);
 }
 
-async function saveSupplyEdoSettings() {
-  const info = "edoSettingsInfo";
-  _edoSetInfo(info, "Сохранение…");
-  const apiKey = document.getElementById("edoApiKey")?.value || "";
-  const diadocPassword = document.getElementById("edoDiadocPassword")?.value || "";
-  // URL-поля убраны из UI — боевые адреса Контура; сохранённый кастомный URL не затираем.
-  let apiUrl = "https://logist-api.kontur.ru/";
-  let diadocUrl = "https://diadoc-api.kontur.ru/";
-  try {
-    const cur = await fetch("/api/supply-edo-settings", { headers: jsonHeaders() })
-      .then((r) => (r && r.ok ? r.json() : null))
-      .catch(() => null);
-    if (cur?.api_url) apiUrl = String(cur.api_url);
-    if (cur?.diadoc_url) diadocUrl = String(cur.diadoc_url);
-  } catch (_) {}
-  const body = {
-    api_url: apiUrl,
-    diadoc_url: diadocUrl,
-    diadoc_client_id: document.getElementById("edoDiadocClientId")?.value.trim() || "",
-    diadoc_login: document.getElementById("edoDiadocLogin")?.value.trim() || "",
-    diadoc_from_box_id: document.getElementById("edoDiadocFromBox")?.value.trim() || "",
-    diadoc_to_box_id: document.getElementById("edoDiadocToBox")?.value.trim() || "",
-    cert_thumbprint: document.getElementById("edoCertThumbprint")?.value.trim() || "",
-    is_enabled: !!document.getElementById("edoSettingsEnabled")?.checked,
-  };
-  if (apiKey.trim()) body.api_key = apiKey.trim();
-  if (diadocPassword) body.diadoc_password = diadocPassword;
-  const res = await fetch("/api/supply-edo-settings", {
-    method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
-  }).catch(() => null);
+function _edoSourceCardHtml(item) {
+  const sid = Number(item.id || item.source_id || 0);
+  const mp = String(item.marketplace || "") === "ozon" ? "Ozon FBS" : "WB FBS";
+  const secretHint = item.has_client_secret ? `Сохранён: ${item.client_secret_preview || "••••"}` : "Не задан";
+  const refreshHint = item.has_refresh_token ? `Сохранён: ${item.refresh_token_preview || "••••"}` : "Не задан";
+  return `<article class="edo-source-card" data-source-id="${sid}">
+    <div class="edo-source-card-head">
+      <div>
+        <h5 class="edo-source-card-title">${esc(item.name || ("Кабинет " + sid))}</h5>
+        <p class="edo-source-card-meta">${esc(mp)}</p>
+      </div>
+      <label class="small" style="display:flex;align-items:center;gap:8px;white-space:nowrap">
+        <input type="checkbox" id="edoSrc_${sid}_enabled" ${item.is_enabled ? "checked" : ""} />
+        Включено
+      </label>
+    </div>
+    <div class="worker-form-grid">
+      <div class="wfg-field">
+        <label class="wfg-label" for="edoSrc_${sid}_clientId">Client ID</label>
+        <input id="edoSrc_${sid}_clientId" type="text" value="${esc(item.diadoc_client_id || "")}" autocomplete="off" />
+      </div>
+      <div class="wfg-field">
+        <label class="wfg-label" for="edoSrc_${sid}_secret">Client Secret</label>
+        <input id="edoSrc_${sid}_secret" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
+        <span class="small" style="color:#64748b">${esc(secretHint)}</span>
+      </div>
+      <div class="wfg-field" style="grid-column:span 2">
+        <label class="wfg-label" for="edoSrc_${sid}_refresh">Refresh-токен</label>
+        <input id="edoSrc_${sid}_refresh" type="password" placeholder="Оставьте пустым, чтобы не менять" autocomplete="new-password" />
+        <span class="small" style="color:#64748b">${esc(refreshHint)}</span>
+      </div>
+      <div class="wfg-field">
+        <label class="wfg-label" for="edoSrc_${sid}_fromBox">Ящик отправителя</label>
+        <input id="edoSrc_${sid}_fromBox" type="text" value="${esc(item.diadoc_from_box_id || "")}" placeholder="GUID ящика этого кабинета" autocomplete="off" />
+      </div>
+      <div class="wfg-field">
+        <label class="wfg-label" for="edoSrc_${sid}_toBox">Ящик перевозчика</label>
+        <input id="edoSrc_${sid}_toBox" type="text" value="${esc(item.diadoc_to_box_id || "")}" placeholder="GUID, если не задан у перевозчика" autocomplete="off" />
+      </div>
+      <div class="wfg-field" style="grid-column:span 2">
+        <label class="wfg-label" for="edoSrc_${sid}_cert">Отпечаток сертификата КриптоПро</label>
+        <input id="edoSrc_${sid}_cert" type="text" value="${esc(item.cert_thumbprint || "")}" placeholder="Если пусто, сертификат выбирается при отправке" autocomplete="off" />
+      </div>
+    </div>
+    <div class="edo-source-actions">
+      <button type="button" onclick="saveSupplyEdoSourceSettings(${sid})">Сохранить</button>
+      <button type="button" class="secondary" onclick="testSupplyEdoSourceSettings(${sid})">Проверить подключение</button>
+      <span id="edoSrc_${sid}_info" class="small"></span>
+    </div>
+  </article>`;
+}
+
+async function loadSupplyEdoSettings() {
+  const list = document.getElementById("edoSourceSettingsList");
+  if (!list) return;
+  list.innerHTML = '<p class="small" style="color:#64748b">Загрузка кабинетов…</p>';
+  const res = await fetch("/api/supply-edo-source-settings", { headers: jsonHeaders() }).catch(() => null);
+  const data = await res?.json().catch(() => ({})) || {};
   if (!res || !res.ok) {
-    const err = await res?.json().catch(() => ({})) || {};
-    _edoSetInfo(info, err.detail || "Ошибка сохранения", false);
+    list.innerHTML = "";
+    _edoSetInfo("edoSettingsInfo", data.detail || "Не удалось загрузить настройки ЭДО", false);
     return;
   }
-  _edoSetInfo(info, "Сохранено", true);
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (!items.length) {
+    list.innerHTML = '<p class="small" style="color:#64748b">Нет кабинетов FBS. Добавьте источник в Настройки → Источники.</p>';
+    return;
+  }
+  list.innerHTML = items.map(_edoSourceCardHtml).join("");
+  _edoSetInfo("edoSettingsInfo", "");
+}
+
+async function saveSupplyEdoSourceSettings(sourceId) {
+  const sid = Number(sourceId || 0);
+  const infoId = `edoSrc_${sid}_info`;
+  _edoSetInfo(infoId, "Сохранение…");
+  const body = {
+    is_enabled: !!_edoSourceField(sid, "enabled")?.checked,
+    diadoc_client_id: _edoSourceField(sid, "clientId")?.value.trim() || "",
+    diadoc_from_box_id: _edoSourceField(sid, "fromBox")?.value.trim() || "",
+    diadoc_to_box_id: _edoSourceField(sid, "toBox")?.value.trim() || "",
+    cert_thumbprint: _edoSourceField(sid, "cert")?.value.trim() || "",
+  };
+  const secret = _edoSourceField(sid, "secret")?.value || "";
+  const refresh = _edoSourceField(sid, "refresh")?.value || "";
+  if (secret.trim()) body.diadoc_client_secret = secret.trim();
+  if (refresh.trim()) body.diadoc_refresh_token = refresh.trim();
+  const res = await fetch(`/api/supply-edo-source-settings/${sid}`, {
+    method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
+  }).catch(() => null);
+  const data = await res?.json().catch(() => ({})) || {};
+  if (!res || !res.ok) {
+    _edoSetInfo(infoId, data.detail || "Ошибка сохранения", false);
+    return;
+  }
+  _edoSetInfo(infoId, "Сохранено", true);
   await loadSupplyEdoSettings();
 }
 
-async function testSupplyEdoSettings() {
-  const info = "edoSettingsInfo";
-  _edoSetInfo(info, "Проверка…");
-  const res = await fetch("/api/supply-edo-settings/test", { method: "POST", headers: jsonHeaders() }).catch(() => null);
+async function testSupplyEdoSourceSettings(sourceId) {
+  const sid = Number(sourceId || 0);
+  const infoId = `edoSrc_${sid}_info`;
+  _edoSetInfo(infoId, "Проверка…");
+  const res = await fetch(`/api/supply-edo-source-settings/${sid}/test`, {
+    method: "POST", headers: jsonHeaders(),
+  }).catch(() => null);
   const data = await res?.json().catch(() => ({})) || {};
-  if (!res || !res.ok) {
-    _edoSetInfo(info, data.detail || "Ошибка проверки", false);
+  if (!res || !res.ok || !data.ok) {
+    _edoSetInfo(infoId, data.detail || data.error || "Диадок не ответил", false);
     return;
   }
-  const lg = data.logistics || {};
-  const dd = data.diadoc || {};
-  const lgSkip = !lg.ok && /не задан/i.test(String(lg.error || ""));
-  const ddSkip = !dd.ok && /не настроен/i.test(String(dd.error || ""));
-  const parts = [
-    lg.ok ? "Логистика: OK" : `Логистика: ${lg.error || "ошибка"}`,
-    dd.ok ? "Диадок: OK" : `Диадок: ${dd.error || "не настроен"}`,
-  ];
-  let okFlag = false;
-  if (!lgSkip && !ddSkip) okFlag = !!(lg.ok && dd.ok);
-  else if (!lgSkip) okFlag = !!lg.ok;
-  else if (!ddSkip) okFlag = !!dd.ok;
-  _edoSetInfo(info, parts.join(" · "), okFlag);
+  _edoSetInfo(infoId, "Диадок: OK", true);
+}
+
+async function saveSupplyEdoSettings() {
+  return loadSupplyEdoSettings();
+}
+
+async function testSupplyEdoSettings() {
+  return loadSupplyEdoSettings();
 }
 
 function _ensureCadesPlugin() {
@@ -25782,7 +25826,7 @@ function _bytesToB64(bytes) {
 async function openOzonEdoSendModal(supplyOrderId, docType, source) {
   _ozonEdoSupplyId = supplyOrderId;
   _ozonEdoDocType = docType === "zakaz" ? "zakaz" : "etrn";
-  _ozonEdoSource = source === "ttn" ? "ttn" : "ozon";
+  _ozonEdoSource = source === "wb-diadoc" ? "wb-diadoc" : (source === "ttn" ? "ttn" : "ozon");
   const modal = document.getElementById("ozonEdoModal");
   if (!modal) return;
   const titleEl = document.getElementById("ozonEdoModalTitle");
@@ -25791,7 +25835,7 @@ async function openOzonEdoSendModal(supplyOrderId, docType, source) {
   if (docLabel) {
     docLabel.textContent = _ozonEdoDocType === "zakaz"
       ? "Заявка ЭЗЗ → Диадок"
-      : "эТрН → Контур.Логистика";
+      : (_ozonEdoSource === "wb-diadoc" ? "эТрН → Диадок" : "эТрН → Контур.Логистика");
   }
   const hiddenType = document.getElementById("ozonEdoDocType");
   if (hiddenType) hiddenType.value = _ozonEdoDocType;
@@ -25801,6 +25845,21 @@ async function openOzonEdoSendModal(supplyOrderId, docType, source) {
   if (sel) sel.innerHTML = '<option value="">Загрузка…</option>';
   let preferred = "";
   try {
+    if (_ozonEdoSource === "wb-diadoc") {
+      const pack = await fetch("/api/supply-edo-source-settings", { headers: jsonHeaders() }).then((r) => r.json()).catch(() => ({}));
+      const settings = (pack.items || []).find((row) => Number(row.id || row.source_id) === Number(_wbEdoSourceId)) || {};
+      preferred = String(settings.cert_thumbprint || "").replace(/\s+/g, "").toUpperCase();
+      const ready = !!(
+        settings.is_enabled
+        && settings.diadoc_client_id
+        && settings.has_client_secret
+        && settings.has_refresh_token
+        && settings.diadoc_from_box_id
+      );
+      if (!ready) {
+        _edoSetInfo("ozonEdoModalInfo", "Заполните Диадок этого кабинета в Поставки → Настройки → ЭДО", false);
+      }
+    } else {
     const settings = await fetch("/api/supply-edo-settings", { headers: jsonHeaders() }).then((r) => r.json()).catch(() => ({}));
     preferred = String(settings.cert_thumbprint || "").replace(/\s+/g, "").toUpperCase();
     const diadocReady = !!(
@@ -25816,6 +25875,7 @@ async function openOzonEdoSendModal(supplyOrderId, docType, source) {
       }
     } else if (!settings.is_enabled || !settings.has_api_key) {
       _edoSetInfo("ozonEdoModalInfo", "Для эТрН настройте API-ключ Контур.Логистика в Поставки → Настройки → ЭДО", false);
+    }
     }
   } catch (_) {}
   try {
@@ -25897,6 +25957,7 @@ async function confirmOzonEdoSend() {
         doc_type: docType,
         signature_base64: sigB64,
         xml_base64: prep.xml_base64,
+        channel: _ozonEdoSource === "wb-diadoc" ? "diadoc" : "",
       }),
     });
     const sendData = await sendRes.json().catch(() => ({}));
@@ -25914,7 +25975,7 @@ async function confirmOzonEdoSend() {
 async function openOzonEdoStatusModal(supplyOrderId, docType, source) {
   _ozonEdoStatusSupplyId = supplyOrderId;
   _ozonEdoStatusDocType = docType === "zakaz" || docType === "etrn" ? docType : "";
-  _ozonEdoStatusSource = source === "ttn" ? "ttn" : "ozon";
+  _ozonEdoStatusSource = source === "ttn" || source === "wb-diadoc" ? "ttn" : "ozon";
   const modal = document.getElementById("ozonEdoStatusModal");
   if (!modal) return;
   const titleEl = document.getElementById("ozonEdoStatusModalTitle");
@@ -37698,10 +37759,21 @@ function _wbFbsSupplyRowActionsHtml(supply) {
         Сформировать ТН
       </button>
       ${xmlItems}
+      ${ttnId > 0 ? `<button type="button" class="wb-fbs-row-menu-item" role="menuitem"
+              onclick="_wbFbsCloseRowMenus(); openWbFbsEtrnDiadocSend(${ttnId}, ${src})">
+        ${_wbFbsTtnXmlMenuIconHtml()}
+        Отправить в ЭДО эТрН
+      </button>` : ""}
       ${printItem}
     </div>
   </div>`;
 }
+
+function openWbFbsEtrnDiadocSend(ttnId, sourceId) {
+  _wbEdoSourceId = Number(sourceId || 0);
+  return openOzonEdoSendModal(Number(ttnId || 0), "etrn", "wb-diadoc");
+}
+window.openWbFbsEtrnDiadocSend = openWbFbsEtrnDiadocSend;
 
 async function wbFbsFormTtn(supplyId, sourceId) {
   const sid = String(supplyId || "").trim();

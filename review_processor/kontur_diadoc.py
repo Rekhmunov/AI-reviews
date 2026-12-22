@@ -4,8 +4,8 @@
 публично задокументирована отправка через Diadoc ``PostMessage``
 (TypeNamedId=LogisticsOrderRequest).
 
-Auth: classic ``V3/Authenticate?type=password`` → ``DiadocAuth`` header
-(см. https://developer.kontur.ru/docs/diadoc-api/authentication.html).
+Auth: новые интеграции — OpenID Connect, ``Authorization: Bearer``.
+Старые ключи до 26.07.2027 ещё принимают ``V3/Authenticate?type=password``.
 """
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ from urllib.parse import urlencode, urljoin
 _log = logging.getLogger(__name__)
 
 DEFAULT_DIADOC_URL = "https://diadoc-api.kontur.ru/"
+OIDC_TOKEN_URL = "https://identity.kontur.ru/connect/token"
+OIDC_SCOPE = "openid profile email offline_access Diadoc.PublicAPI"
 
 
 @dataclass
@@ -42,6 +44,8 @@ class KonturDiadocClient:
         login: str = "",
         password: str = "",
         token: str = "",
+        client_secret: str = "",
+        refresh_token: str = "",
         timeout: float = 60.0,
     ) -> None:
         url = (api_url or DEFAULT_DIADOC_URL).strip()
@@ -52,14 +56,22 @@ class KonturDiadocClient:
         self.login = (login or "").strip()
         self.password = password or ""
         self.token = (token or "").strip()
+        self.client_secret = (client_secret or "").strip()
+        self.refresh_token = (refresh_token or "").strip()
+        self.auth_scheme = "diadoc"
         self.timeout = timeout
 
     def authenticate(self) -> DiadocResult:
-        """V3 Authenticate (password) → access token (classic DiadocAuth)."""
+        """Токен доступа: OIDC refresh token, иначе старый вход по логину."""
         if self.token:
             return DiadocResult(ok=True, status_code=200, token=self.token)
+        if self.client_id and self.client_secret and self.refresh_token:
+            return self._authenticate_oidc()
         if not self.client_id or not self.login or not self.password:
-            return DiadocResult(ok=False, error="Не заданы Diadoc Client ID / логин / пароль")
+            return DiadocResult(
+                ok=False,
+                error="Не заданы Client ID, Client Secret и refresh-токен Диадока",
+            )
         body = json.dumps({"login": self.login, "password": self.password}).encode("utf-8")
         headers = {
             "Authorization": f"DiadocAuth ddauth_api_client_id={self.client_id}",
@@ -87,12 +99,16 @@ class KonturDiadocClient:
             auth = self.authenticate()
             if not auth.ok:
                 raise RuntimeError(auth.error or "Diadoc auth failed")
-        # Classic tokens require DiadocAuth — Bearer is only for OIDC OpenID tokens.
-        return {
-            "Authorization": (
+        if self.auth_scheme == "bearer":
+            authorization = f"Bearer {self.token}"
+        else:
+            # Classic tokens require DiadocAuth — Bearer is only for OIDC OpenID tokens.
+            authorization = (
                 f"DiadocAuth ddauth_api_client_id={self.client_id},"
                 f"ddauth_token={self.token}"
-            ),
+            )
+        return {
+            "Authorization": authorization,
             "Accept": "application/json; charset=utf-8",
             "Content-Type": "application/json; charset=utf-8",
             "User-Agent": "FeedPilot/1.0",
@@ -121,6 +137,53 @@ class KonturDiadocClient:
         except Exception as exc:
             _log.exception("diadoc request failed: %s %s", method, path)
             return DiadocResult(ok=False, error=str(exc))
+
+    def _authenticate_oidc(self) -> DiadocResult:
+        """POST identity.kontur.ru/connect/token → access_token и новый refresh_token."""
+        from urllib.parse import urlencode as _urlencode
+
+        body = _urlencode(
+            {
+                "grant_type": "refresh_token",
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+                "refresh_token": self.refresh_token,
+                "scope": OIDC_SCOPE,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            OIDC_TOKEN_URL,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+                "User-Agent": "FeedPilot/1.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                parsed = json.loads(raw) if raw.strip() else {}
+                if not isinstance(parsed, dict):
+                    return DiadocResult(ok=False, error="Пустой ответ OpenID Диадока", raw=raw)
+                token = str(parsed.get("access_token") or "").strip()
+                if not token:
+                    return DiadocResult(ok=False, error="OpenID Диадока не вернул access_token", raw=raw)
+                self.token = token
+                self.auth_scheme = "bearer"
+                new_refresh = str(parsed.get("refresh_token") or "").strip()
+                if new_refresh:
+                    self.refresh_token = new_refresh
+                return DiadocResult(ok=True, status_code=int(resp.status), token=token, data=parsed, raw=raw)
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+            return DiadocResult(ok=False, status_code=int(exc.code), error=raw[:500] or f"HTTP {exc.code}", raw=raw)
+        except Exception as exc:
+            return DiadocResult(ok=False, error=str(exc))
+
+    def get_my_organizations(self) -> DiadocResult:
+        return self._request("GET", "GetMyOrganizations")
 
     def send_order_request(
         self,
