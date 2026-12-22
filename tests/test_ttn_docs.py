@@ -185,12 +185,75 @@ def test_ttn_etrn_wb_fbs_uses_wb_supply_id_as_waybill_number():
     by_id = {t.attrib.get("Идентиф"): t.attrib.get("Значение") for t in texts}
     assert by_id.get("Orders") == "WB-GI-281870610"
     assert by_id.get("ORDERS") == "WB-GI-281870610"
+    # Шаблон для Контур.Логистики: грузополучатель ООО «РВБ», одна тара.
+    assert sod.attrib.get("УИД_ТрН") is None
+    gp = sod.find("СвГП/РекИдентГП/ИдСв/СвЮЛУч")
+    assert gp is not None
+    assert gp.attrib.get("НаимОрг") == 'ООО "РВБ"'
+    assert gp.attrib.get("ИННЮЛ") == "9714053621"
+    assert gp.attrib.get("КПП") == "507401001"
+    assert "Получатель" not in xml_bytes.decode("utf-8")
+    op = sod.find("СвГруз/ОпГруз")
+    assert op is not None
+    assert op.attrib.get("ВидТар") == "8A"
+    assert op.attrib.get("СпУпак") == "Паллеты"
+    assert int(op.attrib.get("КолМестГр") or 0) >= 1
+    dest = sod.find("СвГП/АдресДостГр/АдресРФ")
+    assert dest is not None
+    assert "Истра" in "".join(dest.attrib.values())
+
+
+def test_ttn_etrn_wb_fbs_boxes_use_tare_4g():
+    rec = _record(
+        fbs_platform="wb",
+        fbs_source_id=7,
+        fbs_supply_id="WB-GI-1",
+        packing_type="Короба",
+        cargo_places="4",
+    )
+    xml_bytes, _ = build_ttn_etrn_xml(repository=_Repo(), owner_id=1, record=rec)
+    op = ET.fromstring(xml_bytes).find("Документ/СодИнфГО/СвГруз/ОпГруз")
+    assert op is not None
+    assert op.attrib.get("ВидТар") == "4G"
+    assert op.attrib.get("СпУпак") == "Коробки"
+    assert op.attrib.get("КолМестГр") == "4"
+
+
+def test_ttn_etrn_wb_fbs_empty_packing_is_box_4g():
+    rec = _record(
+        fbs_platform="wb",
+        fbs_supply_id="WB-GI-2",
+        packing_type="",
+    )
+    ctx = collect_ttn_doc_context(repository=_Repo(), owner_id=1, record=rec)
+    assert ctx["tare_code"] == "4G"
+    assert ctx["cargoes_json"]["groups"] == [{"type": "BOX", "count": 3}]
+    assert ctx["consignee"]["inn"] == "9714053621"
+
+
+def test_ttn_etrn_writes_issued_waybill_uid():
+    uid = "550e8400-e29b-41d4-a716-446655440000"
+    rec = _record(
+        fbs_platform="wb",
+        fbs_supply_id="WB-GI-3",
+        packing_type="Короба",
+        waybill_uid=uid,
+    )
+    xml_bytes, _ = build_ttn_etrn_xml(repository=_Repo(), owner_id=1, record=rec)
+    sod = ET.fromstring(xml_bytes).find("Документ/СодИнфГО")
+    assert sod is not None
+    assert sod.attrib.get("УИД_ТрН") == uid
+    assert list(sod.attrib)[0] == "УИД_ТрН"
 
 
 def test_ttn_etrn_non_wb_keeps_doc_number_in_infpol():
     """Без WB FBS в ИнфПол остаётся номер ТН (как раньше)."""
     xml_bytes, _ = build_ttn_etrn_xml(repository=_Repo(), owner_id=1, record=_record())
     root = ET.fromstring(xml_bytes)
+    op = root.find("Документ/СодИнфГО/СвГруз/ОпГруз")
+    assert op is not None
+    assert op.attrib.get("ВидТар") == "00"
+    assert root.find("Документ/СодИнфГО").attrib.get("УИД_ТрН") is None
     texts = root.findall("Документ/СодИнфГО/ИнфПол/ТекстИнф")
     by_id = {t.attrib.get("Идентиф"): t.attrib.get("Значение") for t in texts}
     assert by_id.get("Orders") == "TN-42"
