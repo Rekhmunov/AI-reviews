@@ -105,7 +105,12 @@ def test_reminder_crud_requires_allowed_group() -> None:
             (owner, chat_id),
         )
     group = rem.upsert_group(
-        repo, owner_user_id=owner, chat_id=chat_id, title="Склад", bot_present=True
+        repo,
+        owner_user_id=owner,
+        chat_id=chat_id,
+        title="Склад",
+        bot_present=True,
+        is_admin=True,
     )
     try:
         rem.create_reminder(
@@ -143,3 +148,68 @@ def test_reminder_crud_requires_allowed_group() -> None:
             repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
             (owner, chat_id),
         )
+
+
+def test_settings_list_keeps_only_real_admin_groups(monkeypatch) -> None:
+    repo = ReviewRepository("postgresql://feedpilot:feedpilot@127.0.0.1:5432/feedpilot")
+    owner = 1
+    rem.ensure_reminder_tables(repo)
+    admin_chat = -424243
+    member_chat = -424244
+    manual_chat = -424245
+    with repo._connect() as conn:
+        for chat_id in (admin_chat, member_chat, manual_chat):
+            conn.execute(
+                repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
+                (owner, chat_id),
+            )
+    rem.upsert_group(
+        repo, owner_user_id=owner, chat_id=admin_chat, title="Админ", bot_present=True, is_admin=False
+    )
+    rem.upsert_group(
+        repo, owner_user_id=owner, chat_id=member_chat, title="Участник", bot_present=True
+    )
+    rem.upsert_group(
+        repo,
+        owner_user_id=owner,
+        chat_id=manual_chat,
+        title="Вручную",
+        bot_present=True,
+        allow_if_new=True,
+    )
+
+    def _membership(*, token, chat_id):
+        if int(chat_id) == admin_chat:
+            return {"is_admin": True, "permissions": ["read_all_messages", "write"]}
+        if int(chat_id) == member_chat:
+            return {"is_admin": False}
+        raise RuntimeError("MAX API GET /chats/-424245/members/me: HTTP 404 not found")
+
+    monkeypatch.setattr(bot, "max_get_membership", _membership)
+    monkeypatch.setattr(bot, "max_get_chat", lambda **_k: {"title": "Админ"})
+    for chat_id in (admin_chat, member_chat, manual_chat):
+        rem.refresh_group_admin_status(
+            repo, owner_user_id=owner, token="token", chat_id=chat_id
+        )
+    visible = rem.list_groups(repo, owner_user_id=owner, admin_only=True)
+    visible_ids = {int(item["chat_id"]) for item in visible}
+    assert admin_chat in visible_ids
+    assert member_chat not in visible_ids
+    assert manual_chat not in visible_ids
+    admin = rem.get_group_by_chat(repo, owner_user_id=owner, chat_id=admin_chat)
+    assert admin and admin["is_admin"] is True
+    member = rem.get_group_by_chat(repo, owner_user_id=owner, chat_id=member_chat)
+    assert member and member["is_admin"] is False
+    try:
+        rem.set_group_allowed(
+            repo, owner_user_id=owner, group_id=int(member["id"]), is_allowed=True
+        )
+        raise AssertionError("a non-admin group must stay unavailable")
+    except ValueError as exc:
+        assert "не администратор" in str(exc)
+    with repo._connect() as conn:
+        for chat_id in (admin_chat, member_chat, manual_chat):
+            conn.execute(
+                repo._sql("DELETE FROM expense_bot_groups WHERE owner_user_id = ? AND chat_id = ?"),
+                (owner, chat_id),
+            )

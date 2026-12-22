@@ -313,11 +313,6 @@ class ExpenseBotGroupAllowRequest(BaseModel):
     is_allowed: bool
 
 
-class ExpenseBotGroupCreateRequest(BaseModel):
-    chat_id: int
-    title: str = Field(default="", max_length=200)
-
-
 class ExpenseBotReminderCreateRequest(BaseModel):
     chat_id: int
     body: str = Field(min_length=1, max_length=4000)
@@ -9576,28 +9571,19 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     def expense_bot_list_groups(request: Request) -> dict[str, object]:
         owner = _require_tenant_owner(request)
         owner_id = _tenant_owner_id(owner)
-        return {
-            "ok": True,
-            "items": expense_reminders_mod.list_groups(repository, owner_user_id=owner_id),
-        }
-
-    @app.post("/api/bots/expense/groups")
-    def expense_bot_add_group(
-        request: Request,
-        body: ExpenseBotGroupCreateRequest,
-    ) -> dict[str, object]:
-        owner = _require_tenant_owner(request)
-        owner_id = _tenant_owner_id(owner)
-        try:
-            item = expense_reminders_mod.add_group_manual(
+        token = expense_bot_mod.get_token(repository, owner_user_id=owner_id)
+        if token:
+            expense_reminders_mod.refresh_group_admin_status(
                 repository,
                 owner_user_id=owner_id,
-                chat_id=int(body.chat_id),
-                title=str(body.title or ""),
+                token=token,
             )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"ok": True, "item": item}
+        return {
+            "ok": True,
+            "items": expense_reminders_mod.list_groups(
+                repository, owner_user_id=owner_id, admin_only=True
+            ),
+        }
 
     @app.post("/api/bots/expense/groups/{group_id}")
     def expense_bot_set_group_allowed(

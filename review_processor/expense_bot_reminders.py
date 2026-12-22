@@ -42,9 +42,16 @@ def ensure_reminder_tables(repo: ReviewRepository) -> None:
                 title TEXT NOT NULL DEFAULT '',
                 is_allowed BOOLEAN NOT NULL DEFAULT FALSE,
                 bot_present BOOLEAN NOT NULL DEFAULT TRUE,
+                is_admin BOOLEAN NOT NULL DEFAULT FALSE,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 UNIQUE (owner_user_id, chat_id)
             )
+            """
+        )
+        conn.execute(
+            """
+            ALTER TABLE expense_bot_groups
+            ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE
             """
         )
         conn.execute(
@@ -156,6 +163,7 @@ def upsert_group(
     title: str = "",
     bot_present: bool = True,
     allow_if_new: bool = False,
+    is_admin: bool | None = None,
 ) -> dict[str, Any]:
     ensure_reminder_tables(repo)
     cid = int(chat_id)
@@ -167,18 +175,30 @@ def upsert_group(
             repo._sql(
                 """
                 INSERT INTO expense_bot_groups (
-                    owner_user_id, chat_id, title, is_allowed, bot_present, updated_at
-                ) VALUES (?, ?, ?, ?, ?, NOW())
+                    owner_user_id, chat_id, title, is_allowed, bot_present, is_admin, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, NOW())
                 ON CONFLICT (owner_user_id, chat_id) DO UPDATE SET
                     title = CASE
                       WHEN EXCLUDED.title = '' THEN expense_bot_groups.title
                       ELSE EXCLUDED.title
                     END,
                     bot_present = EXCLUDED.bot_present,
+                    is_admin = CASE
+                      WHEN ? THEN EXCLUDED.is_admin
+                      ELSE expense_bot_groups.is_admin
+                    END,
                     updated_at = NOW()
                 """
             ),
-            (int(owner_user_id), cid, title_s, bool(allow_if_new), bool(bot_present)),
+            (
+                int(owner_user_id),
+                cid,
+                title_s,
+                bool(allow_if_new),
+                bool(bot_present),
+                bool(is_admin),
+                is_admin is not None,
+            ),
         )
     item = get_group_by_chat(repo, owner_user_id=owner_user_id, chat_id=cid)
     if not item:
@@ -203,20 +223,116 @@ def get_group_by_chat(
     return _group_item(repo._row_to_dict(row)) if row else None
 
 
-def list_groups(repo: ReviewRepository, *, owner_user_id: int) -> list[dict[str, Any]]:
+def list_groups(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    admin_only: bool = False,
+) -> list[dict[str, Any]]:
     ensure_reminder_tables(repo)
+    admin_sql = " AND is_admin = TRUE AND bot_present = TRUE" if admin_only else ""
     with repo._connect() as conn:
         rows = conn.execute(
             repo._sql(
-                """
+                f"""
                 SELECT * FROM expense_bot_groups
-                WHERE owner_user_id = ?
+                WHERE owner_user_id = ?{admin_sql}
                 ORDER BY is_allowed DESC, title, chat_id
                 """
             ),
             (int(owner_user_id),),
         ).fetchall()
     return [_group_item(repo._row_to_dict(r)) for r in rows]
+
+
+def refresh_group_admin_status(
+    repo: ReviewRepository,
+    *,
+    owner_user_id: int,
+    token: str,
+    chat_id: int | None = None,
+) -> None:
+    """Ask Max whether the bot is an administrator and store the answer."""
+    from . import max_expense_bot as bot
+
+    ensure_reminder_tables(repo)
+    groups = list_groups(repo, owner_user_id=owner_user_id)
+    if chat_id is not None:
+        groups = [g for g in groups if int(g["chat_id"]) == int(chat_id)]
+        if not groups:
+            upsert_group(
+                repo,
+                owner_user_id=owner_user_id,
+                chat_id=int(chat_id),
+                bot_present=True,
+            )
+            groups = [
+                g
+                for g in list_groups(repo, owner_user_id=owner_user_id)
+                if int(g["chat_id"]) == int(chat_id)
+            ]
+    for group in groups:
+        cid = int(group["chat_id"])
+        try:
+            membership = bot.max_get_membership(token=token, chat_id=cid)
+        except RuntimeError as exc:
+            text = str(exc)
+            if "HTTP 403" in text or "HTTP 404" in text:
+                upsert_group(
+                    repo,
+                    owner_user_id=owner_user_id,
+                    chat_id=cid,
+                    bot_present="HTTP 404" not in text,
+                    is_admin=False,
+                )
+                _clear_group_allowed(repo, owner_user_id=owner_user_id, chat_id=cid)
+            continue
+        except Exception:
+            continue
+        is_admin = _membership_is_admin(membership)
+        title = ""
+        try:
+            title = str(bot.max_get_chat(token=token, chat_id=cid).get("title") or "")
+        except Exception:
+            title = ""
+        upsert_group(
+            repo,
+            owner_user_id=owner_user_id,
+            chat_id=cid,
+            title=title,
+            bot_present=True,
+            is_admin=is_admin,
+        )
+        if not is_admin:
+            _clear_group_allowed(repo, owner_user_id=owner_user_id, chat_id=cid)
+
+
+def _membership_is_admin(membership: dict[str, Any]) -> bool:
+    """True when Max reports the bot as a group admin who can post."""
+    if not bool(membership.get("is_admin")):
+        return False
+    perms = membership.get("permissions")
+    if isinstance(perms, list):
+        names = {str(item) for item in perms}
+        if names and "write" not in names and "post_edit_delete_message" not in names:
+            return False
+    return True
+
+
+def _clear_group_allowed(
+    repo: ReviewRepository, *, owner_user_id: int, chat_id: int
+) -> None:
+    with repo._connect() as conn:
+        conn.execute(
+            repo._sql(
+                """
+                UPDATE expense_bot_groups
+                SET is_allowed = FALSE, updated_at = NOW()
+                WHERE owner_user_id = ? AND chat_id = ?
+                """
+            ),
+            (int(owner_user_id), int(chat_id)),
+        )
 
 
 def set_group_allowed(
@@ -227,6 +343,15 @@ def set_group_allowed(
     is_allowed: bool,
 ) -> dict[str, Any]:
     ensure_reminder_tables(repo)
+    current = None
+    for item in list_groups(repo, owner_user_id=owner_user_id):
+        if int(item["id"]) == int(group_id):
+            current = item
+            break
+    if not current:
+        raise ValueError("Группа не найдена")
+    if is_allowed and (not current.get("is_admin") or not current.get("bot_present")):
+        raise ValueError("Бот не администратор этой группы")
     with repo._connect() as conn:
         cur = conn.execute(
             repo._sql(
@@ -240,35 +365,12 @@ def set_group_allowed(
         )
         if getattr(cur, "rowcount", 1) == 0:
             raise ValueError("Группа не найдена")
-    groups = list_groups(repo, owner_user_id=owner_user_id)
-    for item in groups:
-        if int(item["id"]) == int(group_id):
-            return item
-    raise ValueError("Группа не найдена")
-
-
-def add_group_manual(
-    repo: ReviewRepository,
-    *,
-    owner_user_id: int,
-    chat_id: int,
-    title: str = "",
-) -> dict[str, Any]:
-    """Allow a group by chat_id when the add-event was missed."""
-    item = upsert_group(
-        repo,
-        owner_user_id=owner_user_id,
-        chat_id=int(chat_id),
-        title=title,
-        bot_present=True,
-        allow_if_new=True,
+    updated = get_group_by_chat(
+        repo, owner_user_id=owner_user_id, chat_id=int(current["chat_id"])
     )
-    return set_group_allowed(
-        repo,
-        owner_user_id=owner_user_id,
-        group_id=int(item["id"]),
-        is_allowed=True,
-    )
+    if not updated:
+        raise ValueError("Группа не найдена")
+    return updated
 
 
 def _group_item(row: dict[str, Any]) -> dict[str, Any]:
@@ -278,6 +380,7 @@ def _group_item(row: dict[str, Any]) -> dict[str, Any]:
         "title": str(row.get("title") or ""),
         "is_allowed": bool(row.get("is_allowed")),
         "bot_present": bool(row.get("bot_present")),
+        "is_admin": bool(row.get("is_admin")),
         "updated_at": str(row.get("updated_at") or ""),
     }
 
@@ -334,6 +437,8 @@ def _require_allowed_group(
         raise ValueError("Группа не разрешена в настройках бота")
     if not group.get("bot_present"):
         raise ValueError("Бота нет в этой группе")
+    if not group.get("is_admin"):
+        raise ValueError("Бот не администратор этой группы")
     return group
 
 
@@ -539,7 +644,7 @@ def send_due_reminders(repo: ReviewRepository, *, now: datetime | None = None) -
         rows = conn.execute(
             repo._sql(
                 """
-                SELECT r.*, g.is_allowed, g.bot_present
+                SELECT r.*, g.is_allowed, g.bot_present, g.is_admin
                 FROM expense_bot_reminders r
                 LEFT JOIN expense_bot_groups g
                   ON g.owner_user_id = r.owner_user_id AND g.chat_id = r.chat_id
@@ -553,18 +658,31 @@ def send_due_reminders(repo: ReviewRepository, *, now: datetime | None = None) -
             continue
         rid = int(row.get("id") or 0)
         owner_id = int(row.get("owner_user_id") or 0)
-        if not bool(row.get("is_allowed")) or not bool(row.get("bot_present")):
+        token = bot.get_token(repo, owner_user_id=owner_id)
+        if not token:
+            _mark_result(repo, reminder_id=rid, sent_key="", error="Нет токена бота")
+            failed += 1
+            continue
+        refresh_group_admin_status(
+            repo,
+            owner_user_id=owner_id,
+            token=token,
+            chat_id=int(row.get("chat_id") or 0),
+        )
+        group = get_group_by_chat(
+            repo, owner_user_id=owner_id, chat_id=int(row.get("chat_id") or 0)
+        ) or {}
+        if (
+            not bool(group.get("is_allowed"))
+            or not bool(group.get("bot_present"))
+            or not bool(group.get("is_admin"))
+        ):
             _mark_result(
                 repo,
                 reminder_id=rid,
                 sent_key="",
-                error="Группа не разрешена или бота в ней нет",
+                error="Группа не разрешена или бот в ней не администратор",
             )
-            failed += 1
-            continue
-        token = bot.get_token(repo, owner_user_id=owner_id)
-        if not token:
-            _mark_result(repo, reminder_id=rid, sent_key="", error="Нет токена бота")
             failed += 1
             continue
         try:
