@@ -75,6 +75,12 @@ def test_carrier_box_can_be_resolved_from_fns_id() -> None:
         {"Boxes": [{"BoxId": "b2c3d4e5f6789012abcdef3456789012@diadoc.ru", "BoxIdGuid": "b2c3d4e5-f678-9012-abcd-ef3456789012"}]}
     )
     assert box == "b2c3d4e5-f678-9012-abcd-ef3456789012"
+    assert KonturDiadocClient.normalize_box_guid("09ae254c5cd0408284de7ccb46d86f82") == (
+        "09ae254c-5cd0-4082-84de-7ccb46d86f82"
+    )
+    assert KonturDiadocClient.normalize_box_guid("09ae254c5cd0408284de7ccb46d86f82@diadoc.ru") == (
+        "09ae254c-5cd0-4082-84de-7ccb46d86f82"
+    )
     assert "get_organization_by_fns_id" in WEB
     assert "GetOrCreateRoamingOrganizationByFnsParticipantId" in (
         ROOT / "review_processor" / "kontur_diadoc.py"

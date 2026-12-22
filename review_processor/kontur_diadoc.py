@@ -190,13 +190,24 @@ class KonturDiadocClient:
         return self._request("GET", f"GetOrganization?{qs}")
 
     def get_or_create_roaming_organization(self, *, my_box_id: str, fns_participant_id: str) -> DiadocResult:
-        qs = urlencode({"myBoxId": my_box_id.strip()})
+        qs = urlencode({"myBoxId": self.normalize_box_guid(my_box_id)})
         payload = json.dumps({"FnsParticipantId": fns_participant_id.strip()}).encode("utf-8")
         return self._request(
             "POST",
             f"GetOrCreateRoamingOrganizationByFnsParticipantId?{qs}",
             data=payload,
         )
+
+    @staticmethod
+    def normalize_box_guid(value: str) -> str:
+        raw = str(value or "").strip()
+        if "@" in raw:
+            raw = raw.split("@", 1)[0]
+        compact = raw.replace("-", "")
+        if len(compact) == 32 and all(ch in "0123456789abcdefABCDEF" for ch in compact):
+            compact = compact.lower()
+            return f"{compact[:8]}-{compact[8:12]}-{compact[12:16]}-{compact[16:20]}-{compact[20:]}"
+        return str(value or "").strip()
 
     @staticmethod
     def normalize_fns_participant_id(value: str) -> str:
