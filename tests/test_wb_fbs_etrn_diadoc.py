@@ -27,6 +27,8 @@ def test_wb_menu_sends_etrn_below_download() -> None:
 def test_edo_settings_pane_is_per_cabinet() -> None:
     pane = HTML.split('id="supplies-settings-pane-edo"', 1)[1].split('id="supplies-settings-pane-chz"', 1)[0]
     assert "edoSourceSettingsList" in pane
+    assert "Добавить источник" in pane
+    assert "openEdoSourceForm" in JS
     assert "edoApiKey" not in pane
     assert "edoDiadocLogin" not in pane
     assert "/api/supply-edo-source-settings" in JS
