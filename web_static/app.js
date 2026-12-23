@@ -49020,7 +49020,8 @@ let _adsCampaignsSortInited = false;
 const ADS_FILTER_STORAGE_KEY = "feedpilot.ads.campaignFilters.v1";
 const ADS_CAMPAIGNS_SORT_KEY = "feedpilot.ads.campaignsSort.v1";
 const ADS_CAMPAIGNS_COL_WIDTHS_KEY = "feedpilot.ads.campaignsColWidths.v1";
-const ADS_CAMPAIGNS_PERIOD_KEY = "feedpilot.ads.campaignsPeriod.v1";
+const ADS_FRESH_PERIOD_DAYS = 7;
+const ADS_FRESH_PERIOD_LAG_DAYS = 1;
 const ADS_CAMPAIGNS_SORT_COLS = new Set([
   "name",
   "status",
@@ -49700,75 +49701,44 @@ function _adsFormatRoas(value) {
   return n.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function _adsTodayIso() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+function _adsMskTodayIso() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
-function _adsDaysAgoIso(days) {
-  const d = new Date();
-  d.setDate(d.getDate() - Number(days || 0));
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+function _adsShiftIsoDate(iso, days) {
+  const [year, month, day] = String(iso || "").split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + Number(days || 0)));
+  return shifted.toISOString().slice(0, 10);
+}
+
+function _adsFreshPeriod() {
+  const dateTo = _adsShiftIsoDate(_adsMskTodayIso(), -ADS_FRESH_PERIOD_LAG_DAYS);
+  const dateFrom = _adsShiftIsoDate(dateTo, -(ADS_FRESH_PERIOD_DAYS - 1));
+  return { dateFrom, dateTo };
 }
 
 function _adsIsIsoDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ""));
 }
 
-function _adsSavePeriod() {
-  const dateFrom = document.getElementById("adsCampaignsPeriodFrom")?.value || "";
-  const dateTo = document.getElementById("adsCampaignsPeriodTo")?.value || "";
-  if (!_adsIsIsoDate(dateFrom) || !_adsIsIsoDate(dateTo) || dateFrom > dateTo) return;
-  try {
-    localStorage.setItem(
-      ADS_CAMPAIGNS_PERIOD_KEY,
-      JSON.stringify({ date_from: dateFrom, date_to: dateTo })
-    );
-  } catch (_err) {
-    /* ignore */
-  }
-}
-
-function _adsRestorePeriod() {
+function _adsApplyFreshPeriod() {
   const fromEl = document.getElementById("adsCampaignsPeriodFrom");
   const toEl = document.getElementById("adsCampaignsPeriodTo");
-  if (!fromEl || !toEl || fromEl.value || toEl.value) return;
-  try {
-    const raw = JSON.parse(localStorage.getItem(ADS_CAMPAIGNS_PERIOD_KEY) || "null");
-    const dateFrom = String(raw?.date_from || "");
-    const dateTo = String(raw?.date_to || "");
-    if (!_adsIsIsoDate(dateFrom) || !_adsIsIsoDate(dateTo) || dateFrom > dateTo) return;
-    fromEl.value = dateFrom;
-    toEl.value = dateTo;
-  } catch (_err) {
-    /* ignore */
-  }
-}
-
-function _adsBindPeriodMemory() {
-  const fromEl = document.getElementById("adsCampaignsPeriodFrom");
-  const toEl = document.getElementById("adsCampaignsPeriodTo");
-  if (!fromEl || !toEl || fromEl.dataset.adsPeriodBound === "1") return;
-  fromEl.dataset.adsPeriodBound = "1";
-  toEl.dataset.adsPeriodBound = "1";
-  fromEl.addEventListener("change", _adsSavePeriod);
-  toEl.addEventListener("change", _adsSavePeriod);
+  const period = _adsFreshPeriod();
+  if (fromEl) fromEl.value = period.dateFrom;
+  if (toEl) toEl.value = period.dateTo;
 }
 
 function _adsEnsureDefaultPeriod() {
   const fromEl = document.getElementById("adsCampaignsPeriodFrom");
   const toEl = document.getElementById("adsCampaignsPeriodTo");
-  _adsRestorePeriod();
-  if (fromEl && !fromEl.value) fromEl.value = _adsDaysAgoIso(6);
-  if (toEl && !toEl.value) toEl.value = _adsTodayIso();
-  _adsBindPeriodMemory();
-  _adsSavePeriod();
+  if ((fromEl && fromEl.value) || (toEl && toEl.value)) return;
+  _adsApplyFreshPeriod();
 }
 
 function _adsReadPeriod() {
@@ -49965,7 +49935,7 @@ async function syncAdsCampaigns() {
 window.syncAdsCampaigns = syncAdsCampaigns;
 
 async function loadAdsCampaignsSection() {
-  _adsEnsureDefaultPeriod();
+  _adsApplyFreshPeriod();
   _adsEnsureFilters();
   _adsUpdateFilterChrome();
   initAdsCampaignsTableChrome();
