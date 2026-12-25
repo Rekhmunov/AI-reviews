@@ -13525,6 +13525,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         request: Request,
         gtd_number: str = Form(""),
         note: str = Form(""),
+        chz_token: str = Form(""),
         files: list[UploadFile] | None = File(None),
         file: UploadFile | None = File(None),
     ) -> dict[str, object]:
@@ -13561,13 +13562,24 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             )
         try:
             if xml_files:
-                result = gtd_mod.import_upd_xmls(
-                    repository,
-                    user_id=_supply_owner_id(user),
-                    files=xml_files,
-                    note=str(note or ""),
-                    fallback_number=str(gtd_number or ""),
-                )
+                try:
+                    result = gtd_mod.import_upd_xmls(
+                        repository,
+                        user_id=_supply_owner_id(user),
+                        files=xml_files,
+                        note=str(note or ""),
+                        fallback_number=str(gtd_number or ""),
+                        chz_token=str(chz_token or ""),
+                    )
+                except gtd_mod.ChzAuthRequired as exc:
+                    return JSONResponse(
+                        status_code=409,
+                        content={
+                            "ok": False,
+                            "needs_chz_token": True,
+                            "detail": str(exc),
+                        },
+                    )
                 return {"ok": True, "started": False, "async": False, "result": result}
             if not str(gtd_number or "").strip():
                 raise ValueError("Укажите номер ГТД в формате 12345678/010126/1234567")

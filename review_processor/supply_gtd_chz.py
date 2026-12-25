@@ -391,8 +391,14 @@ def list_gtd_kiz_for_chz(
             }
         )
 
+    gtin_lines = []
+    if total <= 0:
+        gtin_lines = gtd_mod.list_gtd_gtin_lines(
+            repo, user_id=user_id, gtd_id=int(gtd_id)
+        )
     return {
         "ok": True,
+        "gtin_lines": gtin_lines,
         "gtd": {
             "id": int(gtd.get("id") or gtd_id),
             "gtd_number": str(gtd.get("gtd_number") or ""),
