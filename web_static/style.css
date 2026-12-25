@@ -24216,6 +24216,14 @@ body.is-col-resizing .ads-campaigns-table thead th .col-resize-handle {
 .ads-stats-delta.is-good {
   color: #15803d;
 }
+tr.ads-decision-ok td {
+  background: #f0fdf4;
+  color: #166534;
+}
+tr.ads-decision-err td {
+  background: #fef2f2;
+  color: #b91c1c;
+}
 .ads-stats-delta.is-bad {
   color: #b91c1c;
 }
