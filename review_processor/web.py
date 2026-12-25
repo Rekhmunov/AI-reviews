@@ -6184,17 +6184,40 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     def list_ads_autopilot_log(
         request: Request,
         source_id: int | None = None,
+        source_ids: str | None = None,
         advert_id: int | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        q: str | None = None,
         limit: int = 50,
     ) -> dict[str, object]:
         owner = _require_tenant_owner(request)
-        items = ads_autopilot_mod.list_log(
-            repository,
-            user_id=_tenant_owner_id(owner),
-            source_id=source_id,
-            advert_id=advert_id,
-            limit=limit,
-        )
+        parsed_ids: list[int] = []
+        for part in str(source_ids or "").split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                parsed_ids.append(int(part))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="Некорректный источник") from exc
+        try:
+            items = ads_autopilot_mod.list_log(
+                repository,
+                user_id=_tenant_owner_id(owner),
+                source_id=source_id,
+                source_ids=parsed_ids,
+                advert_id=advert_id,
+                date_from=date_from,
+                date_to=date_to,
+                query=q,
+                limit=limit,
+            )
+        except ValueError as exc:
+            detail = str(exc)
+            if "позже" not in detail:
+                detail = "Дата должна быть в формате ГГГГ-ММ-ДД"
+            raise HTTPException(status_code=400, detail=detail) from exc
         return {"items": items, "count": len(items), "write_enabled": False}
 
     @app.get("/api/ads/alerts")

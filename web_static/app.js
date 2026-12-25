@@ -50644,13 +50644,158 @@ async function runAdsAutopilotNow() {
 }
 window.runAdsAutopilotNow = runAdsAutopilotNow;
 
-async function loadAdsAutopilotLog() {
+const adsAutopilotLogFilters = {
+  dateFrom: "",
+  dateTo: "",
+  query: "",
+  sourceIds: [],
+};
+let adsAutopilotLogSources = [];
+let _adsAutopilotLogFilterOutsideBound = false;
+
+function _adsAutopilotLogFilterCount() {
+  let count = 0;
+  if (adsAutopilotLogFilters.dateFrom || adsAutopilotLogFilters.dateTo) count += 1;
+  if (adsAutopilotLogFilters.query) count += 1;
+  if (adsAutopilotLogFilters.sourceIds.length) count += 1;
+  return count;
+}
+
+function _adsUpdateAutopilotLogFilterChrome() {
+  const btn = document.getElementById("adsAutopilotLogFilterBtn");
+  const badge = document.getElementById("adsAutopilotLogFilterBadge");
+  const panel = document.getElementById("adsAutopilotLogFilterPanel");
+  const count = _adsAutopilotLogFilterCount();
+  if (btn) {
+    btn.classList.toggle("is-active", count > 0);
+    btn.classList.toggle("is-open", !!panel && !panel.hidden);
+    btn.setAttribute("aria-expanded", panel && !panel.hidden ? "true" : "false");
+  }
+  if (badge) {
+    badge.textContent = count > 0 ? String(count) : "";
+    badge.classList.toggle("hidden", count <= 0);
+  }
+}
+
+function _adsRenderAutopilotLogSourceFilters() {
+  const box = document.getElementById("adsAutopilotLogSourceFilters");
+  if (!box) return;
+  if (!adsAutopilotLogSources.length) {
+    box.innerHTML = `<span class="small">Источников пока нет</span>`;
+    return;
+  }
+  const selected = new Set(adsAutopilotLogFilters.sourceIds.map(String));
+  box.innerHTML = adsAutopilotLogSources.map((src) => {
+    const id = String(src.id);
+    const checked = selected.has(id) ? " checked" : "";
+    return `<label class="ads-campaigns-filter-check">
+      <input type="checkbox" data-ads-log-source="${esc(id)}"${checked} />
+      <span>${esc(src.account_name || `Источник ${id}`)}</span>
+    </label>`;
+  }).join("");
+}
+
+function _adsReadAutopilotLogFiltersFromDom() {
+  adsAutopilotLogFilters.dateFrom = document.getElementById("adsAutopilotLogDateFrom")?.value || "";
+  adsAutopilotLogFilters.dateTo = document.getElementById("adsAutopilotLogDateTo")?.value || "";
+  adsAutopilotLogFilters.query = String(document.getElementById("adsAutopilotLogSearch")?.value || "").trim();
+  adsAutopilotLogFilters.sourceIds = Array.from(
+    document.querySelectorAll("#adsAutopilotLogSourceFilters input[data-ads-log-source]:checked")
+  ).map((input) => Number(input.getAttribute("data-ads-log-source"))).filter((id) => id > 0);
+}
+
+function _adsWriteAutopilotLogFiltersToDom() {
+  const from = document.getElementById("adsAutopilotLogDateFrom");
+  const to = document.getElementById("adsAutopilotLogDateTo");
+  const search = document.getElementById("adsAutopilotLogSearch");
+  if (from) from.value = adsAutopilotLogFilters.dateFrom;
+  if (to) to.value = adsAutopilotLogFilters.dateTo;
+  if (search) search.value = adsAutopilotLogFilters.query;
+  _adsRenderAutopilotLogSourceFilters();
+}
+
+async function _adsLoadAutopilotLogSources() {
+  try {
+    const res = await fetch("/api/ads/sources", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    const items = Array.isArray(data.items) ? data.items : [];
+    adsAutopilotLogSources = items.filter((src) => String(src.marketplace || "").toLowerCase() === "wb");
+  } catch (_err) {
+    adsAutopilotLogSources = [];
+  }
+  _adsRenderAutopilotLogSourceFilters();
+}
+
+function toggleAdsAutopilotLogFilterPanel(forceOpen) {
+  const panel = document.getElementById("adsAutopilotLogFilterPanel");
+  if (!panel) return;
+  const next = typeof forceOpen === "boolean" ? forceOpen : panel.hidden;
+  panel.hidden = !next;
+  if (next) {
+    _adsWriteAutopilotLogFiltersToDom();
+    if (!_adsAutopilotLogFilterOutsideBound) {
+      _adsAutopilotLogFilterOutsideBound = true;
+      document.addEventListener("click", (ev) => {
+        const open = document.getElementById("adsAutopilotLogFilterPanel");
+        if (!open || open.hidden) return;
+        const wrap = document.querySelector(".ads-log-filter-wrap");
+        if (wrap && wrap.contains(ev.target)) return;
+        toggleAdsAutopilotLogFilterPanel(false);
+      });
+      document.addEventListener("keydown", (ev) => {
+        const open = document.getElementById("adsAutopilotLogFilterPanel");
+        if (ev.key === "Escape" && open && !open.hidden) toggleAdsAutopilotLogFilterPanel(false);
+      });
+    }
+  }
+  _adsUpdateAutopilotLogFilterChrome();
+}
+window.toggleAdsAutopilotLogFilterPanel = toggleAdsAutopilotLogFilterPanel;
+
+function applyAdsAutopilotLogFilters() {
+  _adsReadAutopilotLogFiltersFromDom();
+  if (
+    adsAutopilotLogFilters.dateFrom
+    && adsAutopilotLogFilters.dateTo
+    && adsAutopilotLogFilters.dateFrom > adsAutopilotLogFilters.dateTo
+  ) {
+    const tbody = document.getElementById("adsAutopilotLogTbody");
+    if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#b91c1c">Дата «с» не может быть позже даты «по»</td></tr>`;
+    return;
+  }
+  toggleAdsAutopilotLogFilterPanel(false);
+  loadAdsAutopilotLog({ keepOpen: true });
+}
+window.applyAdsAutopilotLogFilters = applyAdsAutopilotLogFilters;
+
+function resetAdsAutopilotLogFilters() {
+  adsAutopilotLogFilters.dateFrom = "";
+  adsAutopilotLogFilters.dateTo = "";
+  adsAutopilotLogFilters.query = "";
+  adsAutopilotLogFilters.sourceIds = [];
+  _adsWriteAutopilotLogFiltersToDom();
+  toggleAdsAutopilotLogFilterPanel(false);
+  loadAdsAutopilotLog({ keepOpen: true });
+}
+window.resetAdsAutopilotLogFilters = resetAdsAutopilotLogFilters;
+
+async function loadAdsAutopilotLog(options = {}) {
   const modal = document.getElementById("adsAutopilotLogModal");
   const tbody = document.getElementById("adsAutopilotLogTbody");
   modal?.classList.remove("hidden");
+  if (!options.keepOpen) {
+    toggleAdsAutopilotLogFilterPanel(false);
+    await _adsLoadAutopilotLogSources();
+  }
+  _adsUpdateAutopilotLogFilterChrome();
   if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="small">Загрузка…</td></tr>`;
   try {
-    const res = await fetch("/api/ads/autopilot/log?limit=80", { credentials: "same-origin" });
+    const q = new URLSearchParams({ limit: "200" });
+    if (adsAutopilotLogFilters.dateFrom) q.set("date_from", adsAutopilotLogFilters.dateFrom);
+    if (adsAutopilotLogFilters.dateTo) q.set("date_to", adsAutopilotLogFilters.dateTo);
+    if (adsAutopilotLogFilters.query) q.set("q", adsAutopilotLogFilters.query);
+    if (adsAutopilotLogFilters.sourceIds.length) q.set("source_ids", adsAutopilotLogFilters.sourceIds.join(","));
+    const res = await fetch(`/api/ads/autopilot/log?${q}`, { credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="small" style="color:#b91c1c">${esc(data.detail || "Ошибка")}</td></tr>`;
@@ -50669,9 +50814,12 @@ async function loadAdsAutopilotLog() {
           : "—";
       const ts = row.created_at ? String(row.created_at).replace("T", " ").slice(0, 19) : "—";
       const tone = _adsDecisionLogClass(row);
+      const name = String(row.campaign_name || "").trim();
+      const sourceName = String(row.source_name || "").trim();
+      const campaignCell = `${name ? `<span class="ads-log-campaign-name">${esc(name)}</span>` : ""}<span class="ads-log-campaign-id">${esc(row.advert_id)}</span>${sourceName ? `<span class="ads-log-source-name">${esc(sourceName)}</span>` : ""}`;
       return `<tr${tone ? ` class="${tone}"` : ""}>
         <td class="small">${esc(ts)}</td>
-        <td>${esc(row.advert_id)}</td>
+        <td>${campaignCell}</td>
         <td>${esc(String(row.reason || "").toLowerCase().includes("минимальн") ? "Минимальная ставка" : row.action)}</td>
         <td>${esc(_adsFormatDrr(row.drr_pct))}</td>
         <td class="small">${esc(bid)}</td>
@@ -50685,6 +50833,7 @@ async function loadAdsAutopilotLog() {
 window.loadAdsAutopilotLog = loadAdsAutopilotLog;
 
 function closeAdsAutopilotLog() {
+  toggleAdsAutopilotLogFilterPanel(false);
   document.getElementById("adsAutopilotLogModal")?.classList.add("hidden");
 }
 window.closeAdsAutopilotLog = closeAdsAutopilotLog;

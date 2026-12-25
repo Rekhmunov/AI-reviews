@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=509" />
+  <link rel="stylesheet" href="/static/style.css?v=510" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -8086,12 +8086,56 @@
         </div>
 
         <div id="adsAutopilotLogModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
-          <div class="modal-card" style="max-width:800px;width:95%;max-height:90vh;display:flex;flex-direction:column">
-            <div class="modal-card-header">
-              <h4 class="no-margin">Журнал автопилота</h4>
-              <button type="button" class="modal-close-btn" onclick="closeAdsAutopilotLog()" aria-label="Закрыть">✕</button>
+          <div class="modal-card ads-log-modal">
+            <div class="modal-card-header ads-log-modal-header">
+              <h4 class="no-margin">Журнал решений</h4>
+              <div class="ads-log-header-actions">
+                <div class="ads-campaigns-filter-wrap ads-log-filter-wrap">
+                  <button
+                    type="button"
+                    id="adsAutopilotLogFilterBtn"
+                    class="secondary ads-campaigns-filter-btn"
+                    title="Фильтры"
+                    aria-label="Фильтры журнала решений"
+                    aria-expanded="false"
+                    aria-controls="adsAutopilotLogFilterPanel"
+                    onclick="toggleAdsAutopilotLogFilterPanel()"
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                      <path fill="currentColor" d="M4 6.5A1.5 1.5 0 0 1 5.5 5h13a1.5 1.5 0 0 1 1.06 2.56L14 13.12V18a1.5 1.5 0 0 1-2.28 1.28l-2-1.2A1.5 1.5 0 0 1 9 16.8v-3.68L4.44 7.56A1.5 1.5 0 0 1 4 6.5Z"/>
+                    </svg>
+                    <span id="adsAutopilotLogFilterBadge" class="ads-campaigns-filter-badge hidden"></span>
+                  </button>
+                  <div id="adsAutopilotLogFilterPanel" class="ads-campaigns-filter-panel ads-log-filter-panel" hidden>
+                    <div class="ads-campaigns-filter-panel-head">
+                      <div class="ads-campaigns-filter-panel-title">Фильтры</div>
+                      <button type="button" class="secondary ads-campaigns-filter-close" onclick="toggleAdsAutopilotLogFilterPanel(false)" aria-label="Закрыть">✕</button>
+                    </div>
+                    <div class="ads-log-filter-dates">
+                      <label class="ads-log-filter-field" for="adsAutopilotLogDateFrom">С даты
+                        <input id="adsAutopilotLogDateFrom" type="date" />
+                      </label>
+                      <label class="ads-log-filter-field" for="adsAutopilotLogDateTo">По дату
+                        <input id="adsAutopilotLogDateTo" type="date" />
+                      </label>
+                    </div>
+                    <label class="ads-log-filter-field" for="adsAutopilotLogSearch">Название или номер
+                      <input id="adsAutopilotLogSearch" type="search" placeholder="Название или номер кампании" onkeydown="if(event.key==='Enter'){event.preventDefault();applyAdsAutopilotLogFilters();}" />
+                    </label>
+                    <div class="ads-campaigns-filter-section">
+                      <div class="ads-campaigns-filter-section-title">Источники</div>
+                      <div id="adsAutopilotLogSourceFilters" class="ads-campaigns-filter-checks" role="group" aria-label="Источники"></div>
+                    </div>
+                    <div class="ads-campaigns-filter-footer">
+                      <button type="button" class="secondary" onclick="resetAdsAutopilotLogFilters()">Сбросить</button>
+                      <button type="button" onclick="applyAdsAutopilotLogFilters()">Показать</button>
+                    </div>
+                  </div>
+                </div>
+                <button type="button" class="modal-close-btn" onclick="closeAdsAutopilotLog()" aria-label="Закрыть">✕</button>
+              </div>
             </div>
-            <div style="padding:16px 20px;overflow:auto">
+            <div class="ads-log-modal-body">
               <div class="table-wrap">
                 <table>
                   <thead>
@@ -10083,7 +10127,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=822"></script>
+  <script src="/static/app.js?v=823"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>
