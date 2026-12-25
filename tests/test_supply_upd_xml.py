@@ -24,6 +24,8 @@ def _upd_xml(
     kiz_nodes: str,
     version_501: bool = False,
     customs: str = "",
+    gtin: str = "",
+    marked_qty: str = "",
 ) -> bytes:
     if version_501:
         invoice = f'<СвСчФакт НомерСчФ="{number}" ДатаСчФ="{date}">'
@@ -34,14 +36,17 @@ def _upd_xml(
         invoice_end = "</СвСчФакт>"
         vers = "5.03"
     customs_xml = f'<СвТД НомерТД="{customs}" КодПроисх="156"/>' if customs else ""
+    gtin_attr = f' ГТИН="{gtin}"' if gtin else ""
+    mark_attr = f' КолВедМарк="{marked_qty}"' if marked_qty else ""
+    qty_attr = f' КолТов="{marked_qty}"' if marked_qty else ""
     body = f"""<?xml version="1.0" encoding="windows-1251"?>
 <Файл ИдФайл="ON_NSCHFDOPPR_test" ВерсФорм="{vers}">
   <Документ КНД="1115131" Функция="СЧФДОП">
     {invoice}{invoice_end}
     <ТаблСчФакт>
-      <СведТов НомСтр="1" НаимТов="Товар">
-        <ДопСведТов>
-          <НомСредИдентТов>
+      <СведТов НомСтр="1" НаимТов="Товар"{qty_attr}>
+        <ДопСведТов{gtin_attr}>
+          <НомСредИдентТов{mark_attr}>
             {kiz_nodes}
           </НомСредИдентТов>
           {customs_xml}
@@ -88,6 +93,70 @@ class SupplyUpdXmlParseTests(unittest.TestCase):
         raw = _upd_xml(kiz_nodes=f"<КИЗ>{_KIZ_A}</КИЗ>", customs=_GTD)
         parsed = gtd.parse_upd_xml(raw, filename="upd.xml")
         self.assertEqual(parsed["customs_by_kiz"][_KIZ_A], _GTD)
+
+    def test_volume_xml_reads_gtin_and_marked_quantity(self) -> None:
+        raw = _upd_xml(
+            kiz_nodes="",
+            gtin="04670172422564",
+            marked_qty="12",
+        )
+        # Empty marking node still has quantity on the goods line.
+        parsed = gtd.parse_upd_xml(raw, filename="volume.xml")
+        self.assertEqual(parsed["kiz_parsed"], 0)
+        self.assertEqual(len(parsed["gtin_lines"]), 1)
+        self.assertEqual(parsed["gtin_lines"][0]["gtin"], "04670172422564")
+        self.assertEqual(parsed["gtin_lines"][0]["quantity"], 12)
+
+    def test_group_gtin_expands_to_unit_gtin(self) -> None:
+        rows = gtd.expand_gtin_lines(
+            [{"gtin": "04670172422564", "quantity": 3, "name": "Короб"}],
+            {
+                "04670172422564": {
+                    "gtin": "04670172422564",
+                    "name": "Короб",
+                    "level": "inner-pack",
+                    "mainGtin": "04601234567893",
+                    "multiplier": 6,
+                    "isSet": False,
+                },
+                "04601234567893": {
+                    "gtin": "04601234567893",
+                    "name": "Единица",
+                    "level": "trade-unit",
+                    "isSet": False,
+                },
+            },
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["unit_gtin"], "04601234567893")
+        self.assertEqual(rows[0]["source_gtin"], "04670172422564")
+        self.assertEqual(rows[0]["quantity"], 18)
+        self.assertTrue(rows[0]["expanded"])
+
+    def test_set_gtin_expands_to_each_product(self) -> None:
+        rows = gtd.expand_gtin_lines(
+            [{"gtin": "04670172422564", "quantity": 2, "name": "Набор"}],
+            {
+                "04670172422564": {
+                    "gtin": "04670172422564",
+                    "name": "Набор",
+                    "level": "trade-unit",
+                    "isSet": True,
+                    "setGtin": [
+                        {"gtin": "04601234567893", "quantity": 3},
+                    ],
+                },
+                "04601234567893": {
+                    "gtin": "04601234567893",
+                    "name": "Товар А",
+                    "level": "trade-unit",
+                    "isSet": False,
+                },
+            },
+        )
+        by_unit = {row["unit_gtin"]: row["quantity"] for row in rows}
+        self.assertEqual(by_unit["04601234567893"], 6)
+        self.assertNotIn("04670172422564", by_unit)
 
     def test_utf8_xml_is_accepted(self) -> None:
         raw = _upd_xml(kiz_nodes=f"<КИЗ>{_KIZ_A}</КИЗ>").decode("cp1251")
@@ -172,6 +241,49 @@ class SupplyUpdXmlImportTests(unittest.TestCase):
         self.assertTrue(found["found"])
         self.assertEqual(found["item"]["gtd_number"], "")
         self.assertIn("вручную", found["message"])
+
+    def test_volume_upd_stores_expanded_unit_gtin(self) -> None:
+        raw = _upd_xml(
+            number="1614/5",
+            kiz_nodes="",
+            gtin="04670172422564",
+            marked_qty="3",
+        )
+
+        def _lookup(gtins: list[str]) -> dict:
+            self.assertIn("04670172422564", gtins)
+            return {
+                "04670172422564": {
+                    "gtin": "04670172422564",
+                    "name": "Группа",
+                    "level": "inner-pack",
+                    "mainGtin": "04601234567893",
+                    "multiplier": 4,
+                    "isSet": False,
+                },
+                "04601234567893": {
+                    "gtin": "04601234567893",
+                    "name": "Единица",
+                    "level": "trade-unit",
+                    "isSet": False,
+                },
+            }
+
+        out = gtd.import_upd_xmls(
+            self.repo,
+            user_id=self.user_id,
+            files=[("volume.xml", raw)],
+            product_lookup=_lookup,
+        )
+        self.assertEqual(out["gtin_unit_count"], 12)
+        self.assertEqual(out["gtin_lines"][0]["unit_gtin"], "04601234567893")
+        listed = gtd.list_gtd_documents(self.repo, user_id=self.user_id)
+        self.assertEqual(listed["items"][0]["kiz_count"], 12)
+        chz = list_gtd_kiz_for_chz(
+            self.repo, user_id=self.user_id, gtd_id=int(out["gtd_id"])
+        )
+        self.assertEqual(chz["gtin_lines"][0]["unit_gtin"], "04601234567893")
+        self.assertEqual(chz["gtin_lines"][0]["quantity"], 12)
 
     def test_gtd_pdf_number_rule_is_unchanged(self) -> None:
         with self.assertRaises(ValueError) as ctx:

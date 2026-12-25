@@ -246,6 +246,48 @@ class ChzTrueApiClient:
         )
         return _unwrap_doc_info_payload(data, document_id=doc_id)
 
+    def product_info(self, gtins: list[str]) -> list[dict[str, Any]]:
+        """Product cards by GTIN: package level, group multiplier, set contents.
+
+        True API v4 ``POST /product/info``. Needs a Bearer token.
+        """
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for raw in gtins:
+            gtin = "".join(ch for ch in str(raw or "") if ch.isdigit())
+            if len(gtin) == 13:
+                gtin = "0" + gtin
+            if len(gtin) != 14 or gtin in seen:
+                continue
+            seen.add(gtin)
+            cleaned.append(gtin)
+        if not cleaned:
+            return []
+        data = self._request(
+            "POST",
+            "/product/info",
+            body={"gtins": cleaned},
+            auth=True,
+            base=self.v4_base(),
+        )
+        rows: list[Any]
+        if isinstance(data, list):
+            rows = data
+        elif isinstance(data, dict):
+            err = str(
+                data.get("error_message")
+                or data.get("errorMessage")
+                or data.get("message")
+                or ""
+            ).strip()
+            found = data.get("results") or data.get("result") or data.get("data")
+            if err and not found:
+                raise ChzTrueApiError(err)
+            rows = found if isinstance(found, list) else []
+        else:
+            rows = []
+        return [row for row in rows if isinstance(row, dict)]
+
     def cises_info(
         self,
         codes: list[str],

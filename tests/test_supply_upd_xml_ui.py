@@ -19,6 +19,8 @@ def test_add_button_stays_and_file_input_accepts_xml() -> None:
 
 def test_import_result_reports_loaded_marking_codes() -> None:
     assert "Выгружено кодов маркировки" in APP_JS
+    assert "GTIN единиц товара" in APP_JS
+    assert "needsChzToken" in APP_JS
     assert "doc_kind" in APP_JS
     assert 'xmlFiles.forEach' in APP_JS
     assert "/api/supply-gtd/import" in APP_JS

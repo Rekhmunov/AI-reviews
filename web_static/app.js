@@ -29761,7 +29761,11 @@ async function _supplyGtdPostForm(url, fd, errEl, btn, busyLabel) {
   const rawText = await res.text().catch(() => "");
   let data = {};
   try { data = rawText ? JSON.parse(rawText) : {}; } catch (_) { data = {}; }
-  if (!res.ok) throw new Error(_supplyGtdHttpError(res, data, `Ошибка ${res.status}`));
+  if (!res.ok) {
+    const err = new Error(_supplyGtdHttpError(res, data, `Ошибка ${res.status}`));
+    err.needsChzToken = Boolean(data && data.needs_chz_token);
+    throw err;
+  }
   let result = data;
   if (data.async && data.started) {
     result = await _supplyGtdPollJobUntilDone(
@@ -29977,7 +29981,18 @@ function showSupplyGtdImportResult(data) {
   const parsedN = data?.kiz_parsed ?? data?.kiz_count ?? 0;
   const insertedN = data?.kiz_inserted ?? data?.kiz_inserted_new ?? 0;
   let html = `<p class="${data?.ok === false ? "wb-fbs-collect-mgt-result-err" : "wb-fbs-collect-mgt-result-ok"}">${_supplyGtdEsc(data?.message || "")}</p>`;
-  if (isUpd && data?.ok !== false) {
+  const gtinLines = Array.isArray(data?.gtin_lines) ? data.gtin_lines : [];
+  if (isUpd && data?.ok !== false && gtinLines.length) {
+    html += `<p>GTIN единиц товара: <strong>${_supplyGtdEsc(String(gtinLines.length))}</strong>. Количество: <strong>${_supplyGtdEsc(String(data?.gtin_unit_count ?? parsedN))}</strong>.</p>`;
+    html += "<ul>" + gtinLines.map((line) => {
+      const unit = String(line.unit_gtin || "");
+      const source = String(line.source_gtin || "");
+      const qty = String(line.quantity || 0);
+      const name = String(line.product_name || "").trim();
+      const from = source && source !== unit ? ` из группового ${source}` : "";
+      return `<li><code>${_supplyGtdEsc(unit)}</code>${name ? " — " + _supplyGtdEsc(name) : ""}: ${_supplyGtdEsc(qty)} шт.${_supplyGtdEsc(from)}</li>`;
+    }).join("") + "</ul>";
+  } else if (isUpd && data?.ok !== false) {
     html += `<p>Выгружено кодов маркировки: <strong>${_supplyGtdEsc(String(parsedN))}</strong>. Добавлено новых в базу: <strong>${_supplyGtdEsc(String(insertedN))}</strong>.</p>`;
   }
   html += "<ul>";
@@ -30135,11 +30150,34 @@ async function submitSupplyGtdImport() {
   try {
     let merged = null;
     if (xmlFiles.length) {
-      const fd = new FormData();
-      fd.append("gtd_number", gtdNumber);
-      fd.append("note", note);
-      xmlFiles.forEach((f) => fd.append("files", f, f.name || "upd.xml"));
-      merged = await _supplyGtdPostForm("/api/supply-gtd/import", fd, errEl, btn, "Загрузка XML…");
+      const buildXmlForm = (token) => {
+        const fd = new FormData();
+        fd.append("gtd_number", gtdNumber);
+        fd.append("note", note);
+        if (token) fd.append("chz_token", token);
+        xmlFiles.forEach((f) => fd.append("files", f, f.name || "upd.xml"));
+        return fd;
+      };
+      try {
+        merged = await _supplyGtdPostForm("/api/supply-gtd/import", buildXmlForm(""), errEl, btn, "Загрузка XML…");
+      } catch (xmlErr) {
+        if (!xmlErr || !xmlErr.needsChzToken) throw xmlErr;
+        if (btn) btn.textContent = "Авторизация ЧЗ…";
+        if (errEl) {
+          errEl.hidden = false;
+          errEl.style.color = "#64748b";
+          errEl.textContent = "В XML GTIN без штучных КИЗ. Нужна авторизация ЧЗ, чтобы раскрыть групповой GTIN.";
+        }
+        const auth = await _chzObtainToken("");
+        if (btn) btn.textContent = "Загрузка XML…";
+        merged = await _supplyGtdPostForm(
+          "/api/supply-gtd/import",
+          buildXmlForm(auth.token || ""),
+          errEl,
+          btn,
+          "Загрузка XML…"
+        );
+      }
     } else {
     // Несколько больших PDF сразу часто дают nginx 413 — грузим по одному:
     // 1-я пачка создаёт ГТД (import), остальные догружают через update.
@@ -30678,6 +30716,7 @@ const _supplyGtdChzState = {
   gtdId: 0,
   gtdNumber: "",
   items: [],
+  gtinLines: [],
   selected: new Set(),
   kindFilter: "",
   nameFilter: "",
@@ -30938,6 +30977,11 @@ function _supplyGtdChzRenderMeta() {
     if (_supplyGtdChzState.busy && !_supplyGtdChzState.items.length) {
       counts.textContent = "Загрузка…";
     } else {
+      const gtinLines = Array.isArray(_supplyGtdChzState.gtinLines) ? _supplyGtdChzState.gtinLines : [];
+      if (!_supplyGtdChzState.items.length && gtinLines.length) {
+        const units = gtinLines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
+        counts.textContent = `GTIN: ${gtinLines.length} · ${units} шт.`;
+      } else {
       const total = _supplyGtdChzState.total;
       const shown = visible.length;
       if (_supplyGtdChzHasFilters()) {
@@ -30946,6 +30990,7 @@ function _supplyGtdChzRenderMeta() {
         counts.textContent = `КИЗ: ${total} · загружено ${shown}`;
       } else {
         counts.textContent = `КИЗ: ${total}`;
+      }
       }
     }
   }
@@ -30984,6 +31029,27 @@ function _supplyGtdChzRenderTable() {
   const tbody = document.getElementById("supplyGtdChzTbody");
   if (!tbody) return;
   const items = _supplyGtdChzVisibleItems();
+  const gtinLines = Array.isArray(_supplyGtdChzState.gtinLines) ? _supplyGtdChzState.gtinLines : [];
+  if (!items.length && gtinLines.length) {
+    tbody.innerHTML = gtinLines.map((line) => {
+      const unit = String(line.unit_gtin || "");
+      const source = String(line.source_gtin || "");
+      const name = String(line.product_name || "").trim() || "—";
+      const qty = String(line.quantity || 0);
+      const note = source && source !== unit
+        ? `Раскрыт из группового GTIN ${source}`
+        : "GTIN единицы товара, штучных КИЗ в УПД нет";
+      return `<tr>
+        <td></td>
+        <td>${_supplyGtdChzEsc(qty)} шт.</td>
+        <td title="${_supplyGtdChzEsc(name)}">${_supplyGtdChzEsc(name)}</td>
+        <td>${_supplyGtdChzEsc(unit)}</td>
+        <td colspan="5" class="small">${_supplyGtdChzEsc(note)}</td>
+      </tr>`;
+    }).join("");
+    _supplyGtdChzRenderMeta();
+    return;
+  }
   if (!items.length) {
     tbody.innerHTML = `<tr><td colspan="9" class="wb-fbs-empty">${
       _supplyGtdChzState.busy ? "Загрузка…" : "Нет КИЗ"
@@ -31057,6 +31123,7 @@ async function _supplyGtdChzFetch(reset) {
     const batch = Array.isArray(data.items) ? data.items : [];
     if (reset) _supplyGtdChzState.items = batch;
     else _supplyGtdChzState.items = _supplyGtdChzState.items.concat(batch);
+    _supplyGtdChzState.gtinLines = Array.isArray(data.gtin_lines) ? data.gtin_lines : [];
     _supplyGtdChzState.total = Number(data.total || 0);
     _supplyGtdChzState.filteredTotal = Number(data.filtered_total || 0);
     _supplyGtdChzState.hasMore = Boolean(data.has_more);
