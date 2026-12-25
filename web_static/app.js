@@ -50601,10 +50601,12 @@ async function runAdsAutopilotForCampaign() {
       : [data.evaluate?.decision?.reason || ""].filter(Boolean);
     const lines = [`Прогон завершён за ${data.date_from} — ${data.date_to}.`, ...reasons];
     if (data.sync_error) lines.push(`Обновление данных: ${data.sync_error}`);
+    const applyError = data.evaluate?.apply_error;
+    if (applyError) lines.push(`Запись в WB: ${applyError}`);
     _adsSetInfo(
       "adsAutopilotFormInfo",
       lines.join("\n"),
-      data.sync_error ? "err" : "ok"
+      data.sync_error || applyError ? "err" : "ok"
     );
     await loadAdsCampaignsFromCache();
   } catch (err) {

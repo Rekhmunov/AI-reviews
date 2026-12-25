@@ -19,6 +19,7 @@ def test_writer_allows_pause_and_bids_guards() -> None:
     # Read-only cannot pause/bids
     for meth, path, kwargs in [
         ("GET", "/adv/v0/pause", {"params": {"id": 1}}),
+        ("PATCH", "/api/advert/v1/bids", {"body": {"bids": []}}),
         ("POST", "/api/advert/v1/bids", {"body": {"bids": []}}),
         ("GET", "/adv/v0/start", {"params": {"id": 1}}),
         ("POST", "/adv/v1/budget/deposit", {"body": {}}),
@@ -42,7 +43,8 @@ def test_writer_allows_pause_and_bids_guards() -> None:
         assert "read-only" in str(exc)
     # pause and bids are in allow lists
     assert "/adv/v0/pause" in ads_wb.WRITE_GET_PATHS
-    assert "/api/advert/v1/bids" in ads_wb.WRITE_POST_PATHS
+    assert "/api/advert/v1/bids" in ads_wb.WRITE_PATCH_PATHS
+    assert "/api/advert/v1/bids" not in ads_wb.WRITE_POST_PATHS
 
 
 def test_live_wiring() -> None:
