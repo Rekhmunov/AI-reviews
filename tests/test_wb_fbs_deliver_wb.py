@@ -100,6 +100,44 @@ def test_transport_company_sets_waybill_before_deliver(monkeypatch) -> None:
     assert client.calls.index("status") < client.calls.index("deliver")
 
 
+def test_shipping_points_come_from_warehouse_city(monkeypatch) -> None:
+    class Client:
+        def get_supply(self, supply_id: str) -> dict:
+            return {
+                "cargoType": 1,
+                "shippingPointId": 20,
+                "isPickupPointShipmentAllowed": True,
+            }
+
+        def get_seller_warehouses(self) -> list:
+            return [{"id": 7, "officeId": 3, "name": "Кинешма"}]
+
+        def get_wb_offices(self) -> list:
+            return [{"id": 3, "city": "Кинешма", "name": "Кинешма"}]
+
+        def get_shipping_points(self, supply_id: str, *, city: str, office_type: str, shipping_dt: str = "") -> list:
+            assert city == "Кинешма"
+            if office_type == "sc":
+                return [{"id": 20, "name": "СЦ", "address": "Кинешма", "officeType": "sc", "available": True}]
+            if office_type == "sw":
+                return [{"id": 21, "name": "Склад", "address": "Кинешма", "officeType": "sw", "available": True}]
+            return []
+
+    monkeypatch.setattr(deliver, "_supply_warehouse_refs", lambda *args, **kwargs: (7, 0))
+    monkeypatch.setattr(deliver.time, "sleep", lambda *_args, **_kwargs: None)
+    out = deliver.shipping_points_for_supply(
+        None,  # type: ignore[arg-type]
+        Client(),  # type: ignore[arg-type]
+        user_id=1,
+        source_id=1,
+        supply_id="WB-GI-1",
+        shipping_dt="2026-12-26",
+    )
+    assert out["city"] == "Кинешма"
+    assert out["selected_id"] == 20
+    assert [item["id"] for item in out["items"]] == [20, 21]
+
+
 def test_city_must_be_cyrillic() -> None:
     try:
         deliver.shipping_points(

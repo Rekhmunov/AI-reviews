@@ -39681,22 +39681,20 @@ function openWbFbsDeliverWbModal() {
   syncWbFbsDeliverWbType();
   _wbFbsDeliverWbSetInfo("");
   document.getElementById("wbFbsDeliverWbModal")?.classList.remove("hidden");
+  loadWbFbsDeliverWbPoints();
 }
 window.openWbFbsDeliverWbModal = openWbFbsDeliverWbModal;
 
 async function loadWbFbsDeliverWbPoints() {
   const sid = String(wbFbsDetailState.supplyId || "").trim();
   const sourceId = wbFbsState.sourceId;
-  const city = String(document.getElementById("wbFbsDeliverWbCity")?.value || "").trim();
-  const officeType = String(document.getElementById("wbFbsDeliverWbOfficeType")?.value || "").trim();
   const shippingDt = String(document.getElementById("wbFbsDeliverWbDate")?.value || "").trim();
   const select = document.getElementById("wbFbsDeliverWbPoint");
   _wbFbsDeliverWbSetInfo("Загружаем пункты отгрузки…");
+  if (select) select.innerHTML = `<option value="">Загружаем пункты…</option>`;
   try {
     const q = new URLSearchParams({
       source_id: String(sourceId),
-      city,
-      office_type: officeType,
       shipping_dt: shippingDt,
     });
     const res = await fetch(`/api/wb-fbs/supplies/${encodeURIComponent(sid)}/shipping-points?${q}`);
@@ -39704,15 +39702,32 @@ async function loadWbFbsDeliverWbPoints() {
     if (!res.ok) throw new Error(_wbFbsDeliverWbDetail(data, "Не удалось получить пункты отгрузки"));
     const items = Array.isArray(data.items) ? data.items : [];
     if (!select) return;
-    const available = items.filter((item) => item && item.available !== false);
-    select.innerHTML = available.length
-      ? available.map((item) => {
-          const label = [item.name, item.address].filter(Boolean).join(" · ");
-          return `<option value="${esc(item.id)}">${esc(label || item.id)}</option>`;
+    const typeLabel = {
+      sc: "Сортировочный центр",
+      sw: "Склад",
+      pp: "Пункт выдачи",
+      pfc: "Партнёрский фулфилмент",
+      gpp: "Пункт приёма",
+    };
+    select.innerHTML = items.length
+      ? items.map((item) => {
+          const kind = typeLabel[item.officeType] || "";
+          const label = [kind, item.name, item.address].filter(Boolean).join(" · ");
+          return `<option value="${esc(item.id)}" data-office-type="${esc(item.officeType || "")}">${esc(label || item.id)}</option>`;
         }).join("")
       : `<option value="">Доступных пунктов нет</option>`;
-    _wbFbsDeliverWbSetInfo(available.length ? `Пунктов: ${available.length}` : "На эту дату доступных пунктов нет");
+    const selected = String(data.selected_id || "");
+    if (selected && [...select.options].some((opt) => opt.value === selected)) {
+      select.value = selected;
+    }
+    const city = String(data.city || "").trim();
+    _wbFbsDeliverWbSetInfo(
+      items.length
+        ? `Пунктов: ${items.length}${city ? ` · ${city}` : ""}`
+        : "На эту дату доступных пунктов нет"
+    );
   } catch (err) {
+    if (select) select.innerHTML = `<option value="">Пункты не загружены</option>`;
     _wbFbsDeliverWbSetInfo(err.message || String(err), "error");
   }
 }
@@ -39767,7 +39782,7 @@ async function submitWbFbsDeliverWb() {
           shipping_dt: document.getElementById("wbFbsDeliverWbDate")?.value || "",
           shipping_point_id: Number(document.getElementById("wbFbsDeliverWbPoint")?.value || 0),
           shipping_type: shippingType,
-          office_type: document.getElementById("wbFbsDeliverWbOfficeType")?.value || "",
+          office_type: document.getElementById("wbFbsDeliverWbPoint")?.selectedOptions?.[0]?.dataset?.officeType || "",
           waybill_uuid: document.getElementById("wbFbsDeliverWbWaybill")?.value || "",
         }),
       }
