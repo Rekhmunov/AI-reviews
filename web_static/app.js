@@ -26258,21 +26258,132 @@ async function _pickCryptoProThumb(preferred) {
   return valid[idx].thumbprint;
 }
 
-async function loadSupplyChzSettings() {
-  const res = await fetch("/api/supply-chz-settings", { headers: jsonHeaders() }).catch(() => null);
-  if (!res || !res.ok) return;
-  const s = await res.json().catch(() => ({}));
+let _supplyChzSourcesCache = [];
+
+function _chzEsc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
+async function _chzLoadSources(force) {
+  if (!force && _supplyChzSourcesCache.length) return _supplyChzSourcesCache;
+  const res = await fetch("/api/supply-chz-sources", { headers: jsonHeaders() }).catch(() => null);
+  if (!res || !res.ok) return _supplyChzSourcesCache;
+  const data = await res.json().catch(() => ({}));
+  _supplyChzSourcesCache = Array.isArray(data.items) ? data.items : [];
+  return _supplyChzSourcesCache;
+}
+
+function _chzFillSourceSelect(selectId, selected) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  const current = selected == null ? sel.value : String(selected);
+  sel.innerHTML = `<option value="">Все</option>` + _supplyChzSourcesCache.map((src) => {
+    const label = `${src.name || "Источник"} · ${src.participant_inn || "без ИНН"}`;
+    return `<option value="${Number(src.id) || 0}">${_chzEsc(label)}</option>`;
+  }).join("");
+  sel.value = [...sel.options].some((opt) => opt.value === current) ? current : "";
+}
+
+async function _chzFillMarkingSourceFilters() {
+  await _chzLoadSources(true);
+  _chzFillSourceSelect("supplyOrderChzSource");
+  _chzFillSourceSelect("supplyGtdChzSourceFilter");
+  _chzFillSourceSelect("supplyChzCabSourceFilter");
+}
+
+async function _chzPickSourceForMarking(filterSelectId) {
+  const sources = (await _chzLoadSources(true)).filter((src) => src.is_enabled);
+  if (!sources.length) throw new Error("Нет включённых источников ЧЗ в Настройки → ЧЗ");
+  const filterId = Number(document.getElementById(filterSelectId)?.value || 0);
+  if (filterId) {
+    const hit = sources.find((src) => Number(src.id) === filterId);
+    if (!hit) throw new Error("Выбранный источник ЧЗ выключен или удалён");
+    return hit;
+  }
+  if (sources.length === 1) return sources[0];
+  const lines = sources.map((src, i) => `${i + 1}) ${src.name || "Источник"} · ИНН ${src.participant_inn || "—"}`);
+  const answer = window.prompt(
+    `Выберите источник ЧЗ и его сертификат (номер 1–${sources.length}):\n\n${lines.join("\n")}`,
+    "1",
+  );
+  if (answer == null) throw new Error("Выбор источника ЧЗ отменён");
+  const idx = parseInt(String(answer).trim(), 10) - 1;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= sources.length) {
+    throw new Error("Некорректный выбор источника ЧЗ");
+  }
+  return sources[idx];
+}
+
+function _renderSupplyChzSources(items) {
+  const list = document.getElementById("chzSourceList");
+  if (!list) return;
+  if (!items.length) {
+    list.innerHTML = `<p class="small" style="margin:0;color:#64748b">Источников пока нет. Добавьте первый источник ЧЗ.</p>`;
+    return;
+  }
+  list.innerHTML = items.map((src) => {
+    const state = src.is_enabled ? "Включён" : "Выключен";
+    const def = src.is_default ? " · по умолчанию" : "";
+    return `<div class="edo-source-card">
+      <div class="edo-source-card-head">
+        <div>
+          <h4 class="edo-source-card-title">${_chzEsc(src.name || "Источник")}</h4>
+          <p class="edo-source-card-meta">ИНН ${_chzEsc(src.participant_inn || "—")} · ${_chzEsc(src.product_group || "группа не задана")} · ${state}${def}</p>
+        </div>
+        <div class="edo-source-actions">
+          <button type="button" class="secondary" onclick="openSupplyChzSourceForm(${Number(src.id) || 0})">Изменить</button>
+          <button type="button" class="secondary" onclick="deleteSupplyChzSource(${Number(src.id) || 0})">Удалить</button>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function openSupplyChzSourceForm(sourceId) {
+  const form = document.getElementById("chzSourceForm");
+  if (!form) return;
+  const src = _supplyChzSourcesCache.find((item) => Number(item.id) === Number(sourceId || 0));
   const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ""; };
-  set("chzSettingsInn", s.participant_inn || "");
-  set("chzSettingsProductGroup", s.product_group || "");
-  set("chzSettingsKpp", s.kpp || "");
-  set("chzSettingsFias", s.fias_id || "");
-  set("chzSettingsWbAnalyticsKey", "");
+  set("chzSourceId", src ? String(src.id) : "");
+  set("chzSourceName", src ? src.name : "");
+  set("chzSettingsInn", src ? src.participant_inn : "");
+  set("chzSettingsProductGroup", src ? src.product_group : "");
+  set("chzSettingsKpp", src ? src.kpp : "");
+  set("chzSettingsFias", src ? src.fias_id : "");
+  set("chzSourceCert", src ? src.cert_thumbprint : "");
+  const en = document.getElementById("chzSettingsEnabled");
+  if (en) en.checked = src ? !!src.is_enabled : true;
+  const def = document.getElementById("chzSourceDefault");
+  if (def) def.checked = src ? !!src.is_default : !_supplyChzSourcesCache.length;
+  const title = document.getElementById("chzSourceFormTitle");
+  if (title) title.textContent = src ? "Источник ЧЗ" : "Новый источник ЧЗ";
+  form.classList.remove("hidden");
+  form.hidden = false;
+}
+window.openSupplyChzSourceForm = openSupplyChzSourceForm;
+
+function closeSupplyChzSourceForm() {
+  const form = document.getElementById("chzSourceForm");
+  if (!form) return;
+  form.classList.add("hidden");
+  form.hidden = true;
+}
+window.closeSupplyChzSourceForm = closeSupplyChzSourceForm;
+
+async function loadSupplyChzSettings() {
+  const [settingsRes, sources] = await Promise.all([
+    fetch("/api/supply-chz-settings", { headers: jsonHeaders() }).catch(() => null),
+    _chzLoadSources(true),
+  ]);
+  _renderSupplyChzSources(sources);
+  const s = settingsRes && settingsRes.ok ? await settingsRes.json().catch(() => ({})) : {};
   try {
     wbFbsKizCircState.participantInn = String(s.participant_inn || "").trim();
   } catch (_) { /* state may be TDZ before init in rare load order */ }
-  const en = document.getElementById("chzSettingsEnabled");
-  if (en) en.checked = !!s.is_enabled;
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ""; };
+  set("chzSettingsWbAnalyticsKey", "");
   const hasKey = Boolean(s.has_wb_analytics_api_key);
   const prev = document.getElementById("chzSettingsWbAnalyticsKeyPreview");
   if (prev) {
@@ -26289,54 +26400,94 @@ async function loadSupplyChzSettings() {
   }
   const clearBtn = document.getElementById("chzSettingsWbAnalyticsKeyClearBtn");
   if (clearBtn) clearBtn.style.display = hasKey ? "" : "none";
+  await _chzFillMarkingSourceFilters();
 }
 
 async function saveSupplyChzSettings() {
   const info = "chzSettingsInfo";
   _edoSetInfo(info, "Сохранение…");
-  // True API: ИНН + товарная группа; WB Analytics — отдельный токен для excise-report.
+  const sourceId = Number(document.getElementById("chzSourceId")?.value || 0);
   const body = {
+    name: document.getElementById("chzSourceName")?.value.trim() || "",
     is_enabled: !!document.getElementById("chzSettingsEnabled")?.checked,
     participant_inn: document.getElementById("chzSettingsInn")?.value.trim() || "",
     product_group: document.getElementById("chzSettingsProductGroup")?.value.trim() || "",
     kpp: document.getElementById("chzSettingsKpp")?.value.trim() || "",
     fias_id: document.getElementById("chzSettingsFias")?.value.trim() || "",
+    cert_thumbprint: document.getElementById("chzSourceCert")?.value.trim() || "",
+    make_default: !!document.getElementById("chzSourceDefault")?.checked,
   };
-  const wbKey = document.getElementById("chzSettingsWbAnalyticsKey")?.value || "";
-  if (wbKey.trim()) body.wb_analytics_api_key = wbKey.trim();
-  const res = await fetch("/api/supply-chz-settings", {
-    method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
+  const res = await fetch(sourceId ? `/api/supply-chz-sources/${sourceId}` : "/api/supply-chz-sources", {
+    method: sourceId ? "PUT" : "POST",
+    headers: jsonHeaders(),
+    body: JSON.stringify(body),
   }).catch(() => null);
   if (!res || !res.ok) {
     const err = await res?.json().catch(() => ({})) || {};
     _edoSetInfo(info, err.detail || "Ошибка сохранения", false);
     return;
   }
-  _edoSetInfo(
-    info,
-    wbKey.trim() ? "Сохранено (токен WB Аналитика обновлён)" : "Сохранено",
-    true,
-  );
+  _edoSetInfo(info, "Сохранено", true);
+  closeSupplyChzSourceForm();
   await loadSupplyChzSettings();
 }
 
+async function deleteSupplyChzSource(sourceId) {
+  if (!confirm("Удалить этот источник ЧЗ?")) return;
+  const res = await fetch(`/api/supply-chz-sources/${Number(sourceId) || 0}`, {
+    method: "DELETE", headers: jsonHeaders(),
+  }).catch(() => null);
+  if (!res || !res.ok) {
+    const err = await res?.json().catch(() => ({})) || {};
+    alert(err.detail || "Не удалось удалить источник");
+    return;
+  }
+  await loadSupplyChzSettings();
+}
+window.deleteSupplyChzSource = deleteSupplyChzSource;
+
+async function _saveSupplyChzWbKey(wbKey) {
+  const currentRes = await fetch("/api/supply-chz-settings", { headers: jsonHeaders() }).catch(() => null);
+  const current = currentRes && currentRes.ok ? await currentRes.json().catch(() => ({})) : {};
+  const body = {
+    is_enabled: !!current.is_enabled,
+    participant_inn: current.participant_inn || "",
+    product_group: current.product_group || "",
+    kpp: current.kpp || "",
+    fias_id: current.fias_id || "",
+    wb_analytics_api_key: wbKey,
+  };
+  return fetch("/api/supply-chz-settings", {
+    method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
+  }).catch(() => null);
+}
+
+async function saveSupplyChzWbAnalyticsKey() {
+  const info = "chzSettingsWbInfo";
+  const wbKey = document.getElementById("chzSettingsWbAnalyticsKey")?.value.trim() || "";
+  if (!wbKey) {
+    _edoSetInfo(info, "Вставьте токен WB «Аналитика»", false);
+    return;
+  }
+  _edoSetInfo(info, "Сохранение токена…");
+  const res = await _saveSupplyChzWbKey(wbKey);
+  if (!res || !res.ok) {
+    const err = await res?.json().catch(() => ({})) || {};
+    _edoSetInfo(info, err.detail || "Не удалось сохранить токен", false);
+    return;
+  }
+  _edoSetInfo(info, "Токен сохранён", true);
+  await loadSupplyChzSettings();
+}
+window.saveSupplyChzWbAnalyticsKey = saveSupplyChzWbAnalyticsKey;
+
 async function clearSupplyChzWbAnalyticsKey() {
-  const info = "chzSettingsInfo";
+  const info = "chzSettingsWbInfo";
   if (!confirm("Удалить сохранённый токен WB «Аналитика»? Ежедневный вывод КИЗ станет недоступен, пока не зададите новый.")) {
     return;
   }
   _edoSetInfo(info, "Удаление токена…");
-  const body = {
-    is_enabled: !!document.getElementById("chzSettingsEnabled")?.checked,
-    participant_inn: document.getElementById("chzSettingsInn")?.value.trim() || "",
-    product_group: document.getElementById("chzSettingsProductGroup")?.value.trim() || "",
-    kpp: document.getElementById("chzSettingsKpp")?.value.trim() || "",
-    fias_id: document.getElementById("chzSettingsFias")?.value.trim() || "",
-    wb_analytics_api_key: "",
-  };
-  const res = await fetch("/api/supply-chz-settings", {
-    method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body),
-  }).catch(() => null);
+  const res = await _saveSupplyChzWbKey("");
   if (!res || !res.ok) {
     const err = await res?.json().catch(() => ({})) || {};
     _edoSetInfo(info, err.detail || "Не удалось удалить токен", false);
@@ -26348,8 +26499,12 @@ async function clearSupplyChzWbAnalyticsKey() {
   await loadSupplyChzSettings();
 }
 
-async function _chzObtainToken(preferredThumb) {
-  const challengeRes = await fetch("/api/supply-chz-settings/auth-challenge", {
+async function _chzObtainToken(preferredThumb, chzSourceId) {
+  const sid = Number(chzSourceId || 0);
+  const challengeUrl = sid
+    ? `/api/supply-chz-settings/auth-challenge?chz_source_id=${sid}`
+    : "/api/supply-chz-settings/auth-challenge";
+  const challengeRes = await fetch(challengeUrl, {
     method: "POST", headers: jsonHeaders(),
   });
   const challenge = await challengeRes.json().catch(() => ({}));
@@ -26367,6 +26522,7 @@ async function _chzObtainToken(preferredThumb) {
       uuid: challenge.uuid,
       signature_base64: sigB64,
       inn: challenge.inn || "",
+      chz_source_id: sid,
     }),
   });
   const complete = await completeRes.json().catch(() => ({}));
@@ -26383,7 +26539,11 @@ async function testSupplyChzSettings() {
   const info = "chzSettingsInfo";
   _edoSetInfo(info, "Запрос challenge и подпись УКЭП…");
   try {
-    const { token } = await _chzObtainToken("");
+    const sourceId = Number(document.getElementById("chzSourceId")?.value || 0);
+    const { token } = await _chzObtainToken(
+      document.getElementById("chzSourceCert")?.value.trim() || "",
+      sourceId,
+    );
     const short = token ? `${token.slice(0, 12)}…` : "—";
     _edoSetInfo(info, `Auth OK, токен получен (${short})`, true);
   } catch (err) {
@@ -31034,6 +31194,8 @@ async function _supplyGtdChzFetch(reset) {
       offset: String(_supplyGtdChzState.offset),
       limit: String(_supplyGtdChzState.limit),
     });
+    const chzSourceId = document.getElementById("supplyGtdChzSourceFilter")?.value || "";
+    if (chzSourceId) params.set("chz_source_id", chzSourceId);
     const res = await fetch(`/api/supply-gtd/${gid}/chz/kiz?${params}`, {
       headers: jsonHeaders(),
     });
@@ -31091,6 +31253,7 @@ async function openSupplyGtdChzModal(gtdId) {
       _supplyGtdChzEnsureProductsCache(),
       _ensureSupplyLegalEntitiesLoaded(),
       _ensureSupplyContractorsLoaded(),
+      _chzFillMarkingSourceFilters(),
     ]);
     await _supplyGtdChzFetch(true);
   } catch (err) {
@@ -31141,6 +31304,16 @@ function onSupplyGtdChzNameFilterChange() {
   _supplyGtdChzState.nameFilter = document.getElementById("supplyGtdChzNameFilter")?.value || "";
   _supplyGtdChzRenderTable();
 }
+
+function onSupplyGtdChzSourceFilterChange() {
+  _supplyGtdChzFetch(true).catch((err) => alert(err?.message || String(err)));
+}
+window.onSupplyGtdChzSourceFilterChange = onSupplyGtdChzSourceFilterChange;
+
+function onSupplyChzCabSourceFilterChange() {
+  _supplyChzCabFetch(true).catch((err) => alert(err?.message || String(err)));
+}
+window.onSupplyChzCabSourceFilterChange = onSupplyChzCabSourceFilterChange;
 
 function onSupplyGtdChzOwnerFilterChange() {
   _supplyGtdChzState.ownerFilter = document.getElementById("supplyGtdChzOwnerFilter")?.value || "";
@@ -31378,6 +31551,7 @@ async function _supplyGtdChzPostCisStatusChunk(token, kizShorts) {
     body: JSON.stringify({
       token: token,
       kiz_shorts: kizShorts,
+      chz_source_id: Number(_supplyGtdChzState.chzSourceId || 0),
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -31431,7 +31605,9 @@ async function runSupplyGtdChzCisStatus() {
       "ЧЗ: авторизация УКЭП… (окно CryptoPro / выбор сертификата — не сворачивайте браузер)",
     );
     await _supplyGtdChzYieldUi();
-    const auth = await _chzObtainToken("");
+    const chzSource = await _chzPickSourceForMarking("supplyGtdChzSourceFilter");
+    _supplyGtdChzState.chzSourceId = Number(chzSource.id || 0);
+    const auth = await _chzObtainToken(chzSource.cert_thumbprint || "", chzSource.id);
     if (!auth?.token) throw new Error("Токен ЧЗ не получен после подписи УКЭП");
 
     let codes = selected;
@@ -31547,10 +31723,12 @@ async function runSupplyGtdChzOp(op) {
   _supplyGtdChzEnsureLogOpen();
   try {
     _supplyGtdChzAppendLog(`${opLabel}: подготовка (${selected.length} КИЗ)…`);
+    const chzSource = await _chzPickSourceForMarking("supplyGtdChzSourceFilter");
+    _supplyGtdChzState.chzSourceId = Number(chzSource.id || 0);
     const prepRes = await fetch(`/api/supply-gtd/${gid}/chz/prepare`, {
       method: "POST",
       headers: jsonHeaders(),
-      body: JSON.stringify({ op, kiz_shorts: selected }),
+      body: JSON.stringify({ op, kiz_shorts: selected, chz_source_id: _supplyGtdChzState.chzSourceId }),
     });
     const prep = await prepRes.json().catch(() => ({}));
     if (!prepRes.ok) throw new Error(_supplyGtdChzApiError(prepRes, prep, "Ошибка prepare"));
@@ -31561,8 +31739,8 @@ async function runSupplyGtdChzOp(op) {
     if (!docs.length) throw new Error("Нет документов для передачи в ЧЗ");
     _supplyGtdChzAppendLog(`К передаче: ${docs.length} док., eligible ${prep.eligible || 0}`);
     _supplyGtdChzAppendLog("ЧЗ: авторизация УКЭП…");
-    const preferred = prep.settings?.cert_thumbprint || "";
-    const auth = await _chzObtainToken(preferred);
+    const preferred = prep.settings?.cert_thumbprint || chzSource.cert_thumbprint || "";
+    const auth = await _chzObtainToken(preferred, _supplyGtdChzState.chzSourceId);
     const signed = [];
     for (let i = 0; i < docs.length; i++) {
       const doc = docs[i];
@@ -31584,7 +31762,12 @@ async function runSupplyGtdChzOp(op) {
     const subRes = await fetch(`/api/supply-gtd/${gid}/chz/submit`, {
       method: "POST",
       headers: jsonHeaders(),
-      body: JSON.stringify({ token: auth.token, op, documents: signed }),
+      body: JSON.stringify({
+        token: auth.token,
+        op,
+        documents: signed,
+        chz_source_id: Number(_supplyGtdChzState.chzSourceId || 0),
+      }),
     });
     const sub = await subRes.json().catch(() => ({}));
     if (!subRes.ok) throw new Error(_supplyGtdChzApiError(subRes, sub, "Ошибка submit"));
@@ -31973,6 +32156,8 @@ async function _supplyChzCabFetch(reset) {
       if (_supplyChzCabState.focusKiz) params.set("kiz", _supplyChzCabState.focusKiz);
       if (_supplyChzCabState.createdFrom) params.set("created_from", _supplyChzCabState.createdFrom);
       if (_supplyChzCabState.createdTo) params.set("created_to", _supplyChzCabState.createdTo);
+      const chzSourceId = document.getElementById("supplyChzCabSourceFilter")?.value || "";
+      if (chzSourceId) params.set("chz_source_id", chzSourceId);
       const res = await fetch(`/api/supply-chz/cabinet/kiz?${params}`, { headers: jsonHeaders() });
       const data = await res.json().catch(() => ({}));
       if (seq !== _supplyChzCabListSeq || _supplyChzCabState.busy) return;
@@ -32339,7 +32524,9 @@ async function runSupplyChzCabinetExport() {
     );
     _supplyChzCabAppendLog("ЧЗ: авторизация УКЭП… (окно CryptoPro — не сворачивайте браузер)");
     await _supplyGtdChzYieldUi();
-    const auth = await _chzObtainToken("");
+    const chzSource = await _chzPickSourceForMarking("supplyChzCabSourceFilter");
+    _supplyChzCabState.chzSourceId = Number(chzSource.id || 0);
+    const auth = await _chzObtainToken(chzSource.cert_thumbprint || "", chzSource.id);
     if (!auth?.token) throw new Error("Токен ЧЗ не получен после подписи УКЭП");
     _supplyChzCabAppendLog("Токен получен. Запрос списка кодов в фоне…");
     const res = await fetch("/api/supply-chz/cabinet/export", {
@@ -32349,6 +32536,7 @@ async function runSupplyChzCabinetExport() {
         token: auth.token,
         date_from: dates.dateFrom,
         date_to: dates.dateTo,
+        chz_source_id: _supplyChzCabState.chzSourceId,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -32433,7 +32621,9 @@ async function runSupplyChzCabinetCisStatus() {
     );
     _supplyChzCabAppendLog("ЧЗ: авторизация УКЭП…");
     await _supplyGtdChzYieldUi();
-    const auth = await _chzObtainToken("");
+    const chzSource = await _chzPickSourceForMarking("supplyChzCabSourceFilter");
+    _supplyChzCabState.chzSourceId = Number(chzSource.id || 0);
+    const auth = await _chzObtainToken(chzSource.cert_thumbprint || "", chzSource.id);
     if (!auth?.token) throw new Error("Токен ЧЗ не получен после подписи УКЭП");
     let codes = selected;
     if (!codes.length) {
@@ -32460,7 +32650,11 @@ async function runSupplyChzCabinetCisStatus() {
       const res = await fetch("/api/supply-chz/cabinet/cis-status", {
         method: "POST",
         headers: jsonHeaders(),
-        body: JSON.stringify({ token: auth.token, kiz_shorts: part }),
+        body: JSON.stringify({
+          token: auth.token,
+          kiz_shorts: part,
+          chz_source_id: Number(_supplyChzCabState.chzSourceId || 0),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(_supplyGtdChzApiError(res, data, "Ошибка статусов"));
@@ -32508,10 +32702,12 @@ async function runSupplyChzCabinetOp(op) {
   _supplyChzCabEnsureLogOpen();
   try {
     _supplyChzCabAppendLog(`${opLabel}: подготовка (${selected.length} КИЗ)…`);
+    const chzSource = await _chzPickSourceForMarking("supplyChzCabSourceFilter");
+    _supplyChzCabState.chzSourceId = Number(chzSource.id || 0);
     const prepRes = await fetch("/api/supply-chz/cabinet/prepare", {
       method: "POST",
       headers: jsonHeaders(),
-      body: JSON.stringify({ op, kiz_shorts: selected }),
+      body: JSON.stringify({ op, kiz_shorts: selected, chz_source_id: _supplyChzCabState.chzSourceId }),
     });
     const prep = await prepRes.json().catch(() => ({}));
     if (!prepRes.ok) throw new Error(_supplyGtdChzApiError(prepRes, prep, "Ошибка prepare"));
@@ -32522,8 +32718,8 @@ async function runSupplyChzCabinetOp(op) {
     if (!docs.length) throw new Error("Нет документов для передачи в ЧЗ");
     _supplyChzCabAppendLog(`К передаче: ${docs.length} док., eligible ${prep.eligible || 0}`);
     _supplyChzCabAppendLog("ЧЗ: авторизация УКЭП…");
-    const preferred = prep.settings?.cert_thumbprint || "";
-    const auth = await _chzObtainToken(preferred);
+    const preferred = prep.settings?.cert_thumbprint || chzSource.cert_thumbprint || "";
+    const auth = await _chzObtainToken(preferred, _supplyChzCabState.chzSourceId);
     const signed = [];
     for (let i = 0; i < docs.length; i++) {
       const doc = docs[i];
@@ -32545,7 +32741,12 @@ async function runSupplyChzCabinetOp(op) {
     const subRes = await fetch("/api/supply-chz/cabinet/submit", {
       method: "POST",
       headers: jsonHeaders(),
-      body: JSON.stringify({ token: auth.token, op, documents: signed }),
+      body: JSON.stringify({
+        token: auth.token,
+        op,
+        documents: signed,
+        chz_source_id: Number(_supplyChzCabState.chzSourceId || 0),
+      }),
     });
     const sub = await subRes.json().catch(() => ({}));
     if (!subRes.ok) throw new Error(_supplyGtdChzApiError(subRes, sub, "Ошибка submit"));
@@ -51196,6 +51397,7 @@ function showSupplyMarkingWorkspace(workspace) {
   const ordersPane = document.getElementById("supplies-marking-pane-orders");
   if (gtdPane) gtdPane.classList.toggle("hidden", next !== "gtd");
   if (ordersPane) ordersPane.classList.toggle("hidden", next !== "orders");
+  _chzFillMarkingSourceFilters().catch(() => {});
   if (next === "gtd") {
     _supplyGtdState.pageSize = _supplyGtdLoadPageSize();
     const sel = document.getElementById("supplyGtdPageSizeSelect");
@@ -51206,7 +51408,7 @@ function showSupplyMarkingWorkspace(workspace) {
     loadSupplyGtdList();
   } else {
     _supplyOrderChzEnsureDates();
-    loadSupplyOrderChz();
+    _chzFillMarkingSourceFilters().then(() => loadSupplyOrderChz()).catch(() => loadSupplyOrderChz());
   }
 }
 window.showSupplyMarkingWorkspace = showSupplyMarkingWorkspace;
@@ -51331,6 +51533,8 @@ async function loadSupplyOrderChz() {
     status_kind: _supplyOrderChzState.kindFilter || "",
     q: document.getElementById("supplyOrderChzSearch")?.value || "",
   });
+  const orderSourceId = document.getElementById("supplyOrderChzSource")?.value || "";
+  if (orderSourceId) params.set("chz_source_id", orderSourceId);
   if (info) info.textContent = "Загрузка…";
   try {
     const res = await fetch(`/api/supply-order-chz/kiz?${params}`, { headers: jsonHeaders() });
@@ -51357,11 +51561,12 @@ async function runSupplyOrderChzStatus() {
   _supplyOrderChzState.busy = true;
   try {
     _supplyOrderChzLog(`Статусы: ${codes.length} КИЗ. Авторизация УКЭП…`);
-    const auth = await _chzObtainToken("");
+    const chzSource = await _chzPickSourceForMarking("supplyOrderChzSource");
+    const auth = await _chzObtainToken(chzSource.cert_thumbprint || "", chzSource.id);
     const res = await fetch("/api/supply-order-chz/cis-status", {
       method: "POST",
       headers: jsonHeaders(),
-      body: JSON.stringify({ token: auth.token, kiz_shorts: codes }),
+      body: JSON.stringify({ token: auth.token, kiz_shorts: codes, chz_source_id: Number(chzSource.id || 0) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || "Не удалось выгрузить статусы");
@@ -51387,10 +51592,11 @@ async function runSupplyOrderChzOp(op) {
   const label = op === "withdraw" ? "Вывод из оборота" : "Ввод в оборот";
   try {
     _supplyOrderChzLog(`${label}: подготовка (${codes.length})…`);
+    const chzSource = await _chzPickSourceForMarking("supplyOrderChzSource");
     const prepRes = await fetch("/api/supply-order-chz/prepare", {
       method: "POST",
       headers: jsonHeaders(),
-      body: JSON.stringify({ op, kiz_shorts: codes }),
+      body: JSON.stringify({ op, kiz_shorts: codes, chz_source_id: Number(chzSource.id || 0) }),
     });
     const prep = await prepRes.json().catch(() => ({}));
     if (!prepRes.ok) throw new Error(prep.detail || "Ошибка подготовки");
@@ -51399,7 +51605,7 @@ async function runSupplyOrderChzOp(op) {
     }
     const docs = Array.isArray(prep.documents) ? prep.documents : [];
     if (!docs.length) throw new Error("Нет документов для передачи в ЧЗ");
-    const auth = await _chzObtainToken(prep.settings?.cert_thumbprint || "");
+    const auth = await _chzObtainToken(prep.settings?.cert_thumbprint || chzSource.cert_thumbprint || "", chzSource.id);
     const signed = [];
     for (const doc of docs) {
       const payloadB64 = String(doc.sign_payload_b64 || "");
@@ -51417,7 +51623,12 @@ async function runSupplyOrderChzOp(op) {
     const subRes = await fetch("/api/supply-order-chz/submit", {
       method: "POST",
       headers: jsonHeaders(),
-      body: JSON.stringify({ token: auth.token, op, documents: signed }),
+      body: JSON.stringify({
+        token: auth.token,
+        op,
+        documents: signed,
+        chz_source_id: Number(chzSource.id || 0),
+      }),
     });
     const sub = await subRes.json().catch(() => ({}));
     if (!subRes.ok) throw new Error(sub.detail || "Ошибка отправки");

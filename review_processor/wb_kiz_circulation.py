@@ -2232,7 +2232,9 @@ def get_chz_settings(
         }
         if include_secrets:
             out["wb_analytics_api_key"] = ""
-        return out
+        from . import supply_chz_sources as chz_sources
+
+        return chz_sources.overlay_default_settings(repo, user_id=user_id, settings=out)
     d = repo._row_to_dict(row)
     api_base = str(d.get("api_base") or "prod").strip() or "prod"
     wb_key = _decrypt_wb_analytics_key(d)
@@ -2253,7 +2255,9 @@ def get_chz_settings(
     }
     if include_secrets:
         out["wb_analytics_api_key"] = wb_key
-    return out
+    from . import supply_chz_sources as chz_sources
+
+    return chz_sources.overlay_default_settings(repo, user_id=user_id, settings=out)
 
 
 def upsert_chz_settings(
@@ -2348,6 +2352,9 @@ def upsert_chz_settings(
                 now,
             ),
         )
+    from . import supply_chz_sources as chz_sources
+
+    chz_sources.mirror_legacy_to_default(repo, user_id=user_id)
     return get_chz_settings(repo, user_id=user_id)
 
 

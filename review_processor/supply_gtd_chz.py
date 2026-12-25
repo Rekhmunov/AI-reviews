@@ -146,8 +146,14 @@ def _require_gtd(
     return item
 
 
-def _chz_settings_ready(repo: ReviewRepository, *, user_id: int) -> dict[str, Any]:
-    settings = kiz_circ.get_chz_settings(repo, user_id=user_id)
+def _chz_settings_ready(
+    repo: ReviewRepository, *, user_id: int, source_id: int = 0
+) -> dict[str, Any]:
+    from . import supply_chz_sources as chz_sources
+
+    settings = chz_sources.settings_for_source(
+        repo, user_id=user_id, source_id=int(source_id or 0)
+    )
     if not settings.get("is_enabled"):
         raise ValueError("ЧЗ выключен в Настройки → ЧЗ")
     inn = str(settings.get("participant_inn") or "").strip()
@@ -269,6 +275,7 @@ def list_gtd_kiz_for_chz(
     offset: int = 0,
     limit: int = 2000,
     status_kind: str = "",
+    owner_inn: str = "",
 ) -> dict[str, Any]:
     """List GTD KIZ for CHZ modal.
 
@@ -300,6 +307,12 @@ def list_gtd_kiz_for_chz(
     if kind_filter:
         filter_sql = f" AND ({kind_expr}) = ?"
         filter_params = [kind_filter]
+    owner_digits = "".join(ch for ch in str(owner_inn or "") if ch.isdigit())
+    if owner_digits:
+        filter_sql += (
+            " AND regexp_replace(COALESCE(s.cis_owner_inn, ''), '[^0-9]', '', 'g') = ?"
+        )
+        filter_params.append(owner_digits)
 
     with repo._connect() as conn:
         total_row = conn.execute(
@@ -873,6 +886,7 @@ def refresh_gtd_cis_statuses(
     token: str,
     kiz_shorts: list[str] | None = None,
     background: bool = False,
+    source_id: int = 0,
 ) -> dict[str, Any]:
     """Refresh CIS statuses from True API.
 
@@ -882,7 +896,7 @@ def refresh_gtd_cis_statuses(
     """
     ensure_supply_gtd_chz_tables(repo)
     _require_gtd(repo, user_id=user_id, gtd_id=gtd_id)
-    settings = _chz_settings_ready(repo, user_id=user_id)
+    settings = _chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     codes = _load_gtd_kiz_codes(
         repo, user_id=user_id, gtd_id=gtd_id, kiz_shorts=kiz_shorts
     )
@@ -1002,10 +1016,11 @@ def prepare_gtd_chz_documents(
     gtd_id: int,
     op: str,
     kiz_shorts: list[str],
+    source_id: int = 0,
 ) -> dict[str, Any]:
     ensure_supply_gtd_chz_tables(repo)
     gtd = _require_gtd(repo, user_id=user_id, gtd_id=gtd_id)
-    settings = _chz_settings_ready(repo, user_id=user_id)
+    settings = _chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     op_s = str(op or "").strip().lower()
     if op_s not in {OP_WITHDRAW, OP_RETURN}:
         raise ValueError("op: withdraw или return")
@@ -1165,10 +1180,11 @@ def submit_gtd_chz_documents(
     token: str,
     op: str,
     documents: list[dict[str, Any]],
+    source_id: int = 0,
 ) -> dict[str, Any]:
     ensure_supply_gtd_chz_tables(repo)
     _require_gtd(repo, user_id=user_id, gtd_id=gtd_id)
-    settings = _chz_settings_ready(repo, user_id=user_id)
+    settings = _chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     op_s = str(op or "").strip().lower()
     if op_s not in {OP_WITHDRAW, OP_RETURN}:
         raise ValueError("op: withdraw или return")
