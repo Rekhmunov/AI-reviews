@@ -53,7 +53,6 @@ def ensure_tables(repo: ReviewRepository) -> None:
                 "ON supply_chz_sources(user_id, sort_order, id)"
             )
         )
-    _migrate_legacy(repo)
 
 
 def _now() -> str:
@@ -162,6 +161,7 @@ def get_source(
     repo: ReviewRepository, *, user_id: int, source_id: int
 ) -> dict[str, Any] | None:
     ensure_tables(repo)
+    _migrate_legacy(repo, user_id=user_id)
     with repo._connect() as conn:
         row = conn.execute(
             repo._sql(
@@ -242,7 +242,7 @@ def _validate_source_fields(*, name: str, participant_inn: str, product_group: s
     pg = str(product_group or "").strip()
     if not name_s:
         raise ValueError("Укажите название источника ЧЗ")
-    if inn and len(inn) not in {10, 12}:
+    if len(inn) not in {10, 12}:
         raise ValueError("ИНН участника — 10 или 12 цифр")
     if pg.isdigit():
         raise ValueError(

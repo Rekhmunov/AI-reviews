@@ -26309,8 +26309,10 @@ async function _chzPickSourceForMarking(filterSelectId) {
     "1",
   );
   if (answer == null) throw new Error("Выбор источника ЧЗ отменён");
-  const idx = Math.max(1, Math.min(sources.length, parseInt(String(answer).trim(), 10) || 0)) - 1;
-  if (idx < 0) throw new Error("Некорректный выбор источника ЧЗ");
+  const idx = parseInt(String(answer).trim(), 10) - 1;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= sources.length) {
+    throw new Error("Некорректный выбор источника ЧЗ");
+  }
   return sources[idx];
 }
 

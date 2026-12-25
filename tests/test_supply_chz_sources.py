@@ -71,6 +71,17 @@ def test_second_source_does_not_replace_default() -> None:
     assert chz_sources.owner_matches_source("5001234567", second["participant_inn"])
     assert not chz_sources.owner_matches_source("", second["participant_inn"])
     assert first["id"] != second["id"]
+    try:
+        chz_sources.save_source(
+            repo,
+            user_id=user_id,
+            name="Без ИНН",
+            participant_inn="",
+            product_group="lp",
+        )
+        raise AssertionError("source without INN must be rejected")
+    except ValueError as exc:
+        assert "ИНН" in str(exc)
     with repo._connect() as conn:
         conn.execute(repo._sql("DELETE FROM supply_chz_sources WHERE user_id = ?"), (user_id,))
         conn.execute(repo._sql("DELETE FROM supply_chz_settings WHERE user_id = ?"), (user_id,))
