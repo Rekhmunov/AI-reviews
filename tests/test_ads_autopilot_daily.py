@@ -75,8 +75,8 @@ def test_decide_raise_uses_pct_step() -> None:
         actions_today=0,
         last_action_at=None,
     )
-    assert d["action"] == "hold"
-    assert d["new_bid_kopecks"] == 2000
+    assert d["action"] == "raise"
+    assert d["new_bid_kopecks"] == 2200
 
 
 def test_is_daily_due_respects_hour_and_once_per_day() -> None:

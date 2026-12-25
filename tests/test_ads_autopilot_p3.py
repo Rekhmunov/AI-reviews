@@ -79,7 +79,7 @@ def test_decide_lower_when_drr_high() -> None:
 
 def test_decide_hold_when_drr_below_target() -> None:
     d = ap.decide_action(
-        rule=_rule(allow_raise=True),
+        rule=_rule(allow_raise=False),
         metrics={"spend": 50, "sum_price": 1000, "orders": 5, "clicks": 50},
         today_spend=10,
         bid_type="manual",
@@ -89,6 +89,21 @@ def test_decide_hold_when_drr_below_target() -> None:
     )
     assert d["action"] == "hold"
     assert "не повышаем" in d["reason"]
+
+
+def test_decide_raise_when_drr_below_target_and_allowed() -> None:
+    d = ap.decide_action(
+        rule=_rule(allow_raise=True, step_pct=5),
+        metrics={"spend": 90, "sum_price": 1000, "orders": 5, "clicks": 50},
+        today_spend=10,
+        bid_type="manual",
+        current_bid_kopecks=1000,
+        actions_today=0,
+        last_action_at=None,
+    )
+    assert d["drr_pct"] == 9.0
+    assert d["action"] == "raise"
+    assert d["new_bid_kopecks"] == 1050
 
 
 def test_decide_hold_without_revenue() -> None:
@@ -311,7 +326,9 @@ def test_p3_wiring_money_safe() -> None:
     assert 'd.get("details")' in ADS_AP
     assert 'data.get("details")' in ADS_AP
     assert "adsApTargetDrrReco" in APP_HTML
-    assert "Шаг снижения ставки в поиске" in APP_HTML
+    assert "Шаг изменения ставки в поиске" in APP_HTML
+    assert 'id="adsApAllowRaise"' in APP_HTML
+    assert "Повышать ставку, если доля расходов ниже цели" in APP_HTML
     assert "Журнал автопилота" in APP_HTML
 
     assert "WRITE_POST_PATHS" in ADS_WB
