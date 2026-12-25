@@ -347,7 +347,7 @@ def test_p3_wiring_money_safe() -> None:
     assert "Шаг изменения ставки в поиске" in APP_HTML
     assert 'id="adsApAllowRaise"' in APP_HTML
     assert "Повышать ставку, если доля расходов ниже цели" in APP_HTML
-    assert "Журнал автопилота" in APP_HTML
+    assert "Журнал решений" in APP_HTML
 
     assert "WRITE_POST_PATHS" in ADS_WB
     assert "MUTATING_GET_PATHS" in ADS_WB

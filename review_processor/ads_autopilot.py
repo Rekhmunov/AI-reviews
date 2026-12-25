@@ -693,31 +693,79 @@ def list_rules_map(
     return out
 
 
+def _log_day_bound(value: date | str | None, *, end: bool) -> datetime | None:
+    if value is None or str(value).strip() == "":
+        return None
+    if isinstance(value, date) and not isinstance(value, datetime):
+        day = value
+    else:
+        day = date.fromisoformat(str(value).strip()[:10])
+    if end:
+        day = day + timedelta(days=1)
+    return datetime(day.year, day.month, day.day, tzinfo=MSK)
+
+
 def list_log(
     repo: ReviewRepository,
     *,
     user_id: int,
     source_id: int | None = None,
+    source_ids: list[int] | None = None,
     advert_id: int | None = None,
+    date_from: date | str | None = None,
+    date_to: date | str | None = None,
+    query: str | None = None,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
     ensure_autopilot_tables(repo)
-    where = ["user_id = ?"]
+    ads_wb.ensure_ads_campaign_tables(repo)
+    ads_sources.ensure_ads_tables(repo)
+    where = ["l.user_id = ?"]
     params: list[Any] = [user_id]
+    ids = [int(item) for item in (source_ids or []) if int(item) > 0]
     if source_id is not None:
-        where.append("source_id = ?")
-        params.append(int(source_id))
+        ids.append(int(source_id))
+    ids = sorted(set(ids))
+    if ids:
+        where.append("l.source_id IN (" + ",".join("?" for _ in ids) + ")")
+        params.extend(ids)
     if advert_id is not None:
-        where.append("advert_id = ?")
+        where.append("l.advert_id = ?")
         params.append(int(advert_id))
+    start = _log_day_bound(date_from, end=False)
+    stop = _log_day_bound(date_to, end=True)
+    if start is not None and stop is not None and start >= stop:
+        raise ValueError("Дата «с» не может быть позже даты «по»")
+    if start is not None:
+        where.append("l.created_at >= ?")
+        params.append(start)
+    if stop is not None:
+        where.append("l.created_at < ?")
+        params.append(stop)
+    needle = str(query or "").strip()
+    if needle:
+        escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
+        where.append(
+            "(CAST(l.advert_id AS TEXT) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(c.name, '')) LIKE LOWER(?) ESCAPE '\\')"
+        )
+        params.extend([like, like])
     params.append(max(1, min(int(limit), 200)))
     with repo._connect() as conn:
         rows = conn.execute(
             repo._sql(
                 f"""
-                SELECT * FROM ads_autopilot_log
+                SELECT l.*, c.name AS campaign_name, s.account_name AS source_name
+                FROM ads_autopilot_log l
+                LEFT JOIN ads_campaigns c
+                  ON c.user_id = l.user_id
+                 AND c.source_id = l.source_id
+                 AND c.advert_id = l.advert_id
+                LEFT JOIN ads_sources s
+                  ON s.id = l.source_id
+                 AND s.user_id = l.user_id
                 WHERE {" AND ".join(where)}
-                ORDER BY created_at DESC, id DESC
+                ORDER BY l.created_at DESC, l.id DESC
                 LIMIT ?
                 """
             ),
@@ -738,7 +786,9 @@ def list_log(
             {
                 "id": d.get("id"),
                 "source_id": d.get("source_id"),
+                "source_name": d.get("source_name") or "",
                 "advert_id": d.get("advert_id"),
+                "campaign_name": d.get("campaign_name") or "",
                 "action": d.get("action"),
                 "reason": d.get("reason") or "",
                 "drr_pct": d.get("drr_pct"),

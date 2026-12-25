@@ -24224,6 +24224,90 @@ tr.ads-decision-err td {
   background: #fef2f2;
   color: #b91c1c;
 }
+.ads-log-modal {
+  width: min(920px, 96vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+.ads-log-modal-header {
+  position: relative;
+  z-index: 2;
+}
+.ads-log-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ads-log-filter-panel {
+  width: min(320px, calc(100vw - 32px));
+}
+.ads-log-filter-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ads-log-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+.ads-log-filter-field input {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  color: #0f172a;
+  background: #fff;
+}
+.ads-log-filter-field input:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
+.ads-log-modal-body {
+  padding: 16px 20px;
+  overflow: auto;
+}
+.ads-log-campaign-name {
+  display: block;
+  font-weight: 600;
+}
+.ads-log-campaign-id,
+.ads-log-source-name {
+  display: block;
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .ads-log-filter-dates {
+    grid-template-columns: 1fr;
+  }
+  .ads-log-filter-panel {
+    position: fixed;
+    top: 72px;
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-height: calc(100vh - 96px);
+    overflow: auto;
+  }
+  .ads-log-modal {
+    width: calc(100vw - 16px);
+  }
+  .ads-log-filter-panel .ads-campaigns-filter-close {
+    width: 32px;
+    min-width: 32px;
+    flex: 0 0 32px;
+  }
+}
 .ads-stats-delta.is-bad {
   color: #b91c1c;
 }

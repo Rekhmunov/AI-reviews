@@ -121,6 +121,11 @@ def test_p2_wiring() -> None:
     assert 'id="adsCampaignDetailPortal"' in APP_HTML
     assert "Открыть кампанию на портале Wildberries" in APP_JS
     assert "adsDetailOrderZonesTbody" in APP_HTML
+    assert 'id="adsAutopilotLogFilterBtn"' in APP_HTML
+    assert 'id="adsAutopilotLogDateFrom"' in APP_HTML
+    assert 'id="adsAutopilotLogSearch"' in APP_HTML
+    assert 'id="adsAutopilotLogSourceFilters"' in APP_HTML
+    assert "source_ids" in APP_JS
     assert "function _adsDecisionLogClass(" in APP_JS
     assert "ads-decision-ok" in APP_JS
     assert "ads-decision-err" in APP_JS
