@@ -7983,6 +7983,10 @@
                   <input type="checkbox" id="adsApConfirm" />
                   <span>Подтверждаю изменение ставки для этой кампании</span>
                 </label>
+                <label class="ads-ap-check">
+                  <input type="checkbox" id="adsApAllowRaise" />
+                  <span>Повышать ставку, если доля расходов ниже цели</span>
+                </label>
               </div>
 
               <h5 class="ads-ap-section-title">Цель и ставки</h5>
@@ -7993,7 +7997,7 @@
                   <input id="adsApTargetDrrSearch" type="number" min="0.1" step="0.1" value="10" />
                 </div>
                 <div class="ads-ap-field">
-                  <label for="adsApStepPctSearch">Шаг снижения ставки в поиске, % от текущей</label>
+                  <label for="adsApStepPctSearch">Шаг изменения ставки в поиске, % от текущей</label>
                   <input id="adsApStepPctSearch" type="number" min="0.5" max="50" step="0.5" value="5" />
                 </div>
               </div>
@@ -8004,7 +8008,7 @@
                   <input id="adsApTargetDrrReco" type="number" min="0.1" step="0.1" value="10" />
                 </div>
                 <div class="ads-ap-field">
-                  <label for="adsApStepPctReco">Шаг снижения ставки в рекомендациях, % от текущей</label>
+                  <label for="adsApStepPctReco">Шаг изменения ставки в рекомендациях, % от текущей</label>
                   <input id="adsApStepPctReco" type="number" min="0.5" max="50" step="0.5" value="5" />
                 </div>
               </div>
@@ -10079,7 +10083,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=819"></script>
+  <script src="/static/app.js?v=820"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

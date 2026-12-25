@@ -50465,6 +50465,7 @@ async function openAdsAutopilotModal(sourceId, advertId, name) {
     set("adsApTargetDrrReco", rule.target_drr_reco_pct ?? rule.target_drr_pct ?? 10);
     set("adsApStepPctReco", rule.step_pct_reco > 0 ? rule.step_pct_reco : (rule.step_pct > 0 ? rule.step_pct : 5));
     setChk("adsApConfirm", !!rule.confirm_ack_at);
+    setChk("adsApAllowRaise", !!rule.allow_raise);
     setChk("adsApDailyEnabled", rule.daily_enabled);
     set("adsApDailyHour", rule.daily_hour_msk ?? 23);
     set("adsApDailyLag", rule.daily_lag_days ?? 1);
@@ -50498,7 +50499,7 @@ async function saveAdsAutopilotRule() {
     step_pct: Number(document.getElementById("adsApStepPctSearch")?.value || 0),
     step_pct_search: Number(document.getElementById("adsApStepPctSearch")?.value || 0),
     step_pct_reco: Number(document.getElementById("adsApStepPctReco")?.value || 0),
-    allow_raise: false,
+    allow_raise: !!document.getElementById("adsApAllowRaise")?.checked,
     allow_pause: false,
     daily_enabled: !!document.getElementById("adsApDailyEnabled")?.checked,
     daily_hour_msk: _adsInputNumber("adsApDailyHour", 23),

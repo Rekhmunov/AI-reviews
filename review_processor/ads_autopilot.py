@@ -491,7 +491,11 @@ def upsert_rule(
         "max_bid_kopecks": 0,
         "min_bid_kopecks": MIN_BID_KOPECKS,
         "daily_spend_cap": 0.0,
-        "allow_raise": False,
+        "allow_raise": (
+            bool(payload["allow_raise"])
+            if "allow_raise" in payload
+            else bool(current.get("allow_raise"))
+        ),
         "allow_pause": False,
         "step_kopecks": int(current.get("step_kopecks") or DEFAULT_STEP_KOPECKS),
         "step_pct": float(payload.get("step_pct", current.get("step_pct") or 0)),
@@ -1124,7 +1128,24 @@ def decide_action(
         }
 
     if drr < target:
-        return {**base, "action": "hold", "reason": "ДРР ниже цели, ставку не повышаем"}
+        if not bool(rule.get("allow_raise")):
+            return {**base, "action": "hold", "reason": "ДРР ниже цели, ставку не повышаем"}
+        if current_bid_kopecks is None:
+            return {**base, "action": "hold", "reason": "нет текущей ставки для повышения"}
+        if step <= 0:
+            return {**base, "action": "hold", "reason": "не задан шаг изменения ставки"}
+        new_bid = int(current_bid_kopecks) + step
+        max_bid = int(rule.get("max_bid_kopecks") or 0)
+        if max_bid > 0:
+            new_bid = min(new_bid, max_bid)
+        if new_bid <= int(current_bid_kopecks):
+            return {**base, "action": "hold", "reason": "ставка уже на максимуме"}
+        return {
+            **base,
+            "action": "raise",
+            "new_bid_kopecks": new_bid,
+            "reason": f"ДРР {drr}% ниже цели {target}%",
+        }
 
     return {**base, "action": "hold", "reason": "ДРР совпадает с целью"}
 
@@ -1599,10 +1620,10 @@ def evaluate_campaign(
             and source_write
             and bool(rule.get("enabled"))
             and bool(rule.get("confirm_ack_at"))
-            and decision["action"] == "lower"
+            and decision["action"] in ("lower", "raise")
             and zone != "combined"
         )
-        if decision["action"] == "lower" and zone == "combined":
+        if decision["action"] in ("lower", "raise") and zone == "combined":
             apply_error = "единая ставка: ставки не меняем"
             decision["action"] = "hold"
         if can_live and source is not None:
@@ -1626,7 +1647,7 @@ def evaluate_campaign(
                 decision["action"] = "hold"
                 decision["new_bid_kopecks"] = current_bid
                 decision["reason"] = f"{zone_labels[zone]}: {apply_error}"
-        elif decision["action"] == "lower" and not force:
+        elif decision["action"] in ("lower", "raise") and not force:
             if not source_write:
                 apply_error = "у источника выключен write_enabled"
             elif not rule.get("confirm_ack_at"):
@@ -1685,7 +1706,7 @@ def evaluate_campaign(
                         "placement": zone,
                     },
                 )
-        if not force and apply_error and decision.get("action") == "lower":
+        if not force and apply_error and decision.get("action") in ("lower", "raise"):
             ads_alerts.emit_alert(
                 repo,
                 user_id=user_id,
@@ -1712,7 +1733,10 @@ def evaluate_campaign(
                 (_utc_now(), _utc_now(), user_id, source_id, advert_id),
             )
 
-    decision = next((item for item in decisions if item.get("action") == "lower"), decisions[0])
+    decision = next(
+        (item for item in decisions if item.get("action") in ("lower", "raise")),
+        decisions[0],
+    )
     live_possible = bool(
         source_write
         and bool(rule.get("enabled"))
