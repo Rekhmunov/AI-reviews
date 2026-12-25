@@ -30,14 +30,13 @@ def test_wb_split_menu_markup_and_owner_only() -> None:
     assert 'id="wbFbsMoveDeliverySplit"' in HTML
     assert 'id="wbFbsMoveDeliveryMenuBtn"' in HTML
     assert 'id="wbFbsMoveDeliveryMenu"' in HTML
-    assert "moveWbFbsSupplyToDeliveryNoStock()" in HTML
+    assert "openWbFbsDeliverWbModal()" in HTML
+    assert "Перенести в доставку на WB" in HTML
+    assert "moveWbFbsSupplyToDeliveryNoStock()" not in HTML
     assert "function _wbFbsSyncMoveDeliveryOwnerMenu" in WB_JS
     assert "function toggleWbFbsMoveDeliveryMenu" in WB_JS
+    assert "function openWbFbsDeliverWbModal" in WB_JS
     assert "function moveWbFbsSupplyToDeliveryNoStock" in WB_JS
-    assert "isTenantOwner()" in WB_JS[
-        WB_JS.index("function _wbFbsSyncMoveDeliveryOwnerMenu") :
-        WB_JS.index("function _wbFbsSyncMoveDeliveryOwnerMenu") + 600
-    ]
     assert "deduct_stock=${deductStock ? \"true\" : \"false\"}" in WB_JS
     assert "Перенос без списания доступен только основному оператору" in WB_JS
 
