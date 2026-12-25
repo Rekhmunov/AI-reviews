@@ -12575,8 +12575,6 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         request: Request,
         supply_id: str,
         source_id: int,
-        city: str,
-        office_type: str,
         shipping_dt: str = "",
     ) -> dict[str, object]:
         from . import wb_fbs_deliver as wb_deliver
@@ -12588,20 +12586,18 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         api_key = _wb_fbs_source_key(owner_id, int(source_id))
         client = wb_fbs_mod.WbFbsClient(api_key)
         try:
-            supply = client.get_supply(str(supply_id or "").strip())
-            points = wb_deliver.shipping_points(
+            return wb_deliver.shipping_points_for_supply(
+                repository,
                 client,
+                user_id=owner_id,
+                source_id=int(source_id),
                 supply_id=str(supply_id or "").strip(),
-                city=city,
-                office_type=office_type,
                 shipping_dt=shipping_dt,
-                cargo_type=int(supply.get("cargoType") or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        return {"items": points, "cargo_type": int(supply.get("cargoType") or 0)}
 
     @app.get("/api/wb-fbs/supplies/{supply_id}/etrn-uid")
     def wb_fbs_supply_etrn_uid(

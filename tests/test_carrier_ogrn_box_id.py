@@ -35,7 +35,7 @@ def test_ui_has_carrier_ogrn_and_box_id_fields():
     assert '["carrier_box_id", "Ящик перевозчика"]' not in APP_JS
     assert "newDriverCarrierOgrn" in APP_JS
     assert "newDriverCarrierBoxId" not in APP_JS
-    assert "app.js?v=824" in HTML
+    assert "app.js?v=826" in HTML
 
 
 def test_web_models_accept_carrier_ogrn_box_id():

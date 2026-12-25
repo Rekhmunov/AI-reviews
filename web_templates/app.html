@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=511" />
+  <link rel="stylesheet" href="/static/style.css?v=513" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -2509,23 +2509,13 @@
             </div>
             <div class="wb-fbs-deliver-body">
               <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbDate">Дата отгрузки
-                <input id="wbFbsDeliverWbDate" type="date" />
+                <input id="wbFbsDeliverWbDate" type="date" onchange="loadWbFbsDeliverWbPoints()" />
               </label>
-              <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbCity">Город отгрузки
-                <input id="wbFbsDeliverWbCity" type="text" placeholder="Москва" autocomplete="address-level2" />
+              <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbCenter">СЦ
+                <select id="wbFbsDeliverWbCenter"><option value="">Загружаем СЦ…</option></select>
               </label>
-              <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbOfficeType">Тип пункта
-                <select id="wbFbsDeliverWbOfficeType">
-                  <option value="sc">Сортировочный центр</option>
-                  <option value="sw">Склад</option>
-                  <option value="pp">Пункт выдачи</option>
-                  <option value="pfc">Партнёрский фулфилмент</option>
-                  <option value="gpp">Пункт приёма</option>
-                </select>
-              </label>
-              <button type="button" class="secondary" onclick="loadWbFbsDeliverWbPoints()">Показать пункты отгрузки</button>
               <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbPoint">Пункт отгрузки
-                <select id="wbFbsDeliverWbPoint"><option value="">Сначала загрузите пункты</option></select>
+                <select id="wbFbsDeliverWbPoint"><option value="">Загружаем пункты…</option></select>
               </label>
               <fieldset class="wb-fbs-deliver-types">
                 <legend>Способ доставки</legend>
@@ -10175,7 +10165,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=824"></script>
+  <script src="/static/app.js?v=826"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

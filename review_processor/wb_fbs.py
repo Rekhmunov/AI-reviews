@@ -762,6 +762,18 @@ class WbFbsClient:
         data = self._request("GET", f"/api/v3/supplies/{supply_id}")
         return data if isinstance(data, dict) else {}
 
+    def get_seller_warehouses(self) -> list[dict[str, Any]]:
+        data = self._request("GET", "/api/v3/warehouses")
+        if isinstance(data, list):
+            return [row for row in data if isinstance(row, dict)]
+        return []
+
+    def get_wb_offices(self) -> list[dict[str, Any]]:
+        data = self._request("GET", "/api/v3/offices")
+        if isinstance(data, list):
+            return [row for row in data if isinstance(row, dict)]
+        return []
+
     def get_shipping_points(
         self,
         supply_id: str,
