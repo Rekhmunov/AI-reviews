@@ -184,6 +184,24 @@ def test_force_preview_must_not_update_last_action_in_source() -> None:
     assert "force preview must not burn" in src or "not force" in src
 
 
+def test_live_bid_write_requires_allowed_campaign_status() -> None:
+    applied, error = ap.apply_live_decision(
+        None,  # type: ignore[arg-type]
+        user_id=1,
+        source={"id": 1, "api_key": "token"},
+        camp={
+            "advert_id": 15,
+            "status": 7,
+            "bid_type": "manual",
+            "payment_type": "cpm",
+            "nm_settings_json": [{"nm_id": 3, "bids_kopecks": {"search": 1000}}],
+        },
+        decision={"action": "lower", "new_bid_kopecks": 900, "placement": "search"},
+    )
+    assert applied is False
+    assert error is not None and "статусе" in error
+
+
 def test_build_nm_bid_payload() -> None:
     camp = {
         "placements": {"search": True, "recommendations": False},

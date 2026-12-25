@@ -1039,11 +1039,41 @@ def apply_live_decision(
             if new_bid <= 0:
                 return False, "Новая ставка не задана"
             placement = str(decision.get("placement") or "") or None
+            try:
+                status = int(camp.get("status"))
+            except (TypeError, ValueError):
+                status = 0
+            if status not in ads_wb.BID_WRITE_STATUSES:
+                return False, "ставку можно менять только у кампании в статусе готова, активна или на паузе"
+            bid_type = str(camp.get("bid_type") or "").strip().lower()
+            if bid_type == "unified" and placement not in (None, "", "combined"):
+                return False, "для единой ставки WB принимает только placement combined"
+            if bid_type == "manual" and placement == "combined":
+                return False, "для ручной ставки WB принимает search или recommendations"
             nm_bids = _build_nm_bid_payload(
                 camp, new_bid_kopecks=new_bid, placement=placement
             )
             if not nm_bids:
                 return False, "Нет NM для смены ставки"
+            payment_type = str(camp.get("payment_type") or "").strip().lower()
+            placements = sorted({str(row.get("placement") or "") for row in nm_bids})
+            minimums = client.get_min_bids(
+                advert_id=advert_id,
+                nm_ids=[int(row["nm_id"]) for row in nm_bids],
+                payment_type=payment_type,
+                placements=placements,
+            )
+            for row in nm_bids:
+                bucket = minimums.get(int(row["nm_id"])) or {}
+                placement_key = str(row["placement"])
+                if placement_key not in bucket:
+                    return False, f"WB не вернул минимальную ставку для NM {row['nm_id']}"
+                floor = int(bucket.get(placement_key) or 0)
+                if floor > 0 and int(row["bid_kopecks"]) < floor:
+                    return False, (
+                        f"ставка {row['bid_kopecks']} ниже минимума WB {floor} "
+                        f"для NM {row['nm_id']}"
+                    )
             client.set_nm_bids(advert_id, nm_bids)
             _persist_local_bids(
                 repo,

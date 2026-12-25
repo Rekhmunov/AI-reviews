@@ -1,12 +1,14 @@
-"""Wildberries Promotion sync (Реклама P1/P2) — READ ONLY.
+"""Wildberries Promotion sync (Реклама).
 
-Fetches campaign list + fullstats into local tables. Campaign detail (P2)
-reads budget / cluster stats / minus phrases via an explicit whitelist of
-non-mutating endpoints. Never calls bid/start/pause/deposit/set-minus.
+Fetches campaign list + fullstats into local tables. Campaign detail
+reads budget / cluster stats / minus phrases via an explicit whitelist.
+Bid changes use PATCH /api/advert/v1/bids and only when allow_write=True.
+Start, deposit and campaign creation stay forbidden.
 Tables are created lazily (not via shared migrate).
 """
 from __future__ import annotations
 
+import base64
 import io
 import json
 import logging
@@ -30,6 +32,8 @@ FULLSTATS_BATCH = 50
 ADVERTS_BATCH = 50
 # WB fullstats: 3 req/min, interval 20s — stay safely above the interval.
 FULLSTATS_SLEEP_SEC = 21.0
+# GET /api/advert/v3/adverts: 5 req/s, interval 200 ms.
+ADVERTS_SLEEP_SEC = 0.21
 
 # POST bodies that only *read* data (WB uses POST for several getters).
 READ_ONLY_POST_PATHS: frozenset[str] = frozenset(
@@ -40,6 +44,7 @@ READ_ONLY_POST_PATHS: frozenset[str] = frozenset(
         "/adv/v0/normquery/stats",
         "/adv/v1/normquery/stats",
         "/adv/v0/normquery/list",
+        "/api/advert/v1/bids/min",
     }
 )
 
@@ -57,8 +62,14 @@ MUTATING_GET_PATHS: frozenset[str] = frozenset(
 # Deposit / start / create campaign stay forbidden even then.
 WRITE_POST_PATHS: frozenset[str] = frozenset(
     {
-        "/api/advert/v1/bids",
         "/adv/v0/normquery/set-minus",
+    }
+)
+
+# WB changes listing bids with PATCH, not POST.
+WRITE_PATCH_PATHS: frozenset[str] = frozenset(
+    {
+        "/api/advert/v1/bids",
     }
 )
 
@@ -68,6 +79,56 @@ WRITE_GET_PATHS: frozenset[str] = frozenset(
         "/adv/v0/pause",
     }
 )
+
+# Bid changes are allowed only for these campaign statuses.
+BID_WRITE_STATUSES = frozenset({4, 9, 11})
+WB_SCOPE_PROMOTION = 1 << 6
+WB_SCOPE_READ_ONLY = 1 << 30
+# Do not block a web request longer than this. A longer WB pause is returned as an error.
+MAX_INLINE_RATE_WAIT_SEC = 30.0
+
+# Personal/service interval seconds. Base tokens use the stricter documented pause.
+_PERSONAL_INTERVAL_SEC: dict[str, float] = {
+    "/adv/v1/promotion/count": 0.2,
+    "/api/advert/v3/adverts": 0.2,
+    "/api/advert/v4/fullstats": 20.0,
+    "/adv/v3/fullstats": 20.0,
+    "/api/advert/v2/budget": 3.0,
+    "/adv/v0/normquery/get-bids": 0.2,
+    "/adv/v0/normquery/get-minus": 0.2,
+    "/adv/v0/normquery/stats": 6.0,
+    "/adv/v1/normquery/stats": 6.0,
+    "/adv/v0/normquery/list": 0.2,
+    "/api/advert/v1/bids/min": 3.0,
+    "/api/advert/v1/bids": 0.2,
+    "/adv/v0/pause": 0.2,
+    "/adv/v0/normquery/set-minus": 0.2,
+}
+_BASE_INTERVAL_SEC: dict[str, float] = {
+    "/adv/v1/promotion/count": 15 * 60,
+    "/api/advert/v3/adverts": 60 * 60,
+    "/api/advert/v4/fullstats": 60 * 60,
+    "/adv/v3/fullstats": 60 * 60,
+    "/api/advert/v2/budget": 15 * 60,
+    "/adv/v0/normquery/get-bids": 12 * 60,
+    "/adv/v0/normquery/get-minus": 12 * 60,
+    "/adv/v0/normquery/stats": 12 * 60,
+    "/adv/v1/normquery/stats": 30 * 60,
+    "/adv/v0/normquery/list": 12 * 60,
+    "/api/advert/v1/bids/min": 12 * 60,
+    "/api/advert/v1/bids": 30 * 60,
+    "/adv/v0/pause": 12 * 60,
+    "/adv/v0/normquery/set-minus": 12 * 60,
+}
+_WRITE_PATHS = frozenset(
+    {
+        "/api/advert/v1/bids",
+        "/adv/v0/pause",
+        "/adv/v0/normquery/set-minus",
+    }
+)
+_RATE_LOCK = threading.Lock()
+_RATE_NEXT_AT: dict[tuple[str, str], float] = {}
 
 # WB campaign statuses (Promotion API).
 STATUS_LABELS: dict[int, str] = {
@@ -115,6 +176,91 @@ def validate_period(date_from: date, date_to: date) -> None:
         raise ValueError("Дата «с» не может быть позже даты «по»")
     if (date_to - date_from).days + 1 > FULLSTATS_MAX_DAYS:
         raise ValueError(f"Период не больше {FULLSTATS_MAX_DAYS} дней (лимит WB fullstats)")
+
+
+def _jwt_payload(token: str) -> dict[str, Any]:
+    try:
+        parts = str(token or "").strip().split(".")
+        if len(parts) < 2:
+            return {}
+        padded = parts[1] + "=" * (-len(parts[1]) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _token_is_base(token: str) -> bool:
+    try:
+        return int(_jwt_payload(token).get("acc") or 0) == 1
+    except (TypeError, ValueError):
+        return False
+
+
+def _rate_group(path: str) -> str:
+    if path in ("/api/advert/v4/fullstats", "/adv/v3/fullstats"):
+        return "fullstats"
+    return path
+
+
+def _method_interval_sec(token: str, path: str) -> float:
+    table = _BASE_INTERVAL_SEC if _token_is_base(token) else _PERSONAL_INTERVAL_SEC
+    return float(table.get(path) or 0.2)
+
+
+def _reserve_rate_slot(token: str, path: str) -> None:
+    """Space WB calls by the documented interval. Shared across client instances."""
+    group = _rate_group(path)
+    key = (token, group)
+    interval = _method_interval_sec(token, path)
+    while True:
+        with _RATE_LOCK:
+            now = time.monotonic()
+            ready_at = _RATE_NEXT_AT.get(key, 0.0)
+            wait = ready_at - now
+            if wait <= 0:
+                _RATE_NEXT_AT[key] = now + interval
+                return
+        if wait > MAX_INLINE_RATE_WAIT_SEC:
+            raise RuntimeError(
+                f"WB Ads limit: следующий запрос можно отправить через {int(wait) + 1} с"
+            )
+        time.sleep(wait)
+
+
+def _retry_after_sec(exc: HTTPError, fallback: float) -> float:
+    raw = ""
+    try:
+        raw = str(exc.headers.get("X-Ratelimit-Retry") or exc.headers.get("X-RateLimit-Retry") or "")
+    except Exception:
+        raw = ""
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = 0.0
+    if value <= 0:
+        value = fallback
+    return max(value, 0.0)
+
+
+def _assert_token_allows(token: str, path: str) -> None:
+    payload = _jwt_payload(token)
+    if not payload:
+        return
+    try:
+        exp = int(payload.get("exp") or 0)
+    except (TypeError, ValueError):
+        exp = 0
+    if exp and exp <= int(time.time()):
+        raise RuntimeError("WB Ads: токен просрочен")
+    try:
+        mask = int(payload.get("s") or 0)
+    except (TypeError, ValueError):
+        mask = 0
+    if mask and not (mask & WB_SCOPE_PROMOTION):
+        raise RuntimeError("WB Ads: у токена нет категории Продвижение")
+    if path in _WRITE_PATHS and mask & WB_SCOPE_READ_ONLY:
+        raise RuntimeError("WB Ads: токен только на чтение, запись ставки запрещена")
 
 
 def status_label(status: int | None) -> str:
@@ -284,8 +430,14 @@ class WbAdsClient:
                 pass
             else:
                 raise RuntimeError(f"WB Ads client forbids POST {clean_path} (read-only)")
+        elif method_u == "PATCH":
+            if self.allow_write and clean_path in WRITE_PATCH_PATHS:
+                pass
+            else:
+                raise RuntimeError(f"WB Ads client forbids PATCH {clean_path} (read-only)")
         else:
             raise RuntimeError(f"WB Ads client forbids {method_u} (read-only)")
+        _assert_token_allows(self.api_key, clean_path)
         qs = (
             ("?" + urlencode({k: v for k, v in (params or {}).items() if v is not None}))
             if params
@@ -300,20 +452,39 @@ class WbAdsClient:
         }
         if data is not None:
             headers["Content-Type"] = "application/json"
-        req = Request(url, method=method_u, headers=headers, data=data)
-        try:
-            with urlopen(req, timeout=self.timeout) as resp:
-                payload = resp.read()
-                if not payload:
-                    return {}
-                return json.loads(payload.decode("utf-8"))
-        except HTTPError as exc:
-            err_body = ""
+        last_error: Exception | None = None
+        for attempt in range(2):
+            _reserve_rate_slot(self.api_key, clean_path)
+            req = Request(url, method=method_u, headers=headers, data=data)
             try:
-                err_body = exc.read().decode("utf-8", errors="replace")[:500]
-            except Exception:
-                pass
-            raise RuntimeError(f"WB Ads HTTP {exc.code}: {err_body or exc.reason}") from exc
+                with urlopen(req, timeout=self.timeout) as resp:
+                    payload = resp.read()
+                    if not payload:
+                        return {}
+                    return json.loads(payload.decode("utf-8"))
+            except HTTPError as exc:
+                err_body = ""
+                try:
+                    err_body = exc.read().decode("utf-8", errors="replace")[:500]
+                except Exception:
+                    pass
+                last_error = RuntimeError(
+                    f"WB Ads HTTP {exc.code}: {err_body or exc.reason}"
+                )
+                if exc.code != 429 or attempt == 1:
+                    raise last_error from exc
+                wait = _retry_after_sec(exc, _method_interval_sec(self.api_key, clean_path))
+                if wait > MAX_INLINE_RATE_WAIT_SEC:
+                    raise RuntimeError(
+                        f"WB Ads HTTP 429: повторите через {int(wait) + 1} с"
+                    ) from exc
+                _log.warning(
+                    "WB Ads rate limited path=%s, retry after %.0fs",
+                    clean_path,
+                    wait,
+                )
+                time.sleep(wait)
+        raise last_error or RuntimeError("WB Ads request failed")
 
     def get_campaign_count(self) -> dict[str, Any]:
         data = self._request("GET", "/adv/v1/promotion/count")
@@ -322,19 +493,27 @@ class WbAdsClient:
     def get_adverts(self, advert_ids: list[int]) -> list[dict[str, Any]]:
         if not advert_ids:
             return []
-        ids = ",".join(str(int(x)) for x in advert_ids)
-        data = self._request("GET", "/api/advert/v2/adverts", params={"ids": ids})
+        # v3 accepts advertIds alone. Do not mix it with statuses, next or limit.
+        ids = ",".join(str(int(x)) for x in advert_ids[:ADVERTS_BATCH])
+        data = self._request(
+            "GET",
+            "/api/advert/v3/adverts",
+            params={"advertIds": ids},
+        )
+        rows: list[dict[str, Any]] = []
         if isinstance(data, dict):
             items = data.get("adverts")
             if isinstance(items, list):
-                return [x for x in items if isinstance(x, dict)]
-            for key in ("data", "items"):
-                maybe = data.get(key)
-                if isinstance(maybe, list):
-                    return [x for x in maybe if isinstance(x, dict)]
-        if isinstance(data, list):
-            return [x for x in data if isinstance(x, dict)]
-        return []
+                rows = [x for x in items if isinstance(x, dict)]
+            else:
+                for key in ("data", "items"):
+                    maybe = data.get(key)
+                    if isinstance(maybe, list):
+                        rows = [x for x in maybe if isinstance(x, dict)]
+                        break
+        elif isinstance(data, list):
+            rows = [x for x in data if isinstance(x, dict)]
+        return [normalize_advert_payload(row) for row in rows]
 
     def get_fullstats_v4(
         self,
@@ -484,6 +663,62 @@ class WbAdsClient:
                 return [x for x in rows if isinstance(x, dict)]
         return []
 
+    def get_min_bids(
+        self,
+        *,
+        advert_id: int,
+        nm_ids: list[int],
+        payment_type: str,
+        placements: list[str],
+    ) -> dict[int, dict[str, int]]:
+        """Minimum bids in kopecks. Recommendations use WB type ``recommendation``."""
+        ids = [int(nm_id) for nm_id in nm_ids if int(nm_id) > 0][:100]
+        if not ids:
+            return {}
+        payment = str(payment_type or "").strip().lower()
+        if payment not in ("cpm", "cpc"):
+            raise ValueError("Для минимальной ставки нужен тип оплаты cpm или cpc")
+        place_types: list[str] = []
+        for placement in placements:
+            raw = str(placement or "").strip().lower()
+            mapped = "recommendation" if raw == "recommendations" else raw
+            if mapped not in ("combined", "search", "recommendation"):
+                raise ValueError(f"Некорректный placement: {placement}")
+            if mapped not in place_types:
+                place_types.append(mapped)
+        data = self._request(
+            "POST",
+            "/api/advert/v1/bids/min",
+            body={
+                "advert_id": int(advert_id),
+                "nm_ids": ids,
+                "payment_type": payment,
+                "placement_types": place_types,
+            },
+        )
+        out: dict[int, dict[str, int]] = {}
+        rows = data.get("bids") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return out
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            nm_id = _int(row.get("nm_id") or row.get("nmId"))
+            if nm_id <= 0:
+                continue
+            bucket: dict[str, int] = {}
+            for bid in row.get("bids") or []:
+                if not isinstance(bid, dict):
+                    continue
+                kind = str(bid.get("type") or "").strip().lower()
+                if kind == "recommendation":
+                    kind = "recommendations"
+                if kind in ("combined", "search", "recommendations"):
+                    bucket[kind] = _int(bid.get("value"))
+            if bucket:
+                out[nm_id] = bucket
+        return out
+
     def set_nm_bids(
         self,
         advert_id: int,
@@ -509,7 +744,7 @@ class WbAdsClient:
         if not clean:
             raise ValueError("Нет ставок для отправки")
         data = self._request(
-            "POST",
+            "PATCH",
             "/api/advert/v1/bids",
             body={"bids": [{"advert_id": int(advert_id), "nm_bids": clean}]},
         )
@@ -608,6 +843,104 @@ def _int(value: object, default: int = 0) -> int:
         return default
 
 
+def _normalize_placements(raw: object) -> dict[str, bool]:
+    """v2 returns flags, v3 returns placement names such as combined or search."""
+    if isinstance(raw, dict):
+        return {
+            "search": bool(raw.get("search")),
+            "recommendations": bool(raw.get("recommendations")),
+            "combined": bool(raw.get("combined")),
+        }
+    if isinstance(raw, list):
+        names = {str(item).strip().lower() for item in raw}
+        return {
+            "search": "search" in names,
+            "recommendations": "recommendations" in names or "recommendation" in names,
+            "combined": "combined" in names,
+        }
+    return {}
+
+
+def normalize_advert_payload(advert: dict[str, Any]) -> dict[str, Any]:
+    """Map GET /api/advert/v3/adverts into the stored campaign shape."""
+    out = dict(advert)
+    advert_id = _int(advert.get("id") or advert.get("advertId") or advert.get("advert_id"))
+    if advert_id > 0:
+        out["id"] = advert_id
+    settings = dict(advert["settings"]) if isinstance(advert.get("settings"), dict) else {}
+    payment = (
+        settings.get("payment_type")
+        or settings.get("paymentType")
+        or advert.get("payment_type")
+        or ""
+    )
+    if payment:
+        settings["payment_type"] = str(payment).strip().lower()
+    placements = _normalize_placements(settings.get("placements"))
+    if placements:
+        settings["placements"] = placements
+    out["settings"] = settings
+
+    raw_nms = advert.get("nm_settings")
+    if not isinstance(raw_nms, list):
+        raw_nms = advert.get("nms") if isinstance(advert.get("nms"), list) else []
+    nm_settings: list[dict[str, Any]] = []
+    bid_kinds: set[str] = set()
+    for item in raw_nms:
+        if not isinstance(item, dict):
+            continue
+        nm_id = _int(item.get("nm_id") or item.get("nmId"))
+        if nm_id <= 0:
+            continue
+        bids = (
+            dict(item["bids_kopecks"])
+            if isinstance(item.get("bids_kopecks"), dict)
+            else {}
+        )
+        raw_bids = item.get("bids")
+        if isinstance(raw_bids, list):
+            for bid in raw_bids:
+                if not isinstance(bid, dict):
+                    continue
+                kind = str(bid.get("type") or "").strip().lower()
+                value = _int(bid.get("value"))
+                if kind == "combined":
+                    bids["search"] = value
+                    bids["recommendations"] = value
+                    bid_kinds.add("combined")
+                elif kind in ("search", "recommendations"):
+                    bids[kind] = value
+                    bid_kinds.add(kind)
+        subject = item.get("subject") if isinstance(item.get("subject"), dict) else {}
+        nm_settings.append(
+            {"nm_id": nm_id, "subject": subject, "bids_kopecks": bids}
+        )
+    if nm_settings or isinstance(advert.get("nms"), list):
+        out["nm_settings"] = nm_settings
+
+    bid_type = str(advert.get("bid_type") or advert.get("bidType") or "").strip().lower()
+    if not bid_type:
+        if placements.get("combined") or "combined" in bid_kinds:
+            bid_type = "unified"
+        elif (
+            placements.get("search")
+            or placements.get("recommendations")
+            or bid_kinds
+        ):
+            bid_type = "manual"
+    if bid_type:
+        out["bid_type"] = bid_type
+
+    timestamps = (
+        dict(advert["timestamps"]) if isinstance(advert.get("timestamps"), dict) else {}
+    )
+    if timestamps.get("deleted") is None and "ended" in timestamps:
+        timestamps["deleted"] = timestamps.get("ended")
+    if timestamps:
+        out["timestamps"] = timestamps
+    return out
+
+
 def upsert_campaign(
     repo: ReviewRepository,
     *,
@@ -618,6 +951,7 @@ def upsert_campaign(
 ) -> None:
     ensure_ads_campaign_tables(repo)
     now = _utc_now()
+    advert = normalize_advert_payload(advert)
     advert_id = _int(advert.get("id") or advert.get("advertId") or advert.get("advert_id"))
     if advert_id <= 0:
         return
@@ -1024,7 +1358,10 @@ def sync_wb_source(
         change_map = {only_advert: change_map.get(only_advert)}
 
     campaigns_upserted = 0
-    for batch in _chunks(advert_ids, ADVERTS_BATCH):
+    advert_batches = _chunks(advert_ids, ADVERTS_BATCH)
+    for batch_idx, batch in enumerate(advert_batches):
+        if batch_idx > 0 and sleep_between_fullstats:
+            time.sleep(ADVERTS_SLEEP_SEC)
         details = client.get_adverts(batch)
         found_ids = set()
         for advert in details:
@@ -1094,24 +1431,42 @@ def sync_wb_source(
             else "Статистика WB: кампаний для выгрузки нет"
         )
         used_v4 = False
-        try:
-            v4_rows = client.get_fullstats_v4(batch, begin=date_from, end=date_to)
-            days_by_advert, zones = aggregate_v4_fullstats(v4_rows)
-            if v4_rows and not zones:
-                raise RuntimeError("WB v4 fullstats: строки без зон показов")
-            replace_placement_stats(
-                repo,
-                user_id=user_id,
-                source_id=source_id,
-                advert_ids=batch,
-                date_from=date_from,
-                date_to=date_to,
-                zones=zones,
-            )
-            used_v4 = True
-        except RuntimeError as exc:
-            _log.warning("WB v4 fullstats batch failed source=%s: %s", source_id, exc)
-            days_by_advert = {}
+        v4_error: RuntimeError | None = None
+        for attempt in range(2):
+            try:
+                v4_rows = client.get_fullstats_v4(batch, begin=date_from, end=date_to)
+                days_by_advert, zones = aggregate_v4_fullstats(v4_rows)
+                if v4_rows and not zones:
+                    raise RuntimeError("WB v4 fullstats: строки без зон показов")
+                replace_placement_stats(
+                    repo,
+                    user_id=user_id,
+                    source_id=source_id,
+                    advert_ids=batch,
+                    date_from=date_from,
+                    date_to=date_to,
+                    zones=zones,
+                )
+                used_v4 = True
+                v4_error = None
+                break
+            except RuntimeError as exc:
+                v4_error = exc
+                days_by_advert = {}
+                rate_limited = "429" in str(exc)
+                if attempt == 0 and rate_limited and sleep_between_fullstats:
+                    _log.warning(
+                        "WB v4 fullstats rate limited source=%s, retry after %.0fs: %s",
+                        source_id,
+                        FULLSTATS_SLEEP_SEC,
+                        exc,
+                    )
+                    _progress("Пауза лимита WB, повтор статистики…")
+                    time.sleep(FULLSTATS_SLEEP_SEC)
+                    continue
+                break
+        if not used_v4 and v4_error is not None:
+            _log.warning("WB v4 fullstats batch failed source=%s: %s", source_id, v4_error)
         if used_v4:
             for aid, day_rows in days_by_advert.items():
                 stats_rows += upsert_stats_days(
