@@ -142,6 +142,14 @@ def test_shipping_points_come_from_warehouse_city(monkeypatch) -> None:
     assert [item["id"] for item in out["items"]] == [20, 21, 30]
 
 
+def test_order_lookup_uses_assembly_tab() -> None:
+    import inspect
+
+    source = inspect.getsource(deliver._supply_order_ids)
+    assert "tab = ?" in source
+    assert "TAB_ASSEMBLY" in source
+
+
 def test_city_must_be_cyrillic() -> None:
     try:
         deliver.shipping_points(

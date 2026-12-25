@@ -127,12 +127,13 @@ def _supply_warehouse_refs(
                 """
                 SELECT warehouse_id, office_id FROM wb_fbs_orders
                 WHERE user_id = ? AND source_id = ? AND supply_id = ?
+                  AND tab = ?
                   AND (warehouse_id IS NOT NULL OR office_id IS NOT NULL)
                 ORDER BY order_id
                 LIMIT 1
                 """
             ),
-            (user_id, source_id, supply_id),
+            (user_id, source_id, supply_id, wb_fbs.TAB_ASSEMBLY),
         ).fetchone()
     if not row:
         return 0, 0
@@ -421,9 +422,10 @@ def _supply_order_ids(
                 """
                 SELECT order_id FROM wb_fbs_orders
                 WHERE user_id = ? AND source_id = ? AND supply_id = ?
+                  AND tab = ?
                 """
             ),
-            (user_id, source_id, supply_id),
+            (user_id, source_id, supply_id, wb_fbs.TAB_ASSEMBLY),
         ).fetchall()
     out: list[int] = []
     for row in rows:
