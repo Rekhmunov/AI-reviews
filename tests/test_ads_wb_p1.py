@@ -330,3 +330,93 @@ def test_get_adverts_uses_v3_and_set_bids_uses_patch(monkeypatch: pytest.MonkeyP
     assert calls[0][2]["params"] == {"advertIds": "7"}
     assert calls[1][0] == "PATCH"
     assert calls[1][1] == "/api/advert/v1/bids"
+
+
+def _jwt(payload: dict) -> str:
+    import base64
+    import json
+
+    body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+    return f"aaa.{body}.sig"
+
+
+def test_token_rules_block_wrong_or_readonly_promotion_key() -> None:
+    expired = ads_wb.WbAdsClient(_jwt({"exp": 1, "s": 1 << 6}))
+    with pytest.raises(RuntimeError, match="просрочен"):
+        expired.get_campaign_count()
+
+    no_promo = ads_wb.WbAdsClient(_jwt({"s": 1 << 1}))
+    with pytest.raises(RuntimeError, match="Продвижение"):
+        no_promo.get_campaign_count()
+
+    readonly = ads_wb.WbAdsClient(_jwt({"s": (1 << 6) | (1 << 30)}), allow_write=True)
+    with pytest.raises(RuntimeError, match="только на чтение"):
+        readonly.set_nm_bids(1, [{"nm_id": 2, "bid_kopecks": 100, "placement": "search"}])
+
+
+def test_rate_limit_waits_documented_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from urllib.error import HTTPError
+
+    ads_wb._RATE_NEXT_AT.clear()
+    sleeps: list[float] = []
+    monkeypatch.setattr(ads_wb.time, "sleep", lambda sec: sleeps.append(sec))
+    calls = {"n": 0}
+
+    class _Resp:
+        def read(self) -> bytes:
+            return b'{"adverts":[]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise HTTPError(
+                req.full_url,
+                429,
+                "Too Many Requests",
+                {"X-Ratelimit-Retry": "2"},
+                None,
+            )
+        return _Resp()
+
+    monkeypatch.setattr(ads_wb, "urlopen", fake_urlopen)
+    client = ads_wb.WbAdsClient("token-rate")
+    assert client.get_campaign_count() == {"adverts": []}
+    assert calls["n"] == 2
+    assert 2.0 in sleeps
+    assert all(item <= 2.0 for item in sleeps)
+
+
+def test_min_bids_map_recommendation_placement(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = ads_wb.WbAdsClient("token-test")
+    seen: dict[str, object] = {}
+
+    def fake_request(method: str, path: str, **kwargs: object) -> object:
+        seen["method"] = method
+        seen["path"] = path
+        seen["body"] = kwargs.get("body")
+        return {
+            "bids": [
+                {
+                    "nm_id": 9,
+                    "bids": [{"type": "recommendation", "value": 250}],
+                }
+            ]
+        }
+
+    monkeypatch.setattr(client, "_request", fake_request)
+    mins = client.get_min_bids(
+        advert_id=5,
+        nm_ids=[9],
+        payment_type="cpm",
+        placements=["recommendations"],
+    )
+    assert seen["method"] == "POST"
+    assert seen["path"] == "/api/advert/v1/bids/min"
+    assert seen["body"]["placement_types"] == ["recommendation"]
+    assert mins == {9: {"recommendations": 250}}

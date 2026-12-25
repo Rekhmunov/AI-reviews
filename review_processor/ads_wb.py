@@ -8,6 +8,7 @@ Tables are created lazily (not via shared migrate).
 """
 from __future__ import annotations
 
+import base64
 import io
 import json
 import logging
@@ -43,6 +44,7 @@ READ_ONLY_POST_PATHS: frozenset[str] = frozenset(
         "/adv/v0/normquery/stats",
         "/adv/v1/normquery/stats",
         "/adv/v0/normquery/list",
+        "/api/advert/v1/bids/min",
     }
 )
 
@@ -77,6 +79,56 @@ WRITE_GET_PATHS: frozenset[str] = frozenset(
         "/adv/v0/pause",
     }
 )
+
+# Bid changes are allowed only for these campaign statuses.
+BID_WRITE_STATUSES = frozenset({4, 9, 11})
+WB_SCOPE_PROMOTION = 1 << 6
+WB_SCOPE_READ_ONLY = 1 << 30
+# Do not block a web request longer than this. A longer WB pause is returned as an error.
+MAX_INLINE_RATE_WAIT_SEC = 30.0
+
+# Personal/service interval seconds. Base tokens use the stricter documented pause.
+_PERSONAL_INTERVAL_SEC: dict[str, float] = {
+    "/adv/v1/promotion/count": 0.2,
+    "/api/advert/v3/adverts": 0.2,
+    "/api/advert/v4/fullstats": 20.0,
+    "/adv/v3/fullstats": 20.0,
+    "/api/advert/v2/budget": 3.0,
+    "/adv/v0/normquery/get-bids": 0.2,
+    "/adv/v0/normquery/get-minus": 0.2,
+    "/adv/v0/normquery/stats": 6.0,
+    "/adv/v1/normquery/stats": 6.0,
+    "/adv/v0/normquery/list": 0.2,
+    "/api/advert/v1/bids/min": 3.0,
+    "/api/advert/v1/bids": 0.2,
+    "/adv/v0/pause": 0.2,
+    "/adv/v0/normquery/set-minus": 0.2,
+}
+_BASE_INTERVAL_SEC: dict[str, float] = {
+    "/adv/v1/promotion/count": 15 * 60,
+    "/api/advert/v3/adverts": 60 * 60,
+    "/api/advert/v4/fullstats": 60 * 60,
+    "/adv/v3/fullstats": 60 * 60,
+    "/api/advert/v2/budget": 15 * 60,
+    "/adv/v0/normquery/get-bids": 12 * 60,
+    "/adv/v0/normquery/get-minus": 12 * 60,
+    "/adv/v0/normquery/stats": 12 * 60,
+    "/adv/v1/normquery/stats": 30 * 60,
+    "/adv/v0/normquery/list": 12 * 60,
+    "/api/advert/v1/bids/min": 12 * 60,
+    "/api/advert/v1/bids": 30 * 60,
+    "/adv/v0/pause": 12 * 60,
+    "/adv/v0/normquery/set-minus": 12 * 60,
+}
+_WRITE_PATHS = frozenset(
+    {
+        "/api/advert/v1/bids",
+        "/adv/v0/pause",
+        "/adv/v0/normquery/set-minus",
+    }
+)
+_RATE_LOCK = threading.Lock()
+_RATE_NEXT_AT: dict[tuple[str, str], float] = {}
 
 # WB campaign statuses (Promotion API).
 STATUS_LABELS: dict[int, str] = {
@@ -124,6 +176,91 @@ def validate_period(date_from: date, date_to: date) -> None:
         raise ValueError("Дата «с» не может быть позже даты «по»")
     if (date_to - date_from).days + 1 > FULLSTATS_MAX_DAYS:
         raise ValueError(f"Период не больше {FULLSTATS_MAX_DAYS} дней (лимит WB fullstats)")
+
+
+def _jwt_payload(token: str) -> dict[str, Any]:
+    try:
+        parts = str(token or "").strip().split(".")
+        if len(parts) < 2:
+            return {}
+        padded = parts[1] + "=" * (-len(parts[1]) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _token_is_base(token: str) -> bool:
+    try:
+        return int(_jwt_payload(token).get("acc") or 0) == 1
+    except (TypeError, ValueError):
+        return False
+
+
+def _rate_group(path: str) -> str:
+    if path in ("/api/advert/v4/fullstats", "/adv/v3/fullstats"):
+        return "fullstats"
+    return path
+
+
+def _method_interval_sec(token: str, path: str) -> float:
+    table = _BASE_INTERVAL_SEC if _token_is_base(token) else _PERSONAL_INTERVAL_SEC
+    return float(table.get(path) or 0.2)
+
+
+def _reserve_rate_slot(token: str, path: str) -> None:
+    """Space WB calls by the documented interval. Shared across client instances."""
+    group = _rate_group(path)
+    key = (token, group)
+    interval = _method_interval_sec(token, path)
+    while True:
+        with _RATE_LOCK:
+            now = time.monotonic()
+            ready_at = _RATE_NEXT_AT.get(key, 0.0)
+            wait = ready_at - now
+            if wait <= 0:
+                _RATE_NEXT_AT[key] = now + interval
+                return
+        if wait > MAX_INLINE_RATE_WAIT_SEC:
+            raise RuntimeError(
+                f"WB Ads limit: следующий запрос можно отправить через {int(wait) + 1} с"
+            )
+        time.sleep(wait)
+
+
+def _retry_after_sec(exc: HTTPError, fallback: float) -> float:
+    raw = ""
+    try:
+        raw = str(exc.headers.get("X-Ratelimit-Retry") or exc.headers.get("X-RateLimit-Retry") or "")
+    except Exception:
+        raw = ""
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = 0.0
+    if value <= 0:
+        value = fallback
+    return max(value, 0.0)
+
+
+def _assert_token_allows(token: str, path: str) -> None:
+    payload = _jwt_payload(token)
+    if not payload:
+        return
+    try:
+        exp = int(payload.get("exp") or 0)
+    except (TypeError, ValueError):
+        exp = 0
+    if exp and exp <= int(time.time()):
+        raise RuntimeError("WB Ads: токен просрочен")
+    try:
+        mask = int(payload.get("s") or 0)
+    except (TypeError, ValueError):
+        mask = 0
+    if mask and not (mask & WB_SCOPE_PROMOTION):
+        raise RuntimeError("WB Ads: у токена нет категории Продвижение")
+    if path in _WRITE_PATHS and mask & WB_SCOPE_READ_ONLY:
+        raise RuntimeError("WB Ads: токен только на чтение, запись ставки запрещена")
 
 
 def status_label(status: int | None) -> str:
@@ -300,6 +437,7 @@ class WbAdsClient:
                 raise RuntimeError(f"WB Ads client forbids PATCH {clean_path} (read-only)")
         else:
             raise RuntimeError(f"WB Ads client forbids {method_u} (read-only)")
+        _assert_token_allows(self.api_key, clean_path)
         qs = (
             ("?" + urlencode({k: v for k, v in (params or {}).items() if v is not None}))
             if params
@@ -314,20 +452,39 @@ class WbAdsClient:
         }
         if data is not None:
             headers["Content-Type"] = "application/json"
-        req = Request(url, method=method_u, headers=headers, data=data)
-        try:
-            with urlopen(req, timeout=self.timeout) as resp:
-                payload = resp.read()
-                if not payload:
-                    return {}
-                return json.loads(payload.decode("utf-8"))
-        except HTTPError as exc:
-            err_body = ""
+        last_error: Exception | None = None
+        for attempt in range(2):
+            _reserve_rate_slot(self.api_key, clean_path)
+            req = Request(url, method=method_u, headers=headers, data=data)
             try:
-                err_body = exc.read().decode("utf-8", errors="replace")[:500]
-            except Exception:
-                pass
-            raise RuntimeError(f"WB Ads HTTP {exc.code}: {err_body or exc.reason}") from exc
+                with urlopen(req, timeout=self.timeout) as resp:
+                    payload = resp.read()
+                    if not payload:
+                        return {}
+                    return json.loads(payload.decode("utf-8"))
+            except HTTPError as exc:
+                err_body = ""
+                try:
+                    err_body = exc.read().decode("utf-8", errors="replace")[:500]
+                except Exception:
+                    pass
+                last_error = RuntimeError(
+                    f"WB Ads HTTP {exc.code}: {err_body or exc.reason}"
+                )
+                if exc.code != 429 or attempt == 1:
+                    raise last_error from exc
+                wait = _retry_after_sec(exc, _method_interval_sec(self.api_key, clean_path))
+                if wait > MAX_INLINE_RATE_WAIT_SEC:
+                    raise RuntimeError(
+                        f"WB Ads HTTP 429: повторите через {int(wait) + 1} с"
+                    ) from exc
+                _log.warning(
+                    "WB Ads rate limited path=%s, retry after %.0fs",
+                    clean_path,
+                    wait,
+                )
+                time.sleep(wait)
+        raise last_error or RuntimeError("WB Ads request failed")
 
     def get_campaign_count(self) -> dict[str, Any]:
         data = self._request("GET", "/adv/v1/promotion/count")
@@ -505,6 +662,62 @@ class WbAdsClient:
             if isinstance(rows, list):
                 return [x for x in rows if isinstance(x, dict)]
         return []
+
+    def get_min_bids(
+        self,
+        *,
+        advert_id: int,
+        nm_ids: list[int],
+        payment_type: str,
+        placements: list[str],
+    ) -> dict[int, dict[str, int]]:
+        """Minimum bids in kopecks. Recommendations use WB type ``recommendation``."""
+        ids = [int(nm_id) for nm_id in nm_ids if int(nm_id) > 0][:100]
+        if not ids:
+            return {}
+        payment = str(payment_type or "").strip().lower()
+        if payment not in ("cpm", "cpc"):
+            raise ValueError("Для минимальной ставки нужен тип оплаты cpm или cpc")
+        place_types: list[str] = []
+        for placement in placements:
+            raw = str(placement or "").strip().lower()
+            mapped = "recommendation" if raw == "recommendations" else raw
+            if mapped not in ("combined", "search", "recommendation"):
+                raise ValueError(f"Некорректный placement: {placement}")
+            if mapped not in place_types:
+                place_types.append(mapped)
+        data = self._request(
+            "POST",
+            "/api/advert/v1/bids/min",
+            body={
+                "advert_id": int(advert_id),
+                "nm_ids": ids,
+                "payment_type": payment,
+                "placement_types": place_types,
+            },
+        )
+        out: dict[int, dict[str, int]] = {}
+        rows = data.get("bids") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return out
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            nm_id = _int(row.get("nm_id") or row.get("nmId"))
+            if nm_id <= 0:
+                continue
+            bucket: dict[str, int] = {}
+            for bid in row.get("bids") or []:
+                if not isinstance(bid, dict):
+                    continue
+                kind = str(bid.get("type") or "").strip().lower()
+                if kind == "recommendation":
+                    kind = "recommendations"
+                if kind in ("combined", "search", "recommendations"):
+                    bucket[kind] = _int(bid.get("value"))
+            if bucket:
+                out[nm_id] = bucket
+        return out
 
     def set_nm_bids(
         self,
