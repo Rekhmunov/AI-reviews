@@ -411,9 +411,10 @@ def start_cabinet_export(
     token: str,
     date_from: str,
     date_to: str,
+    source_id: int = 0,
 ) -> dict[str, Any]:
     ensure_supply_chz_cabinet_tables(repo)
-    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id)
+    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     token_s = str(token or "").strip()
     if not token_s:
         raise ValueError("Нужен токен ЧЗ (подпишите УКЭП)")
@@ -475,6 +476,7 @@ def list_cabinet_kiz(
     kiz: str = "",
     created_from: str = "",
     created_to: str = "",
+    owner_inn: str = "",
 ) -> dict[str, Any]:
     ensure_supply_chz_cabinet_tables(repo)
     name_by_gtin = gtd_chz._load_product_name_by_gtin(repo, user_id=user_id)
@@ -510,6 +512,10 @@ def list_cabinet_kiz(
     if day_to:
         where += " AND emission_date <> '' AND emission_date <= ?"
         params.append(day_to)
+    owner_digits = "".join(ch for ch in str(owner_inn or "") if ch.isdigit())
+    if owner_digits:
+        where += " AND regexp_replace(COALESCE(cis_owner_inn, ''), '[^0-9]', '', 'g') = ?"
+        params.append(owner_digits)
     filter_sql = ""
     if kind_filter == "cancelled":
         filter_sql = f" AND {cancelled_expr}"
@@ -755,10 +761,11 @@ def refresh_cabinet_cis_statuses(
     user_id: int,
     token: str,
     kiz_shorts: list[str] | None = None,
+    source_id: int = 0,
 ) -> dict[str, Any]:
     """Chunked ``/cises/info`` — same idea as GTD «Выгрузить статусы из ЧЗ»."""
     ensure_supply_chz_cabinet_tables(repo)
-    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id)
+    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     codes = _load_codes(repo, user_id=user_id, kiz_shorts=kiz_shorts)
     if not codes:
         raise ValueError("Нет КИЗ для проверки")
@@ -939,9 +946,10 @@ def prepare_cabinet_documents(
     user_id: int,
     op: str,
     kiz_shorts: list[str],
+    source_id: int = 0,
 ) -> dict[str, Any]:
     ensure_supply_chz_cabinet_tables(repo)
-    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id)
+    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     op_s = str(op or "").strip().lower()
     if op_s not in {OP_WITHDRAW, OP_RETURN}:
         raise ValueError("op: withdraw или return")
@@ -1095,9 +1103,10 @@ def submit_cabinet_documents(
     token: str,
     op: str,
     documents: list[dict[str, Any]],
+    source_id: int = 0,
 ) -> dict[str, Any]:
     ensure_supply_chz_cabinet_tables(repo)
-    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id)
+    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     op_s = str(op or "").strip().lower()
     if op_s not in {OP_WITHDRAW, OP_RETURN}:
         raise ValueError("op: withdraw или return")

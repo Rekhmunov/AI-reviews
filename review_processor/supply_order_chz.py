@@ -231,6 +231,7 @@ def list_order_kiz(
     marketplace: str = "",
     status_kind: str = "",
     query: str = "",
+    owner_inn: str = "",
 ) -> dict[str, Any]:
     ensure_tables(repo)
     today = _moscow_today()
@@ -336,6 +337,13 @@ def list_order_kiz(
         }
         if kind_filter and kind != kind_filter:
             continue
+        owner_digits = "".join(ch for ch in str(owner_inn or "") if ch.isdigit())
+        if owner_digits:
+            row_owner = "".join(
+                ch for ch in str(row.get("cis_owner_inn") or "") if ch.isdigit()
+            )
+            if row_owner != owner_digits:
+                continue
         if needle:
             blob = " ".join(
                 str(row.get(key) or "")
@@ -472,9 +480,10 @@ def refresh_statuses(
     user_id: int,
     token: str,
     kiz_shorts: list[str],
+    source_id: int = 0,
 ) -> dict[str, Any]:
     ensure_tables(repo)
-    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id)
+    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     token_s = str(token or "").strip()
     if not token_s:
         raise ValueError("Нужен токен ЧЗ (подпишите УКЭП)")
@@ -593,9 +602,10 @@ def prepare_documents(
     user_id: int,
     op: str,
     kiz_shorts: list[str],
+    source_id: int = 0,
 ) -> dict[str, Any]:
     ensure_tables(repo)
-    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id)
+    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     op_s = str(op or "").strip().lower()
     if op_s not in {"withdraw", "return"}:
         raise ValueError("op: withdraw или return")
@@ -712,9 +722,10 @@ def submit_documents(
     token: str,
     op: str,
     documents: list[dict[str, Any]],
+    source_id: int = 0,
 ) -> dict[str, Any]:
     ensure_tables(repo)
-    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id)
+    settings = gtd_chz._chz_settings_ready(repo, user_id=user_id, source_id=source_id)
     op_s = str(op or "").strip().lower()
     if op_s not in {"withdraw", "return"}:
         raise ValueError("op: withdraw или return")

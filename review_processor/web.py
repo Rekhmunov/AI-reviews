@@ -841,11 +841,13 @@ class UpsertSupplyChzSettingsRequest(BaseModel):
 class SupplyGtdChzCisStatusRequest(BaseModel):
     token: str = ""
     kiz_shorts: list[str] = Field(default_factory=list)
+    chz_source_id: int = 0
 
 
 class SupplyGtdChzPrepareRequest(BaseModel):
     op: str = ""  # withdraw | return
     kiz_shorts: list[str] = Field(default_factory=list)
+    chz_source_id: int = 0
 
 
 class SupplyGtdChzSubmitDocument(BaseModel):
@@ -862,28 +864,44 @@ class SupplyGtdChzSubmitRequest(BaseModel):
     token: str = ""
     op: str = ""
     documents: list[SupplyGtdChzSubmitDocument] = Field(default_factory=list)
+    chz_source_id: int = 0
 
 
 class SupplyChzCabinetExportRequest(BaseModel):
     token: str = ""
     date_from: str = ""
     date_to: str = ""
+    chz_source_id: int = 0
 
 
 class SupplyChzCabinetCisStatusRequest(BaseModel):
     token: str = ""
     kiz_shorts: list[str] = Field(default_factory=list)
+    chz_source_id: int = 0
 
 
 class SupplyChzCabinetPrepareRequest(BaseModel):
     op: str = ""
     kiz_shorts: list[str] = Field(default_factory=list)
+    chz_source_id: int = 0
 
 
 class SupplyChzCabinetSubmitRequest(BaseModel):
     token: str = ""
     op: str = ""
     documents: list[SupplyGtdChzSubmitDocument] = Field(default_factory=list)
+    chz_source_id: int = 0
+
+
+class SupplyChzSourceSaveRequest(BaseModel):
+    name: str = ""
+    is_enabled: bool = True
+    participant_inn: str = ""
+    product_group: str = ""
+    kpp: str = ""
+    fias_id: str = ""
+    cert_thumbprint: str = ""
+    make_default: bool = False
 
 
 class ProductCategoryItemRequest(BaseModel):
@@ -911,6 +929,7 @@ class WbKizChzAuthRequest(BaseModel):
     uuid: str
     signature_base64: str
     inn: str = ""
+    chz_source_id: int = 0
 
 
 class WbKizChzSubmitItem(BaseModel):
@@ -13690,12 +13709,24 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         marketplace: str = "",
         status_kind: str = "",
         q: str = "",
+        chz_source_id: int = 0,
     ) -> dict[str, object]:
+        from . import supply_chz_sources as chz_sources
         from . import supply_order_chz as order_chz
 
         user = _require_user(request)
         if not _can_view_supply_gtd(user):
             raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_inn = ""
+        if int(chz_source_id or 0) > 0:
+            source = chz_sources.get_source(
+                repository,
+                user_id=_supply_owner_id(user),
+                source_id=int(chz_source_id),
+            )
+            if not source:
+                raise HTTPException(status_code=400, detail="Источник ЧЗ не найден")
+            owner_inn = str(source.get("participant_inn") or "")
         try:
             return order_chz.list_order_kiz(
                 repository,
@@ -13705,6 +13736,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 marketplace=marketplace,
                 status_kind=status_kind,
                 query=q,
+                owner_inn=owner_inn,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13724,6 +13756,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 user_id=_supply_owner_id(user),
                 token=str(payload.token or ""),
                 kiz_shorts=list(payload.kiz_shorts or []),
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13743,6 +13776,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 user_id=_supply_owner_id(user),
                 op=str(payload.op or ""),
                 kiz_shorts=list(payload.kiz_shorts or []),
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13776,6 +13810,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 token=str(payload.token or ""),
                 op=str(payload.op or ""),
                 documents=docs,
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13787,12 +13822,24 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         offset: int = 0,
         limit: int = 20000,
         status_kind: str | None = None,
+        chz_source_id: int = 0,
     ) -> dict[str, object]:
+        from . import supply_chz_sources as chz_sources
         from . import supply_gtd_chz as gtd_chz
 
         user = _require_user(request)
         if not _can_view_supply_gtd(user):
             raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_inn = ""
+        if int(chz_source_id or 0) > 0:
+            source = chz_sources.get_source(
+                repository,
+                user_id=_supply_owner_id(user),
+                source_id=int(chz_source_id),
+            )
+            if not source:
+                raise HTTPException(status_code=400, detail="Источник ЧЗ не найден")
+            owner_inn = str(source.get("participant_inn") or "")
         try:
             return gtd_chz.list_gtd_kiz_for_chz(
                 repository,
@@ -13801,6 +13848,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 offset=int(offset or 0),
                 limit=int(limit or 20000),
                 status_kind=str(status_kind or ""),
+                owner_inn=owner_inn,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13825,6 +13873,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 token=str(payload.token or ""),
                 kiz_shorts=keys or None,
                 background=not bool(keys),
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13848,6 +13897,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 gtd_id=int(gtd_id),
                 op=str(payload.op or ""),
                 kiz_shorts=keys,
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13882,6 +13932,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 token=str(payload.token or ""),
                 op=str(payload.op or ""),
                 documents=docs,
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13929,12 +13980,24 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         kiz: str | None = None,
         created_from: str | None = None,
         created_to: str | None = None,
+        chz_source_id: int = 0,
     ) -> dict[str, object]:
         from . import supply_chz_cabinet as cab
+        from . import supply_chz_sources as chz_sources
 
         user = _require_user(request)
         if not _can_view_supply_gtd(user):
             raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_inn = ""
+        if int(chz_source_id or 0) > 0:
+            source = chz_sources.get_source(
+                repository,
+                user_id=_supply_owner_id(user),
+                source_id=int(chz_source_id),
+            )
+            if not source:
+                raise HTTPException(status_code=400, detail="Источник ЧЗ не найден")
+            owner_inn = str(source.get("participant_inn") or "")
         try:
             return cab.list_cabinet_kiz(
                 repository,
@@ -13945,6 +14008,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 kiz=str(kiz or ""),
                 created_from=str(created_from or ""),
                 created_to=str(created_to or ""),
+                owner_inn=owner_inn,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -13965,6 +14029,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 token=str(payload.token or ""),
                 date_from=str(payload.date_from or ""),
                 date_to=str(payload.date_to or ""),
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -14001,6 +14066,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 user_id=_supply_owner_id(user),
                 token=str(payload.token or ""),
                 kiz_shorts=keys or None,
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -14023,6 +14089,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 user_id=_supply_owner_id(user),
                 op=str(payload.op or ""),
                 kiz_shorts=keys,
+                source_id=int(payload.chz_source_id or 0),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -14043,6 +14110,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 user_id=_supply_owner_id(user),
                 token=str(payload.token or ""),
                 op=str(payload.op or ""),
+                source_id=int(payload.chz_source_id or 0),
                 documents=docs,
             )
         except ValueError as exc:
@@ -14092,15 +14160,113 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/api/supply-chz-sources")
+    def list_supply_chz_sources(request: Request) -> dict[str, object]:
+        from . import supply_chz_sources as chz_sources
+
+        user = _require_user(request)
+        if not (_can_view_wb_fbs(user) or _can_view_supply_gtd(user)):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        items = chz_sources.list_sources(repository, user_id=_supply_owner_id(user))
+        return {"ok": True, "items": items}
+
+    @app.post("/api/supply-chz-sources")
+    def create_supply_chz_source(
+        request: Request, payload: SupplyChzSourceSaveRequest
+    ) -> dict[str, object]:
+        from . import supply_chz_sources as chz_sources
+
+        user = _require_user(request)
+        if not _is_wb_fbs_tenant_owner(user):
+            raise HTTPException(
+                status_code=403,
+                detail="Настройки ЧЗ доступны только главному пользователю",
+            )
+        try:
+            item = chz_sources.save_source(
+                repository,
+                user_id=_supply_owner_id(user),
+                name=payload.name,
+                is_enabled=bool(payload.is_enabled),
+                participant_inn=payload.participant_inn,
+                product_group=payload.product_group,
+                kpp=payload.kpp,
+                fias_id=payload.fias_id,
+                cert_thumbprint=payload.cert_thumbprint,
+                make_default=bool(payload.make_default),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": item}
+
+    @app.put("/api/supply-chz-sources/{source_id}")
+    def update_supply_chz_source(
+        request: Request, source_id: int, payload: SupplyChzSourceSaveRequest
+    ) -> dict[str, object]:
+        from . import supply_chz_sources as chz_sources
+
+        user = _require_user(request)
+        if not _is_wb_fbs_tenant_owner(user):
+            raise HTTPException(
+                status_code=403,
+                detail="Настройки ЧЗ доступны только главному пользователю",
+            )
+        try:
+            item = chz_sources.save_source(
+                repository,
+                user_id=_supply_owner_id(user),
+                source_id=int(source_id),
+                name=payload.name,
+                is_enabled=bool(payload.is_enabled),
+                participant_inn=payload.participant_inn,
+                product_group=payload.product_group,
+                kpp=payload.kpp,
+                fias_id=payload.fias_id,
+                cert_thumbprint=payload.cert_thumbprint,
+                make_default=bool(payload.make_default),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": item}
+
+    @app.delete("/api/supply-chz-sources/{source_id}")
+    def delete_supply_chz_source(request: Request, source_id: int) -> dict[str, object]:
+        from . import supply_chz_sources as chz_sources
+
+        user = _require_user(request)
+        if not _is_wb_fbs_tenant_owner(user):
+            raise HTTPException(
+                status_code=403,
+                detail="Настройки ЧЗ доступны только главному пользователю",
+            )
+        try:
+            return chz_sources.delete_source(
+                repository,
+                user_id=_supply_owner_id(user),
+                source_id=int(source_id),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.post("/api/supply-chz-settings/auth-challenge")
-    def supply_chz_auth_challenge(request: Request) -> dict[str, object]:
+    def supply_chz_auth_challenge(
+        request: Request, chz_source_id: int = 0
+    ) -> dict[str, object]:
         """Return True API auth challenge (uuid + data) for browser УКЭП signing."""
+        from . import supply_chz_sources as chz_sources
         from . import wb_kiz_circulation as kiz_circ
 
         user = _require_user(request)
         if not _can_view_wb_fbs(user):
             raise HTTPException(status_code=403, detail="Нет доступа")
-        settings = kiz_circ.get_chz_settings(repository, user_id=_supply_owner_id(user))
+        try:
+            settings = chz_sources.settings_for_source(
+                repository,
+                user_id=_supply_owner_id(user),
+                source_id=int(chz_source_id or 0),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         client = kiz_circ.chz_client_from_settings(settings)
         try:
             challenge = client.auth_key()
@@ -14124,7 +14290,16 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         user = _require_user(request)
         if not _can_view_wb_fbs(user):
             raise HTTPException(status_code=403, detail="Нет доступа")
-        settings = kiz_circ.get_chz_settings(repository, user_id=_supply_owner_id(user))
+        from . import supply_chz_sources as chz_sources
+
+        try:
+            settings = chz_sources.settings_for_source(
+                repository,
+                user_id=_supply_owner_id(user),
+                source_id=int(payload.chz_source_id or 0),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         client = kiz_circ.chz_client_from_settings(settings)
         inn = str(payload.inn or settings.get("participant_inn") or "").strip()
         try:
