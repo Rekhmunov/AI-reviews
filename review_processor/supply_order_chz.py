@@ -498,6 +498,22 @@ def refresh_statuses(
         part = codes[start : start + CIS_CHUNK]
         try:
             payload = client.cises_info(part, product_group=pg)
+            parsed_rows = [
+                kiz_circ.parse_cises_info_item(item if isinstance(item, dict) else None)
+                for item in payload
+            ]
+            missing_all = parsed_rows and all(
+                "не найден" in str(row.get("error") or "").lower()
+                or str(row.get("error_code") or "") == "404"
+                for row in parsed_rows
+            )
+            if pg and missing_all and len(parsed_rows) == len(part):
+                log.append(f"pg={pg}: все «не найден» — повтор без pg")
+                payload = client.cises_info(part, product_group="")
+                parsed_rows = [
+                    kiz_circ.parse_cises_info_item(item if isinstance(item, dict) else None)
+                    for item in payload
+                ]
         except ChzTrueApiError as exc:
             errors += len(part)
             log.append(f"Ошибка API: {exc}")
@@ -516,14 +532,21 @@ def refresh_statuses(
                 )
             continue
         by_cis: dict[str, dict[str, Any]] = {}
-        for item in payload:
-            parsed = kiz_circ.parse_cises_info_item(item)
-            cis = str(parsed.get("cis") or "").strip()
-            if cis:
-                by_cis[cis] = parsed
-                by_cis[cis.split("\x1d", 1)[0]] = parsed
+        for idx, parsed in enumerate(parsed_rows):
+            keys = {part[idx] if idx < len(part) else "", str(parsed.get("cis") or "").strip()}
+            for key in list(keys):
+                if key:
+                    keys.add(key.split("\x1d", 1)[0])
+            for key in keys:
+                if key and key not in by_cis:
+                    by_cis[key] = parsed
         for code in part:
             hit = by_cis.get(code)
+            if not hit:
+                for key, parsed in by_cis.items():
+                    if key.startswith(code) or code.startswith(key):
+                        hit = parsed
+                        break
             if not hit:
                 errors += 1
                 _upsert_state(
@@ -585,11 +608,10 @@ def prepare_documents(
             codes.append(short)
     if not codes:
         raise ValueError("Выберите КИЗ")
+    order_states = _states(repo, user_id=user_id, codes=codes)
+    gtd_states = _gtd_states(repo, user_id=user_id, codes=codes)
     states = {
-        code: _newer_state(
-            _states(repo, user_id=user_id, codes=[code]).get(code),
-            _gtd_states(repo, user_id=user_id, codes=[code]).get(code),
-        )
+        code: _newer_state(order_states.get(code), gtd_states.get(code))
         for code in codes
     }
     eligible: list[str] = []

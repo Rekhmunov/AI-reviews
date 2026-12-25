@@ -88,6 +88,9 @@ def test_settings_tab_and_header_renamed() -> None:
     assert "ЭДО, маркировка" in APP_HTML
     assert 'id="supplies-settings-tab-gtd"' not in APP_HTML
     assert 'id="supplies-marking-pane-gtd"' in APP_HTML
+    assert APP_HTML.find('id="supplyGtdImportModal"') < APP_HTML.find('id="section-supplies-settings"')
+    assert APP_HTML.find('id="supplyGtdChzModal"') < APP_HTML.find('id="section-supplies-settings"')
+    assert APP_HTML.find('id="supplyChzCabinetModal"') < APP_HTML.find('id="section-supplies-settings"')
     assert "ГТД (таможенные декларации)" not in APP_HTML
     assert "openSupplyChzCabinetModal()\">Работа с ЧЗ</button>" in APP_HTML
 
