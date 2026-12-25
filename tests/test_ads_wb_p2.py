@@ -121,6 +121,11 @@ def test_p2_wiring() -> None:
     assert 'id="adsCampaignDetailPortal"' in APP_HTML
     assert "Открыть кампанию на портале Wildberries" in APP_JS
     assert "adsDetailOrderZonesTbody" in APP_HTML
+    assert "function _adsDecisionLogClass(" in APP_JS
+    assert "ads-decision-ok" in APP_JS
+    assert "ads-decision-err" in APP_JS
+    assert "tr.ads-decision-ok td" in (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
+    assert "tr.ads-decision-err td" in (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
     assert "placement_orders" in APP_JS
     assert "def _campaign_placement_orders(" in ADS_WB
     assert "Excel" in APP_HTML

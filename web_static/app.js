@@ -50668,7 +50668,8 @@ async function loadAdsAutopilotLog() {
           ? `${_adsStatsBidText(row.old_bid_kopecks)} → ${_adsStatsBidText(row.new_bid_kopecks)}`
           : "—";
       const ts = row.created_at ? String(row.created_at).replace("T", " ").slice(0, 19) : "—";
-      return `<tr>
+      const tone = _adsDecisionLogClass(row);
+      return `<tr${tone ? ` class="${tone}"` : ""}>
         <td class="small">${esc(ts)}</td>
         <td>${esc(row.advert_id)}</td>
         <td>${esc(String(row.reason || "").toLowerCase().includes("минимальн") ? "Минимальная ставка" : row.action)}</td>
@@ -50751,6 +50752,15 @@ function _adsStatsLogTitle(row) {
   if (placement === "search") return `${title} · поиск`;
   if (placement === "recommendations") return `${title} · рекомендации`;
   return title;
+}
+
+function _adsDecisionLogClass(row) {
+  const action = String(row?.action || "");
+  if (action !== "lower" && action !== "raise") return "";
+  if (row?.applied) return "ads-decision-ok";
+  const applyError = String(row?.details?.apply_error || "").trim();
+  if (applyError) return "ads-decision-err";
+  return "";
 }
 
 function _adsStatsBidColumns(places) {
@@ -50838,7 +50848,8 @@ async function openAdsCampaignStats(sourceId, advertId, name) {
           const bid = row.old_bid_kopecks != null || row.new_bid_kopecks != null
             ? `${_adsStatsBidText(row.old_bid_kopecks)} → ${_adsStatsBidText(row.new_bid_kopecks)}`
             : "—";
-          return `<tr>
+          const tone = _adsDecisionLogClass(row);
+          return `<tr${tone ? ` class="${tone}"` : ""}>
             <td class="small">${esc(_adsFormatMskTime(row.created_at))}</td>
             <td>${esc(_adsStatsLogTitle(row))}</td>
             <td class="small">${esc(bid)}</td>
