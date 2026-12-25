@@ -39690,8 +39690,10 @@ async function loadWbFbsDeliverWbPoints() {
   const sourceId = wbFbsState.sourceId;
   const shippingDt = String(document.getElementById("wbFbsDeliverWbDate")?.value || "").trim();
   const select = document.getElementById("wbFbsDeliverWbPoint");
+  const center = document.getElementById("wbFbsDeliverWbCenter");
   _wbFbsDeliverWbSetInfo("Загружаем пункты отгрузки…");
   if (select) select.innerHTML = `<option value="">Загружаем пункты…</option>`;
+  if (center) center.innerHTML = `<option value="">Загружаем СЦ…</option>`;
   try {
     const q = new URLSearchParams({
       source_id: String(sourceId),
@@ -39700,8 +39702,6 @@ async function loadWbFbsDeliverWbPoints() {
     const res = await fetch(`/api/wb-fbs/supplies/${encodeURIComponent(sid)}/shipping-points?${q}`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(_wbFbsDeliverWbDetail(data, "Не удалось получить пункты отгрузки"));
-    const items = Array.isArray(data.items) ? data.items : [];
-    if (!select) return;
     const typeLabel = {
       sc: "Сортировочный центр",
       sw: "Склад",
@@ -39709,25 +39709,46 @@ async function loadWbFbsDeliverWbPoints() {
       pfc: "Партнёрский фулфилмент",
       gpp: "Пункт приёма",
     };
-    select.innerHTML = items.length
-      ? items.map((item) => {
-          const kind = typeLabel[item.officeType] || "";
-          const label = [kind, item.name, item.address].filter(Boolean).join(" · ");
-          return `<option value="${esc(item.id)}" data-office-type="${esc(item.officeType || "")}">${esc(label || item.id)}</option>`;
-        }).join("")
-      : `<option value="">Доступных пунктов нет</option>`;
+    const fill = (el, rows, emptyText) => {
+      if (!el) return;
+      el.innerHTML = rows.length
+        ? rows.map((item) => {
+            const kind = typeLabel[item.officeType] || "";
+            const label = [kind, item.name, item.address].filter(Boolean).join(" · ");
+            return `<option value="${esc(item.id)}" data-office-type="${esc(item.officeType || "")}">${esc(label || item.id)}</option>`;
+          }).join("")
+        : `<option value="">${emptyText}</option>`;
+    };
+    const centers = Array.isArray(data.centers) ? data.centers : [];
+    const points = Array.isArray(data.points) ? data.points : [];
+    fill(center, centers, "Доступных СЦ нет");
+    fill(select, points, "Сдать в выбранный СЦ");
+    if (select && points.length) {
+      select.insertAdjacentHTML("afterbegin", `<option value="">Сдать в выбранный СЦ</option>`);
+      select.value = "";
+    }
     const selected = String(data.selected_id || "");
-    if (selected && [...select.options].some((opt) => opt.value === selected)) {
+    const destination = String(data.destination_office_id || "");
+    if (selected && select && [...select.options].some((opt) => opt.value === selected)) {
       select.value = selected;
     }
+    if (center) {
+      if (selected && [...center.options].some((opt) => opt.value === selected)) {
+        center.value = selected;
+      } else if (destination && [...center.options].some((opt) => opt.value === destination)) {
+        center.value = destination;
+      }
+    }
     const city = String(data.city || "").trim();
+    const total = centers.length + points.length;
     _wbFbsDeliverWbSetInfo(
-      items.length
-        ? `Пунктов: ${items.length}${city ? ` · ${city}` : ""}`
+      total
+        ? `СЦ: ${centers.length}, пунктов: ${points.length}${city ? ` · ${city}` : ""}`
         : "На эту дату доступных пунктов нет"
     );
   } catch (err) {
     if (select) select.innerHTML = `<option value="">Пункты не загружены</option>`;
+    if (center) center.innerHTML = `<option value="">СЦ не загружены</option>`;
     _wbFbsDeliverWbSetInfo(err.message || String(err), "error");
   }
 }
@@ -39780,9 +39801,17 @@ async function submitWbFbsDeliverWb() {
         headers: { "Content-Type": "application/json", ...jsonHeaders() },
         body: JSON.stringify({
           shipping_dt: document.getElementById("wbFbsDeliverWbDate")?.value || "",
-          shipping_point_id: Number(document.getElementById("wbFbsDeliverWbPoint")?.value || 0),
+          shipping_point_id: Number(
+            document.getElementById("wbFbsDeliverWbPoint")?.value
+              || document.getElementById("wbFbsDeliverWbCenter")?.value
+              || 0
+          ),
           shipping_type: shippingType,
-          office_type: document.getElementById("wbFbsDeliverWbPoint")?.selectedOptions?.[0]?.dataset?.officeType || "",
+          office_type: (
+            document.getElementById("wbFbsDeliverWbPoint")?.value
+              ? document.getElementById("wbFbsDeliverWbPoint")?.selectedOptions?.[0]?.dataset?.officeType
+              : document.getElementById("wbFbsDeliverWbCenter")?.selectedOptions?.[0]?.dataset?.officeType
+          ) || "",
           waybill_uuid: document.getElementById("wbFbsDeliverWbWaybill")?.value || "",
         }),
       }

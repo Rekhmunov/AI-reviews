@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=512" />
+  <link rel="stylesheet" href="/static/style.css?v=513" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -2510,6 +2510,9 @@
             <div class="wb-fbs-deliver-body">
               <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbDate">Дата отгрузки
                 <input id="wbFbsDeliverWbDate" type="date" onchange="loadWbFbsDeliverWbPoints()" />
+              </label>
+              <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbCenter">СЦ
+                <select id="wbFbsDeliverWbCenter"><option value="">Загружаем СЦ…</option></select>
               </label>
               <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbPoint">Пункт отгрузки
                 <select id="wbFbsDeliverWbPoint"><option value="">Загружаем пункты…</option></select>
@@ -10162,7 +10165,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=825"></script>
+  <script src="/static/app.js?v=826"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

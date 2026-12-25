@@ -121,6 +121,8 @@ def test_shipping_points_come_from_warehouse_city(monkeypatch) -> None:
                 return [{"id": 20, "name": "СЦ", "address": "Кинешма", "officeType": "sc", "available": True}]
             if office_type == "sw":
                 return [{"id": 21, "name": "Склад", "address": "Кинешма", "officeType": "sw", "available": True}]
+            if office_type == "pp":
+                return [{"id": 30, "name": "ПВЗ", "address": "Кинешма", "officeType": "pp", "available": True}]
             return []
 
     monkeypatch.setattr(deliver, "_supply_warehouse_refs", lambda *args, **kwargs: (7, 0))
@@ -135,7 +137,9 @@ def test_shipping_points_come_from_warehouse_city(monkeypatch) -> None:
     )
     assert out["city"] == "Кинешма"
     assert out["selected_id"] == 20
-    assert [item["id"] for item in out["items"]] == [20, 21]
+    assert [item["id"] for item in out["centers"]] == [20, 21]
+    assert [item["id"] for item in out["points"]] == [30]
+    assert [item["id"] for item in out["items"]] == [20, 21, 30]
 
 
 def test_city_must_be_cyrillic() -> None:

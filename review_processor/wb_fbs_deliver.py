@@ -243,10 +243,19 @@ def shipping_points_for_supply(
         selected_id = int(supply.get("shippingPointId") or 0)
     except (TypeError, ValueError):
         selected_id = 0
+    try:
+        destination_id = int(supply.get("destinationOfficeId") or 0)
+    except (TypeError, ValueError):
+        destination_id = 0
+    centers = [item for item in items if str(item.get("officeType") or "") in {"sc", "sw"}]
+    points = [item for item in items if str(item.get("officeType") or "") not in {"sc", "sw"}]
     return {
         "city": city,
         "cargo_type": cargo_type,
         "selected_id": selected_id,
+        "destination_office_id": destination_id,
+        "centers": centers,
+        "points": points,
         "items": items,
     }
 
