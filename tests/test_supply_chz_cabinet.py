@@ -1,4 +1,4 @@
-"""Cabinet-wide «Работа с ЧЗ» on Настройки → Маркировка и ГТД."""
+"""Cabinet-wide «Работа с ЧЗ» in Поставки → ЭДО, маркировка."""
 
 from __future__ import annotations
 
@@ -84,8 +84,10 @@ def test_cabinet_routes_exist() -> None:
 
 
 def test_settings_tab_and_header_renamed() -> None:
-    assert 'showSuppliesSettingsTab(\'gtd\')">Маркировка и ГТД</button>' in APP_HTML
-    assert ">Маркировка и ГТД</h4>" in APP_HTML
+    assert 'showSection(\'supplies-marking\')' in APP_HTML or "supplies-marking" in APP_JS
+    assert "ЭДО, маркировка" in APP_HTML
+    assert 'id="supplies-settings-tab-gtd"' not in APP_HTML
+    assert 'id="supplies-marking-pane-gtd"' in APP_HTML
     assert "ГТД (таможенные декларации)" not in APP_HTML
     assert "openSupplyChzCabinetModal()\">Работа с ЧЗ</button>" in APP_HTML
 

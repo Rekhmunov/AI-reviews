@@ -120,7 +120,7 @@ const UI_REFRESH_MS = 60000;        // refresh chat list from DB every 60s (afte
 const CHANNEL_ICONS = { "Отзывы": "⭐", "Вопросы": "❓", "Чаты": "💬" };
 const ACTIVE_SECTION_STORAGE_KEY = "feedpilot_active_section";
 const ACTIVE_SETTINGS_TAB_STORAGE_KEY = "feedpilot_active_settings_tab";
-const SECTION_IDS = ["reviews", "conversations", "chats", "analytics", "settings", "stock-settings", "stock-work", "supplies-wb", "supplies-wb-fbs", "supplies-ozon", "supplies-ozon-fbs", "supplies-balances", "supplies-poa", "supplies-certificates", "supplies-settings", "supply-planning", "salary", "salary-settings", "bots-expense", "ads-campaigns", "ads-sources", "team", "profile"];
+const SECTION_IDS = ["reviews", "conversations", "chats", "analytics", "settings", "stock-settings", "stock-work", "supplies-wb", "supplies-wb-fbs", "supplies-ozon", "supplies-ozon-fbs", "supplies-balances", "supplies-poa", "supplies-certificates", "supplies-marking", "supplies-settings", "supply-planning", "salary", "salary-settings", "bots-expense", "ads-campaigns", "ads-sources", "team", "profile"];
 const SETTINGS_TAB_IDS = ["sources", "rules", "templates", "recommendations", "products", "materials", "template-variables"];
 const APP_BOOT_HIDE_CLASS = "app-boot-hidden";
 const MOBILE_NAV_BREAKPOINT_PX = 900;
@@ -580,6 +580,7 @@ function canViewSection(section) {
   if (section === "supplies-ozon-fbs") return permissions.can_view_ozon_fbs_supplies || (permissions.can_view_supplies && isTenantOwner());
   if (section === "supplies-poa") return permissions.can_view_supplies;
   if (section === "supplies-certificates") return permissions.can_view_supplies;
+  if (section === "supplies-marking") return Boolean(permissions.is_admin);
   if (section === "supplies-settings") return permissions.can_view_settings || permissions.can_view_supplies;
   if (section === "supply-planning") {
     return Boolean(permissions.supply_planning_enabled)
@@ -795,6 +796,9 @@ function showSection(section, options = {}) {
   if (section === "salary") {
     loadPayrollPage();
   }
+  if (section === "supplies-marking") {
+    showSupplyMarkingWorkspace(document.getElementById("supplyMarkingWorkspace")?.value || "gtd");
+  }
   if (section === "supplies-settings") {
     showSuppliesSettingsTab(getPermissions().can_view_settings ? "sources" : "drivers");
   }
@@ -900,6 +904,7 @@ function sectionLabel(section) {
     "supplies-poa": "Поставки — Логистика",
     "supplies-certificates": "Поставки — Сертификаты",
     "supply-planning": "Планирование поставок",
+    "supplies-marking": "Поставки — ЭДО, маркировка",
     "supplies-settings": "Поставки — Настройки",
     profile: "Мой профиль",
   };
@@ -20037,13 +20042,13 @@ document.addEventListener("DOMContentLoaded", () => {
       if (edoTab) edoTab.style.display = "none";
       const chzTab = document.getElementById("supplies-settings-tab-chz");
       if (chzTab) chzTab.style.display = "none";
-      const gtdTab = document.getElementById("supplies-settings-tab-gtd");
-      if (gtdTab) gtdTab.style.display = "none";
+      const markingNav = document.getElementById("nav-supplies-marking");
+      if (markingNav) markingNav.style.display = "none";
     }
     // ГТД — только основной пользователь (admin), не менеджеры с доступом к настройкам.
     if (!getPermissions().is_admin) {
-      const gtdTabOwner = document.getElementById("supplies-settings-tab-gtd");
-      if (gtdTabOwner) gtdTabOwner.style.display = "none";
+      const markingNavOwner = document.getElementById("nav-supplies-marking");
+      if (markingNavOwner) markingNavOwner.style.display = "none";
     }
     Promise.all([
       loadSupplySources(),
@@ -25518,9 +25523,7 @@ function _sstSave(key, widths) {
 window.showSuppliesSettingsTab = function(tab) {
   const permissions = getPermissions();
   // Redirect manager (no settings access) away from sources/edo/chz/gtd tabs to drivers
-  if ((tab === "sources" || tab === "edo" || tab === "chz" || tab === "gtd") && !permissions.can_view_settings) tab = "drivers";
-  // ГТД — только основной пользователь
-  if (tab === "gtd" && !permissions.is_admin) tab = permissions.can_view_settings ? "sources" : "drivers";
+  if ((tab === "sources" || tab === "edo" || tab === "chz") && !permissions.can_view_settings) tab = "drivers";
   document.querySelectorAll("#section-supplies-settings .settings-tab-btn").forEach((b) => b.classList.remove("active"));
   document.getElementById(`supplies-settings-tab-${tab}`)?.classList.add("active");
   document.querySelectorAll("[id^='supplies-settings-pane-']").forEach((p) => { p.classList.add("hidden"); p.style.display = "none"; });
@@ -25528,15 +25531,6 @@ window.showSuppliesSettingsTab = function(tab) {
   if (pane) { pane.classList.remove("hidden"); pane.style.display = ""; }
   if (tab === "edo") loadSupplyEdoSettings();
   if (tab === "chz") loadSupplyChzSettings();
-  if (tab === "gtd") {
-    _supplyGtdState.pageSize = _supplyGtdLoadPageSize();
-    const sel = document.getElementById("supplyGtdPageSizeSelect");
-    if (sel) sel.value = String(_supplyGtdState.pageSize);
-    initSupplyGtdColumnResizer();
-    initSupplyGtdSortHeaders();
-    initSupplyGtdRowSelection();
-    loadSupplyGtdList();
-  }
   // Init resizers after pane becomes visible
   requestAnimationFrame(initAllSettingResizers);
 };
@@ -29662,7 +29656,7 @@ function initSupplyGtdRowSelection() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    const pane = document.getElementById("supplies-settings-pane-gtd");
+    const pane = document.getElementById("supplies-marking-pane-gtd");
     if (!pane || pane.classList.contains("hidden")) return;
     if (_supplyGtdState.selectedIds?.size) _supplyGtdClearSelection();
   });
@@ -51192,3 +51186,248 @@ window.deleteAdsSource = async function(sourceId) {
     _adsSetInfo("adsSourcesInfo", err.message || String(err), "err");
   }
 };
+
+
+function showSupplyMarkingWorkspace(workspace) {
+  const next = workspace === "orders" ? "orders" : "gtd";
+  const select = document.getElementById("supplyMarkingWorkspace");
+  if (select) select.value = next;
+  const gtdPane = document.getElementById("supplies-marking-pane-gtd");
+  const ordersPane = document.getElementById("supplies-marking-pane-orders");
+  if (gtdPane) gtdPane.classList.toggle("hidden", next !== "gtd");
+  if (ordersPane) ordersPane.classList.toggle("hidden", next !== "orders");
+  if (next === "gtd") {
+    _supplyGtdState.pageSize = _supplyGtdLoadPageSize();
+    const sel = document.getElementById("supplyGtdPageSizeSelect");
+    if (sel) sel.value = String(_supplyGtdState.pageSize);
+    initSupplyGtdColumnResizer();
+    initSupplyGtdSortHeaders();
+    initSupplyGtdRowSelection();
+    loadSupplyGtdList();
+  } else {
+    _supplyOrderChzEnsureDates();
+    loadSupplyOrderChz();
+  }
+}
+window.showSupplyMarkingWorkspace = showSupplyMarkingWorkspace;
+
+const _supplyOrderChzState = {
+  items: [],
+  selected: new Set(),
+  kindFilter: "",
+  busy: false,
+};
+
+function _supplyOrderChzTodayIso() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function _supplyOrderChzEnsureDates() {
+  const fromEl = document.getElementById("supplyOrderChzDateFrom");
+  const toEl = document.getElementById("supplyOrderChzDateTo");
+  const today = _supplyOrderChzTodayIso();
+  if (fromEl && !fromEl.value) fromEl.value = today;
+  if (toEl && !toEl.value) toEl.value = today;
+}
+
+function setSupplyOrderChzKindFilter(kind) {
+  _supplyOrderChzState.kindFilter = String(kind || "");
+  document.querySelectorAll("#supplyOrderChzStatusChips .wb-fbs-kiz-circ-chip").forEach((btn) => {
+    btn.classList.toggle("is-active", String(btn.dataset.kind || "") === _supplyOrderChzState.kindFilter);
+  });
+  loadSupplyOrderChz();
+}
+window.setSupplyOrderChzKindFilter = setSupplyOrderChzKindFilter;
+
+function _supplyOrderChzEsc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
+function _supplyOrderChzRender() {
+  const tbody = document.getElementById("supplyOrderChzTbody");
+  if (!tbody) return;
+  const items = _supplyOrderChzState.items;
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="14" class="wb-fbs-empty">За выбранный период отсканированных КИЗ нет</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = items.map((it) => {
+    const key = String(it.row_key || "");
+    const checked = _supplyOrderChzState.selected.has(key) ? "checked" : "";
+    const scannedRaw = String(it.scanned_at || "");
+    const scannedDate = scannedRaw ? new Date(scannedRaw) : null;
+    const scanned = scannedDate && !Number.isNaN(scannedDate.getTime())
+      ? scannedDate.toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
+      : "—";
+    return `<tr>
+      <td><input type="checkbox" data-key="${_supplyOrderChzEsc(key)}" ${checked} onchange="toggleSupplyOrderChzRow(this.dataset.key, this.checked)" /></td>
+      <td>${_supplyOrderChzEsc(scanned)}</td>
+      <td>${_supplyOrderChzEsc(it.marketplace_label || "")}<div class="small">${_supplyOrderChzEsc(it.source_name || "")}</div></td>
+      <td>${_supplyOrderChzEsc(it.order_ref || "—")}</td>
+      <td>${_supplyOrderChzEsc(it.supply_ref || "—")}</td>
+      <td>${_supplyOrderChzEsc(it.order_status || "—")}</td>
+      <td>${_supplyOrderChzEsc(it.product_name || "—")}</td>
+      <td>${_supplyOrderChzEsc(it.gtin || "—")}</td>
+      <td><code>${_supplyOrderChzEsc(it.kiz_short || "")}</code></td>
+      <td>${_supplyOrderChzEsc(it.gtd_number || "—")}</td>
+      <td>${_supplyOrderChzEsc(it.cis_status_label || "Не проверен")}</td>
+      <td>${_supplyOrderChzEsc(it.cis_owner_name || it.cis_owner_inn || "—")}</td>
+      <td>${_supplyOrderChzEsc(it.last_doc_id || "—")}</td>
+      <td>${_supplyOrderChzEsc(it.cis_status_error || "—")}</td>
+    </tr>`;
+  }).join("");
+}
+
+function toggleSupplyOrderChzRow(key, checked) {
+  if (!key) return;
+  if (checked) _supplyOrderChzState.selected.add(key);
+  else _supplyOrderChzState.selected.delete(key);
+}
+window.toggleSupplyOrderChzRow = toggleSupplyOrderChzRow;
+
+function toggleSupplyOrderChzSelectAll(checked) {
+  _supplyOrderChzState.selected = new Set(
+    checked ? _supplyOrderChzState.items.map((it) => String(it.row_key || "")).filter(Boolean) : []
+  );
+  _supplyOrderChzRender();
+}
+window.toggleSupplyOrderChzSelectAll = toggleSupplyOrderChzSelectAll;
+
+function _supplyOrderChzSelectedCodes() {
+  const keys = _supplyOrderChzState.selected;
+  const codes = [];
+  const seen = new Set();
+  for (const it of _supplyOrderChzState.items) {
+    if (!keys.has(String(it.row_key || ""))) continue;
+    const code = String(it.kiz_short || "");
+    if (code && !seen.has(code)) {
+      seen.add(code);
+      codes.push(code);
+    }
+  }
+  return codes;
+}
+
+function _supplyOrderChzLog(text) {
+  const el = document.getElementById("supplyOrderChzLog");
+  if (!el) return;
+  el.textContent = [el.textContent, String(text || "")].filter(Boolean).join("\n");
+}
+
+async function loadSupplyOrderChz() {
+  _supplyOrderChzEnsureDates();
+  const info = document.getElementById("supplyOrderChzInfo");
+  const params = new URLSearchParams({
+    date_from: document.getElementById("supplyOrderChzDateFrom")?.value || "",
+    date_to: document.getElementById("supplyOrderChzDateTo")?.value || "",
+    marketplace: document.getElementById("supplyOrderChzMarket")?.value || "",
+    status_kind: _supplyOrderChzState.kindFilter || "",
+    q: document.getElementById("supplyOrderChzSearch")?.value || "",
+  });
+  if (info) info.textContent = "Загрузка…";
+  try {
+    const res = await fetch(`/api/supply-order-chz/kiz?${params}`, { headers: jsonHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось загрузить КИЗ заказов");
+    _supplyOrderChzState.items = Array.isArray(data.items) ? data.items : [];
+    const alive = new Set(_supplyOrderChzState.items.map((it) => String(it.row_key || "")));
+    _supplyOrderChzState.selected = new Set([..._supplyOrderChzState.selected].filter((key) => alive.has(key)));
+    _supplyOrderChzRender();
+    if (info) info.textContent = `КИЗ: ${_supplyOrderChzState.items.length}`;
+  } catch (err) {
+    if (info) info.textContent = err.message || String(err);
+  }
+}
+window.loadSupplyOrderChz = loadSupplyOrderChz;
+
+async function runSupplyOrderChzStatus() {
+  const codes = _supplyOrderChzSelectedCodes();
+  if (!codes.length) {
+    alert("Выберите КИЗ");
+    return;
+  }
+  if (_supplyOrderChzState.busy) return;
+  _supplyOrderChzState.busy = true;
+  try {
+    _supplyOrderChzLog(`Статусы: ${codes.length} КИЗ. Авторизация УКЭП…`);
+    const auth = await _chzObtainToken("");
+    const res = await fetch("/api/supply-order-chz/cis-status", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ token: auth.token, kiz_shorts: codes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Не удалось выгрузить статусы");
+    _supplyOrderChzLog(`Обновлено: ${data.updated || 0}, ошибок: ${data.errors || 0}`);
+    await loadSupplyOrderChz();
+  } catch (err) {
+    _supplyOrderChzLog(err.message || String(err));
+    alert(err.message || String(err));
+  } finally {
+    _supplyOrderChzState.busy = false;
+  }
+}
+window.runSupplyOrderChzStatus = runSupplyOrderChzStatus;
+
+async function runSupplyOrderChzOp(op) {
+  const codes = _supplyOrderChzSelectedCodes();
+  if (!codes.length) {
+    alert("Выберите КИЗ");
+    return;
+  }
+  if (_supplyOrderChzState.busy) return;
+  _supplyOrderChzState.busy = true;
+  const label = op === "withdraw" ? "Вывод из оборота" : "Ввод в оборот";
+  try {
+    _supplyOrderChzLog(`${label}: подготовка (${codes.length})…`);
+    const prepRes = await fetch("/api/supply-order-chz/prepare", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ op, kiz_shorts: codes }),
+    });
+    const prep = await prepRes.json().catch(() => ({}));
+    if (!prepRes.ok) throw new Error(prep.detail || "Ошибка подготовки");
+    for (const skip of prep.skipped || []) {
+      _supplyOrderChzLog(`Пропуск ${skip.kiz_short}: ${skip.reason}`);
+    }
+    const docs = Array.isArray(prep.documents) ? prep.documents : [];
+    if (!docs.length) throw new Error("Нет документов для передачи в ЧЗ");
+    const auth = await _chzObtainToken(prep.settings?.cert_thumbprint || "");
+    const signed = [];
+    for (const doc of docs) {
+      const payloadB64 = String(doc.sign_payload_b64 || "");
+      const sigB64 = await _signDetachedCadesBes(_b64ToBytes(payloadB64), auth.thumbprint);
+      signed.push({
+        doc_type: doc.doc_type,
+        product_group: doc.product_group || "",
+        title: doc.title || "",
+        kiz_shorts: doc.kiz_shorts || [],
+        product_document_b64: payloadB64,
+        sign_payload_b64: payloadB64,
+        signature_base64: sigB64,
+      });
+    }
+    const subRes = await fetch("/api/supply-order-chz/submit", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ token: auth.token, op, documents: signed }),
+    });
+    const sub = await subRes.json().catch(() => ({}));
+    if (!subRes.ok) throw new Error(sub.detail || "Ошибка отправки");
+    if (sub.log_text) _supplyOrderChzLog(sub.log_text);
+    await loadSupplyOrderChz();
+  } catch (err) {
+    _supplyOrderChzLog(err.message || String(err));
+    alert(err.message || String(err));
+  } finally {
+    _supplyOrderChzState.busy = false;
+  }
+}
+window.runSupplyOrderChzOp = runSupplyOrderChzOp;

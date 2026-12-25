@@ -8,7 +8,7 @@ APP_JS = (ROOT / "web_static" / "app.js").read_text(encoding="utf-8")
 
 
 def test_add_button_stays_and_file_input_accepts_xml() -> None:
-    pane = APP_HTML.split("supplies-settings-pane-gtd", 1)[1].split("supplyGtdImportModal", 1)[0]
+    pane = APP_HTML.split("supplies-marking-pane-gtd", 1)[1].split("supplies-marking-pane-orders", 1)[0]
     assert "Добавить ГТД" in pane
     assert "Добавить УПД" not in pane
     modal = APP_HTML.split('id="supplyGtdImportModal"', 1)[1].split('id="supplyGtdEditModal"', 1)[0]

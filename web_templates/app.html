@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=506" />
+  <link rel="stylesheet" href="/static/style.css?v=507" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -5746,13 +5746,151 @@
         </div>
       </section>
 
+      <section id="section-supplies-marking" class="hidden">
+        <div class="row row-between" style="align-items:center;gap:12px;flex-wrap:wrap">
+          <h3 class="section-title" style="margin:0">Поставки — ЭДО, маркировка</h3>
+          <label class="wfg-label" for="supplyMarkingWorkspace" style="margin:0;display:flex;align-items:center;gap:8px">
+            <span>Раздел</span>
+            <select id="supplyMarkingWorkspace" onchange="showSupplyMarkingWorkspace(this.value)" style="height:36px;min-width:220px">
+              <option value="gtd">ГТД</option>
+              <option value="orders">Работа с ЧЗ заказами</option>
+            </select>
+          </label>
+        </div>
+        <div id="supplies-marking-pane-gtd">
+          <div class="panel">
+            <div class="row row-between" style="margin-bottom:16px;gap:12px;flex-wrap:wrap">
+              <div></div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+                <button type="button" onclick="openSupplyGtdImportModal()">Добавить ГТД</button>
+                <span id="supplyGtdSelectionSummary" class="small supply-gtd-selection-summary" hidden></span>
+                <button type="button" class="secondary" onclick="openSupplyChzCabinetModal()">Работа с ЧЗ</button>
+              </div>
+            </div>
+            <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+              <label class="wfg-label" for="supplyGtdKizSearch" style="margin:0">Поиск по КИЗ</label>
+              <input id="supplyGtdKizSearch" type="text" autocomplete="off"
+                     placeholder="Отсканируйте или вставьте КИЗ"
+                     style="flex:1;min-width:220px;max-width:480px;height:36px"
+                     onkeydown="if(event.key==='Enter'){event.preventDefault();searchSupplyGtdByKiz();}" />
+              <button type="button" class="secondary" onclick="searchSupplyGtdByKiz()">Найти</button>
+              <button type="button" class="secondary" onclick="clearSupplyGtdKizSearch()">Сбросить</button>
+              <span id="supplyGtdSearchInfo" class="small"></span>
+            </div>
+            <div id="supplyGtdCabinetHit" class="supply-gtd-cabinet-hit" hidden></div>
+            <div id="supplyGtdInfo" class="small" style="margin-bottom:8px"></div>
+            <div class="table-wrap supply-gtd-table-wrap">
+              <table id="supplyGtdTable" class="supply-sources-table supply-gtd-table">
+                <colgroup id="supplyGtdColgroup">
+                  <col data-col="num" />
+                  <col data-col="gtd" />
+                  <col data-col="kiz" />
+                  <col data-col="release" />
+                  <col data-col="mass" />
+                  <col data-col="note" />
+                  <col data-col="file" />
+                  <col data-col="acts" />
+                </colgroup>
+                <thead id="supplyGtdThead">
+                  <tr>
+                    <th data-col="num">№<span class="col-resize-handle"></span></th>
+                    <th data-col="gtd" data-sort="gtd" class="supply-gtd-sortable">Номер<span class="col-resize-handle"></span></th>
+                    <th data-col="kiz" data-sort="kiz" class="supply-gtd-sortable">КИЗ<span class="col-resize-handle"></span></th>
+                    <th data-col="release" data-sort="release" class="supply-gtd-sortable">Дата выпуска<span class="col-resize-handle"></span></th>
+                    <th data-col="mass" data-sort="mass" class="supply-gtd-sortable">Масса Нетто/Брутто<span class="col-resize-handle"></span></th>
+                    <th data-col="note" data-sort="note" class="supply-gtd-sortable">Примечание<span class="col-resize-handle"></span></th>
+                    <th data-col="file" data-sort="file" class="supply-gtd-sortable">Файл<span class="col-resize-handle"></span></th>
+                    <th class="sst-actions-col" data-col="acts"></th>
+                  </tr>
+                </thead>
+                <tbody id="supplyGtdTbody"></tbody>
+              </table>
+            </div>
+            <div class="supplies-footer supply-gtd-footer">
+              <span id="supplyGtdFooterInfo" class="small supplies-total"></span>
+              <div class="supplies-pagination">
+                <button type="button" class="secondary" id="supplyGtdPrevBtn" onclick="supplyGtdChangePage(-1)">← Назад</button>
+                <span id="supplyGtdPageInfo" class="small"></span>
+                <button type="button" class="secondary" id="supplyGtdNextBtn" onclick="supplyGtdChangePage(1)">Вперёд →</button>
+                <select id="supplyGtdPageSizeSelect" class="wb-fbs-page-size" onchange="changeSupplyGtdPageSize(this.value)">
+                  <option value="30">30 / стр.</option>
+                  <option value="50" selected>50 / стр.</option>
+                  <option value="100">100 / стр.</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="supplies-marking-pane-orders" class="hidden">
+          <div class="panel">
+            <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
+              <label class="wfg-label" for="supplyOrderChzDateFrom" style="margin:0">С
+                <input id="supplyOrderChzDateFrom" type="date" style="display:block;height:36px;margin-top:4px" />
+              </label>
+              <label class="wfg-label" for="supplyOrderChzDateTo" style="margin:0">По
+                <input id="supplyOrderChzDateTo" type="date" style="display:block;height:36px;margin-top:4px" />
+              </label>
+              <label class="wfg-label" for="supplyOrderChzMarket" style="margin:0">Маркетплейс
+                <select id="supplyOrderChzMarket" style="display:block;height:36px;margin-top:4px">
+                  <option value="">Все</option>
+                  <option value="wb">ВБ ФБС</option>
+                  <option value="ozon">Озон ФБС</option>
+                </select>
+              </label>
+              <label class="wfg-label" for="supplyOrderChzSearch" style="margin:0;flex:1;min-width:220px">Поиск
+                <input id="supplyOrderChzSearch" type="search" placeholder="КИЗ, GTIN, название, заказ…" autocomplete="off" style="display:block;height:36px;margin-top:4px;width:100%" onkeydown="if(event.key==='Enter'){event.preventDefault();loadSupplyOrderChz();}" />
+              </label>
+              <button type="button" class="secondary" onclick="loadSupplyOrderChz()">Показать</button>
+            </div>
+            <div class="wb-fbs-kiz-circ-status-chips" id="supplyOrderChzStatusChips" role="group" aria-label="Статусы КИЗ" style="margin-bottom:12px">
+              <button type="button" class="wb-fbs-kiz-circ-chip is-active" data-kind="" onclick="setSupplyOrderChzKindFilter('')">Все</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="in_circulation" onclick="setSupplyOrderChzKindFilter('in_circulation')">В обороте</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="withdrawn" onclick="setSupplyOrderChzKindFilter('withdrawn')">Выведен</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="transferred" onclick="setSupplyOrderChzKindFilter('transferred')">Передан</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="unchecked" onclick="setSupplyOrderChzKindFilter('unchecked')">Не проверен</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="error" onclick="setSupplyOrderChzKindFilter('error')">Ошибка</button>
+            </div>
+            <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
+              <button type="button" onclick="runSupplyOrderChzStatus()">Выгрузить статусы из ЧЗ</button>
+              <button type="button" class="secondary" onclick="runSupplyOrderChzOp('withdraw')">Вывести из оборота</button>
+              <button type="button" class="secondary" onclick="runSupplyOrderChzOp('return')">Ввести в оборот</button>
+              <span id="supplyOrderChzInfo" class="small"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="wb-fbs-kiz-circ-table" id="supplyOrderChzTable" aria-label="КИЗ заказов">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" id="supplyOrderChzSelectAll" onchange="toggleSupplyOrderChzSelectAll(this.checked)" aria-label="Выделить все видимые" /></th>
+                    <th>Скан</th>
+                    <th>Маркетплейс</th>
+                    <th>Заказ</th>
+                    <th>Поставка</th>
+                    <th>Статус заказа</th>
+                    <th>Наименование</th>
+                    <th>GTIN</th>
+                    <th>КИЗ</th>
+                    <th>Документ</th>
+                    <th>Статус КИЗ</th>
+                    <th>Владелец</th>
+                    <th>Документ ЧЗ</th>
+                    <th>Ошибка</th>
+                  </tr>
+                </thead>
+                <tbody id="supplyOrderChzTbody"></tbody>
+              </table>
+            </div>
+            <pre id="supplyOrderChzLog" class="small" style="white-space:pre-wrap;margin-top:12px;max-height:180px;overflow:auto"></pre>
+          </div>
+        </div>
+      </section>
+
       <section id="section-supplies-settings" class="hidden">
         <h3 class="section-title">Поставки — Настройки</h3>
         <div class="settings-tabs">
           <button id="supplies-settings-tab-sources" class="settings-tab-btn active" onclick="showSuppliesSettingsTab('sources')">Источники</button>
           <button id="supplies-settings-tab-edo" class="settings-tab-btn" onclick="showSuppliesSettingsTab('edo')">ЭДО</button>
           <button id="supplies-settings-tab-chz" class="settings-tab-btn" onclick="showSuppliesSettingsTab('chz')">ЧЗ</button>
-          <button id="supplies-settings-tab-gtd" class="settings-tab-btn" onclick="showSuppliesSettingsTab('gtd')">Маркировка и ГТД</button>
           <button id="supplies-settings-tab-drivers" class="settings-tab-btn" onclick="showSuppliesSettingsTab('drivers')">Водители</button>
           <button id="supplies-settings-tab-warehouses" class="settings-tab-btn" onclick="showSuppliesSettingsTab('warehouses')">Склады</button>
           <button id="supplies-settings-tab-legal" class="settings-tab-btn" onclick="showSuppliesSettingsTab('legal')">Юр. лица</button>
@@ -6420,73 +6558,6 @@
               <button type="button" onclick="saveSupplyChzSettings()">Сохранить</button>
               <button type="button" class="secondary" onclick="testSupplyChzSettings()">Проверить УКЭП</button>
               <span id="chzSettingsInfo" class="small"></span>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplies-settings-pane-gtd" class="hidden">
-          <div class="panel">
-            <div class="row row-between" style="margin-bottom:16px;gap:12px;flex-wrap:wrap">
-              <div>
-                <h4 class="no-margin">Маркировка и ГТД</h4>
-              </div>
-              <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-                <button type="button" onclick="openSupplyGtdImportModal()">Добавить ГТД</button>
-                <span id="supplyGtdSelectionSummary" class="small supply-gtd-selection-summary" hidden></span>
-                <button type="button" class="secondary" onclick="openSupplyChzCabinetModal()">Работа с ЧЗ</button>
-              </div>
-            </div>
-            <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
-              <label class="wfg-label" for="supplyGtdKizSearch" style="margin:0">Поиск по КИЗ</label>
-              <input id="supplyGtdKizSearch" type="text" autocomplete="off"
-                     placeholder="Отсканируйте или вставьте КИЗ"
-                     style="flex:1;min-width:220px;max-width:480px;height:36px"
-                     onkeydown="if(event.key==='Enter'){event.preventDefault();searchSupplyGtdByKiz();}" />
-              <button type="button" class="secondary" onclick="searchSupplyGtdByKiz()">Найти</button>
-              <button type="button" class="secondary" onclick="clearSupplyGtdKizSearch()">Сбросить</button>
-              <span id="supplyGtdSearchInfo" class="small"></span>
-            </div>
-            <div id="supplyGtdCabinetHit" class="supply-gtd-cabinet-hit" hidden></div>
-            <div id="supplyGtdInfo" class="small" style="margin-bottom:8px"></div>
-            <div class="table-wrap supply-gtd-table-wrap">
-              <table id="supplyGtdTable" class="supply-sources-table supply-gtd-table">
-                <colgroup id="supplyGtdColgroup">
-                  <col data-col="num" />
-                  <col data-col="gtd" />
-                  <col data-col="kiz" />
-                  <col data-col="release" />
-                  <col data-col="mass" />
-                  <col data-col="note" />
-                  <col data-col="file" />
-                  <col data-col="acts" />
-                </colgroup>
-                <thead id="supplyGtdThead">
-                  <tr>
-                    <th data-col="num">№<span class="col-resize-handle"></span></th>
-                    <th data-col="gtd" data-sort="gtd" class="supply-gtd-sortable">Номер<span class="col-resize-handle"></span></th>
-                    <th data-col="kiz" data-sort="kiz" class="supply-gtd-sortable">КИЗ<span class="col-resize-handle"></span></th>
-                    <th data-col="release" data-sort="release" class="supply-gtd-sortable">Дата выпуска<span class="col-resize-handle"></span></th>
-                    <th data-col="mass" data-sort="mass" class="supply-gtd-sortable">Масса Нетто/Брутто<span class="col-resize-handle"></span></th>
-                    <th data-col="note" data-sort="note" class="supply-gtd-sortable">Примечание<span class="col-resize-handle"></span></th>
-                    <th data-col="file" data-sort="file" class="supply-gtd-sortable">Файл<span class="col-resize-handle"></span></th>
-                    <th class="sst-actions-col" data-col="acts"></th>
-                  </tr>
-                </thead>
-                <tbody id="supplyGtdTbody"></tbody>
-              </table>
-            </div>
-            <div class="supplies-footer supply-gtd-footer">
-              <span id="supplyGtdFooterInfo" class="small supplies-total"></span>
-              <div class="supplies-pagination">
-                <button type="button" class="secondary" id="supplyGtdPrevBtn" onclick="supplyGtdChangePage(-1)">← Назад</button>
-                <span id="supplyGtdPageInfo" class="small"></span>
-                <button type="button" class="secondary" id="supplyGtdNextBtn" onclick="supplyGtdChangePage(1)">Вперёд →</button>
-                <select id="supplyGtdPageSizeSelect" class="wb-fbs-page-size" onchange="changeSupplyGtdPageSize(this.value)">
-                  <option value="30">30 / стр.</option>
-                  <option value="50" selected>50 / стр.</option>
-                  <option value="100">100 / стр.</option>
-                </select>
-              </div>
             </div>
           </div>
         </div>
@@ -9966,7 +10037,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=815"></script>
+  <script src="/static/app.js?v=817"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

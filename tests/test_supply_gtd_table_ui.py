@@ -1,4 +1,4 @@
-"""UI: Маркировка и ГТД — columns, sort, resize, mass/release date, select, pager."""
+"""UI: Поставки → ЭДО, маркировка → ГТД — columns, sort, resize, mass/release date, select, pager."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ STYLE_CSS = (ROOT / "web_static" / "style.css").read_text(encoding="utf-8")
 
 
 def _gtd_pane() -> str:
-    return APP_HTML.split("supplies-settings-pane-gtd", 1)[1].split(
-        "supplyGtdImportModal", 1
+    return APP_HTML.split("supplies-marking-pane-gtd", 1)[1].split(
+        "supplies-marking-pane-orders", 1
     )[0]
 
 
@@ -92,7 +92,7 @@ def test_gtd_js_selection_pagination_edit_weights() -> None:
 
 def test_gtd_table_css_horizontal_scroll() -> None:
     assert "supply-gtd-table-wrap" in STYLE_CSS
-    assert "#supplies-settings-pane-gtd .supply-gtd-table-wrap" in STYLE_CSS
+    assert "#supplies-marking-pane-gtd .supply-gtd-table-wrap" in STYLE_CSS
     assert "overflow-x: auto" in STYLE_CSS.split("supply-gtd-table-wrap", 1)[1][:400]
     assert "supply-gtd-row.is-selected" in STYLE_CSS
 

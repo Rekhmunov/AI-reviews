@@ -13682,6 +13682,104 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     # ── Настройки → ГТД → Работа с ЧЗ ──────────────────────────────────────
 
+    @app.get("/api/supply-order-chz/kiz")
+    def list_supply_order_chz_kiz(
+        request: Request,
+        date_from: str = "",
+        date_to: str = "",
+        marketplace: str = "",
+        status_kind: str = "",
+        q: str = "",
+    ) -> dict[str, object]:
+        from . import supply_order_chz as order_chz
+
+        user = _require_user(request)
+        if not _can_view_supply_gtd(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        try:
+            return order_chz.list_order_kiz(
+                repository,
+                user_id=_supply_owner_id(user),
+                date_from=date_from,
+                date_to=date_to,
+                marketplace=marketplace,
+                status_kind=status_kind,
+                query=q,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/supply-order-chz/cis-status")
+    def supply_order_chz_cis_status(
+        request: Request, payload: SupplyGtdChzCisStatusRequest
+    ) -> dict[str, object]:
+        from . import supply_order_chz as order_chz
+
+        user = _require_user(request)
+        if not _can_view_supply_gtd(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        try:
+            return order_chz.refresh_statuses(
+                repository,
+                user_id=_supply_owner_id(user),
+                token=str(payload.token or ""),
+                kiz_shorts=list(payload.kiz_shorts or []),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/supply-order-chz/prepare")
+    def supply_order_chz_prepare(
+        request: Request, payload: SupplyGtdChzPrepareRequest
+    ) -> dict[str, object]:
+        from . import supply_order_chz as order_chz
+
+        user = _require_user(request)
+        if not _can_view_supply_gtd(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        try:
+            return order_chz.prepare_documents(
+                repository,
+                user_id=_supply_owner_id(user),
+                op=str(payload.op or ""),
+                kiz_shorts=list(payload.kiz_shorts or []),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/supply-order-chz/submit")
+    def supply_order_chz_submit(
+        request: Request, payload: SupplyGtdChzSubmitRequest
+    ) -> dict[str, object]:
+        from . import supply_order_chz as order_chz
+
+        user = _require_user(request)
+        if not _can_view_supply_gtd(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        docs = []
+        for d in payload.documents or []:
+            docs.append(
+                {
+                    "doc_type": d.doc_type,
+                    "product_group": d.product_group,
+                    "title": d.title,
+                    "kiz_shorts": list(d.kiz_shorts or []),
+                    "product_document_b64": d.product_document_b64 or d.sign_payload_b64,
+                    "sign_payload_b64": d.sign_payload_b64 or d.product_document_b64,
+                    "signature_base64": d.signature_base64,
+                }
+            )
+        try:
+            return order_chz.submit_documents(
+                repository,
+                user_id=_supply_owner_id(user),
+                token=str(payload.token or ""),
+                op=str(payload.op or ""),
+                documents=docs,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/api/supply-gtd/{gtd_id}/chz/kiz")
     def list_supply_gtd_chz_kiz(
         request: Request,
@@ -26943,9 +27041,17 @@ def build_app_html(user: dict[str, object], repository=None) -> str:
         if can_view_supplies or can_supply_stock or can_view_wb_fbs_tsd
         else ""
     )
+    nav_supplies_marking = (
+        '<a id="nav-supplies-marking" class="nav-item" href="#" onclick="showSection(\'supplies-marking\')"><span class="nav-item-icon">▣</span> ЭДО, маркировка</a>'
+        if role == ROLE_ADMIN
+        else ""
+    )
     nav_supplies_settings = (
-        '<a id="nav-supplies-settings" class="nav-item" href="#" onclick="showSection(\'supplies-settings\')"><span class="nav-item-icon">≡</span> Настройки</a>'
-        if (can_view_settings or can_view_supply_settings) else ""
+        nav_supplies_marking
+        + (
+            '<a id="nav-supplies-settings" class="nav-item" href="#" onclick="showSection(\'supplies-settings\')"><span class="nav-item-icon">≡</span> Настройки</a>'
+            if (can_view_settings or can_view_supply_settings) else ""
+        )
     )
     return _render_template(
         "app.html",
