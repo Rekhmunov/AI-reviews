@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=506" />
+  <link rel="stylesheet" href="/static/style.css?v=507" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -5746,13 +5746,613 @@
         </div>
       </section>
 
+      <section id="section-supplies-marking" class="hidden">
+        <div class="row row-between" style="align-items:center;gap:12px;flex-wrap:wrap">
+          <h3 class="section-title" style="margin:0">Поставки — ЭДО, маркировка</h3>
+          <label class="wfg-label" for="supplyMarkingWorkspace" style="margin:0;display:flex;align-items:center;gap:8px">
+            <span>Раздел</span>
+            <select id="supplyMarkingWorkspace" onchange="showSupplyMarkingWorkspace(this.value)" style="height:36px;min-width:220px">
+              <option value="gtd">ГТД</option>
+              <option value="orders">Работа с ЧЗ заказами</option>
+            </select>
+          </label>
+        </div>
+        <div id="supplies-marking-pane-gtd">
+          <div class="panel">
+            <div class="row row-between" style="margin-bottom:16px;gap:12px;flex-wrap:wrap">
+              <div></div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+                <button type="button" onclick="openSupplyGtdImportModal()">Добавить ГТД</button>
+                <span id="supplyGtdSelectionSummary" class="small supply-gtd-selection-summary" hidden></span>
+                <button type="button" class="secondary" onclick="openSupplyChzCabinetModal()">Работа с ЧЗ</button>
+              </div>
+            </div>
+            <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+              <label class="wfg-label" for="supplyGtdKizSearch" style="margin:0">Поиск по КИЗ</label>
+              <input id="supplyGtdKizSearch" type="text" autocomplete="off"
+                     placeholder="Отсканируйте или вставьте КИЗ"
+                     style="flex:1;min-width:220px;max-width:480px;height:36px"
+                     onkeydown="if(event.key==='Enter'){event.preventDefault();searchSupplyGtdByKiz();}" />
+              <button type="button" class="secondary" onclick="searchSupplyGtdByKiz()">Найти</button>
+              <button type="button" class="secondary" onclick="clearSupplyGtdKizSearch()">Сбросить</button>
+              <span id="supplyGtdSearchInfo" class="small"></span>
+            </div>
+            <div id="supplyGtdCabinetHit" class="supply-gtd-cabinet-hit" hidden></div>
+            <div id="supplyGtdInfo" class="small" style="margin-bottom:8px"></div>
+            <div class="table-wrap supply-gtd-table-wrap">
+              <table id="supplyGtdTable" class="supply-sources-table supply-gtd-table">
+                <colgroup id="supplyGtdColgroup">
+                  <col data-col="num" />
+                  <col data-col="gtd" />
+                  <col data-col="kiz" />
+                  <col data-col="release" />
+                  <col data-col="mass" />
+                  <col data-col="note" />
+                  <col data-col="file" />
+                  <col data-col="acts" />
+                </colgroup>
+                <thead id="supplyGtdThead">
+                  <tr>
+                    <th data-col="num">№<span class="col-resize-handle"></span></th>
+                    <th data-col="gtd" data-sort="gtd" class="supply-gtd-sortable">Номер<span class="col-resize-handle"></span></th>
+                    <th data-col="kiz" data-sort="kiz" class="supply-gtd-sortable">КИЗ<span class="col-resize-handle"></span></th>
+                    <th data-col="release" data-sort="release" class="supply-gtd-sortable">Дата выпуска<span class="col-resize-handle"></span></th>
+                    <th data-col="mass" data-sort="mass" class="supply-gtd-sortable">Масса Нетто/Брутто<span class="col-resize-handle"></span></th>
+                    <th data-col="note" data-sort="note" class="supply-gtd-sortable">Примечание<span class="col-resize-handle"></span></th>
+                    <th data-col="file" data-sort="file" class="supply-gtd-sortable">Файл<span class="col-resize-handle"></span></th>
+                    <th class="sst-actions-col" data-col="acts"></th>
+                  </tr>
+                </thead>
+                <tbody id="supplyGtdTbody"></tbody>
+              </table>
+            </div>
+            <div class="supplies-footer supply-gtd-footer">
+              <span id="supplyGtdFooterInfo" class="small supplies-total"></span>
+              <div class="supplies-pagination">
+                <button type="button" class="secondary" id="supplyGtdPrevBtn" onclick="supplyGtdChangePage(-1)">← Назад</button>
+                <span id="supplyGtdPageInfo" class="small"></span>
+                <button type="button" class="secondary" id="supplyGtdNextBtn" onclick="supplyGtdChangePage(1)">Вперёд →</button>
+                <select id="supplyGtdPageSizeSelect" class="wb-fbs-page-size" onchange="changeSupplyGtdPageSize(this.value)">
+                  <option value="30">30 / стр.</option>
+                  <option value="50" selected>50 / стр.</option>
+                  <option value="100">100 / стр.</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="supplies-marking-pane-orders" class="hidden">
+          <div class="panel">
+            <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
+              <label class="wfg-label" for="supplyOrderChzDateFrom" style="margin:0">С
+                <input id="supplyOrderChzDateFrom" type="date" style="display:block;height:36px;margin-top:4px" />
+              </label>
+              <label class="wfg-label" for="supplyOrderChzDateTo" style="margin:0">По
+                <input id="supplyOrderChzDateTo" type="date" style="display:block;height:36px;margin-top:4px" />
+              </label>
+              <label class="wfg-label" for="supplyOrderChzMarket" style="margin:0">Маркетплейс
+                <select id="supplyOrderChzMarket" style="display:block;height:36px;margin-top:4px">
+                  <option value="">Все</option>
+                  <option value="wb">ВБ ФБС</option>
+                  <option value="ozon">Озон ФБС</option>
+                </select>
+              </label>
+              <label class="wfg-label" for="supplyOrderChzSearch" style="margin:0;flex:1;min-width:220px">Поиск
+                <input id="supplyOrderChzSearch" type="search" placeholder="КИЗ, GTIN, название, заказ…" autocomplete="off" style="display:block;height:36px;margin-top:4px;width:100%" onkeydown="if(event.key==='Enter'){event.preventDefault();loadSupplyOrderChz();}" />
+              </label>
+              <button type="button" class="secondary" onclick="loadSupplyOrderChz()">Показать</button>
+            </div>
+            <div class="wb-fbs-kiz-circ-status-chips" id="supplyOrderChzStatusChips" role="group" aria-label="Статусы КИЗ" style="margin-bottom:12px">
+              <button type="button" class="wb-fbs-kiz-circ-chip is-active" data-kind="" onclick="setSupplyOrderChzKindFilter('')">Все</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="in_circulation" onclick="setSupplyOrderChzKindFilter('in_circulation')">В обороте</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="withdrawn" onclick="setSupplyOrderChzKindFilter('withdrawn')">Выведен</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="transferred" onclick="setSupplyOrderChzKindFilter('transferred')">Передан</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="unchecked" onclick="setSupplyOrderChzKindFilter('unchecked')">Не проверен</button>
+              <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="error" onclick="setSupplyOrderChzKindFilter('error')">Ошибка</button>
+            </div>
+            <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
+              <button type="button" onclick="runSupplyOrderChzStatus()">Выгрузить статусы из ЧЗ</button>
+              <button type="button" class="secondary" onclick="runSupplyOrderChzOp('withdraw')">Вывести из оборота</button>
+              <button type="button" class="secondary" onclick="runSupplyOrderChzOp('return')">Ввести в оборот</button>
+              <span id="supplyOrderChzInfo" class="small"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="wb-fbs-kiz-circ-table" id="supplyOrderChzTable" aria-label="КИЗ заказов">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" id="supplyOrderChzSelectAll" onchange="toggleSupplyOrderChzSelectAll(this.checked)" aria-label="Выделить все видимые" /></th>
+                    <th>Скан</th>
+                    <th>Маркетплейс</th>
+                    <th>Заказ</th>
+                    <th>Поставка</th>
+                    <th>Статус заказа</th>
+                    <th>Наименование</th>
+                    <th>GTIN</th>
+                    <th>КИЗ</th>
+                    <th>Документ</th>
+                    <th>Статус КИЗ</th>
+                    <th>Владелец</th>
+                    <th>Документ ЧЗ</th>
+                    <th>Ошибка</th>
+                  </tr>
+                </thead>
+                <tbody id="supplyOrderChzTbody"></tbody>
+              </table>
+            </div>
+            <pre id="supplyOrderChzLog" class="small" style="white-space:pre-wrap;margin-top:12px;max-height:180px;overflow:auto"></pre>
+          </div>
+        </div>
+      </section>
+
+        <div id="supplyGtdImportModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyGtdImportTitle">
+          <div class="modal-card" style="width:min(560px,100%);max-width:560px">
+            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
+              <h3 id="supplyGtdImportTitle" class="no-margin">Добавить ГТД</h3>
+              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdImportModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div class="worker-form-grid">
+              <div class="wfg-field" style="grid-column:1 / -1">
+                <label class="wfg-label" for="supplyGtdNumberInput">Номер ГТД</label>
+                <input id="supplyGtdNumberInput" type="text" autocomplete="off"
+                       placeholder="10323010/250826/5101277" />
+                <span class="small" style="color:#64748b;margin-top:4px;display:block">
+                  Для PDF номер обязателен. Для XML УПД номер и дата берутся из файла.
+                </span>
+              </div>
+              <div class="wfg-field" style="grid-column:1 / -1">
+                <label class="wfg-label" for="supplyGtdNoteInput">Примечание</label>
+                <textarea id="supplyGtdNoteInput" class="textarea-compact" rows="3"
+                          placeholder="Необязательно: поставщик, партия, склад…"></textarea>
+              </div>
+              <div class="wfg-field" style="grid-column:1 / -1">
+                <label class="wfg-label" for="supplyGtdPdfInput">PDF ГТД или XML УПД</label>
+                <input id="supplyGtdPdfInput" type="file" accept="application/pdf,.pdf,application/xml,text/xml,.xml" multiple />
+                <span class="small" style="color:#64748b;margin-top:4px;display:block">
+                  PDF: декларация, дополнения или стикеры с КИ / Data Matrix.
+                  XML: титул продавца УПД из Диадока — из него берутся коды маркировки.
+                  PDF и XML в одной загрузке не смешиваются. Несколько XML дают отдельные строки списка.
+                  Крупные стикерные PDF (от ~150 стр., до 10 000) сканируются в фоне чанками — прогресс на кнопке.
+                </span>
+              </div>
+            </div>
+            <div id="supplyGtdImportErr" class="small" style="color:#b91c1c;margin-top:12px" hidden></div>
+            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+              <button type="button" class="secondary" onclick="closeSupplyGtdImportModal()">Отмена</button>
+              <button type="button" id="supplyGtdImportSubmitBtn" onclick="submitSupplyGtdImport()">Загрузить</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="supplyGtdEditModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyGtdEditTitle">
+          <div class="modal-card" style="width:min(560px,100%);max-width:560px">
+            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
+              <h3 id="supplyGtdEditTitle" class="no-margin">Редактировать ГТД</h3>
+              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdEditModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <input type="hidden" id="supplyGtdEditId" value="" />
+            <div class="worker-form-grid">
+              <div class="wfg-field" style="grid-column:1 / -1">
+                <label class="wfg-label" for="supplyGtdEditNumberInput">Номер ГТД</label>
+                <input id="supplyGtdEditNumberInput" type="text" autocomplete="off"
+                       placeholder="10323010/250826/5101277" />
+              </div>
+              <div class="wfg-field">
+                <label class="wfg-label" for="supplyGtdEditWeightNetInput">Масса нетто (кг)</label>
+                <input id="supplyGtdEditWeightNetInput" type="text" inputmode="decimal" autocomplete="off"
+                       placeholder="18896.320" />
+              </div>
+              <div class="wfg-field">
+                <label class="wfg-label" for="supplyGtdEditWeightGrossInput">Масса брутто (кг)</label>
+                <input id="supplyGtdEditWeightGrossInput" type="text" inputmode="decimal" autocomplete="off"
+                       placeholder="18896.320" />
+              </div>
+              <div class="wfg-field" style="grid-column:1 / -1">
+                <label class="wfg-label" for="supplyGtdEditNoteInput">Примечание</label>
+                <textarea id="supplyGtdEditNoteInput" class="textarea-compact" rows="3"
+                          placeholder="Необязательно: поставщик, партия, склад…"></textarea>
+              </div>
+              <div class="wfg-field" style="grid-column:1 / -1">
+                <label class="wfg-label" for="supplyGtdEditPdfInput" id="supplyGtdEditFileLabel">Догрузить PDF с кодами</label>
+                <input id="supplyGtdEditPdfInput" type="file" accept="application/pdf,.pdf" multiple />
+                <span class="small" id="supplyGtdEditFileHint" style="color:#64748b;margin-top:4px;display:block">
+                  Необязательно. Новые КИЗ добавятся к этой ГТД; уже известные не затираются.
+                  Крупные PDF (до 10 000 стр.) — фоновое сканирование чанками с прогрессом.
+                  Массы можно указать вручную выше или они подставятся из ДТ при догрузке PDF.
+                </span>
+              </div>
+            </div>
+            <div id="supplyGtdEditErr" class="small" style="color:#b91c1c;margin-top:12px" hidden></div>
+            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+              <button type="button" class="secondary" onclick="closeSupplyGtdEditModal()">Отмена</button>
+              <button type="button" id="supplyGtdEditSubmitBtn" onclick="submitSupplyGtdEdit()">Сохранить</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="supplyGtdDeleteModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyGtdDeleteTitle">
+          <div class="modal-card" style="width:min(480px,100%);max-width:480px">
+            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
+              <h3 id="supplyGtdDeleteTitle" class="no-margin">Удалить ГТД?</h3>
+              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdDeleteModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <input type="hidden" id="supplyGtdDeleteId" value="" />
+            <p id="supplyGtdDeleteBody" class="small" style="margin:0;color:#334155;line-height:1.5"></p>
+            <div id="supplyGtdDeleteErr" class="small" style="color:#b91c1c;margin-top:12px" hidden></div>
+            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+              <button type="button" class="secondary" onclick="closeSupplyGtdDeleteModal()">Отмена</button>
+              <button type="button" id="supplyGtdDeleteConfirmBtn"
+                      style="background:#b91c1c;border-color:#b91c1c;color:#fff"
+                      onclick="confirmSupplyGtdDelete()">Удалить</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="supplyGtdResultModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyGtdResultTitle">
+          <div class="modal-card" style="width:min(640px,100%);max-width:640px">
+            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
+              <h3 id="supplyGtdResultTitle" class="no-margin">Результат загрузки</h3>
+              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdResultModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div id="supplyGtdResultBody" class="wb-fbs-collect-mgt-result-body"></div>
+            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+              <button type="button" onclick="closeSupplyGtdResultModal()">Закрыть</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Настройки → ГТД → Работа с ЧЗ -->
+        <div id="supplyGtdChzModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyGtdChzTitle">
+          <div class="modal-card wb-fbs-kiz-circ-modal supply-gtd-chz-modal">
+            <div class="wb-fbs-kiz-circ-header">
+              <div class="wb-fbs-kiz-circ-title-row">
+                <div class="wb-fbs-kiz-circ-title-block">
+                  <h3 id="supplyGtdChzTitle" class="wb-fbs-kiz-circ-title">Работа с ЧЗ</h3>
+                  <p id="supplyGtdChzSubtitle" class="small" style="margin:4px 0 0;color:#64748b"></p>
+                </div>
+                <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdChzModal()" aria-label="Закрыть">✕</button>
+              </div>
+              <div class="wb-fbs-kiz-circ-actions">
+                <div class="wb-fbs-kiz-circ-action-btns">
+                  <button type="button" class="wb-fbs-kiz-circ-btn-primary" id="supplyGtdChzStatusBtn"
+                          onclick="runSupplyGtdChzCisStatus()">Выгрузить статусы из ЧЗ</button>
+                  <button type="button" class="secondary" id="supplyGtdChzWithdrawBtn"
+                          onclick="runSupplyGtdChzOp('withdraw')" disabled
+                          title="Только для КИЗ со статусом «В обороте»">Вывести из оборота</button>
+                  <button type="button" class="secondary" id="supplyGtdChzReturnBtn"
+                          onclick="runSupplyGtdChzOp('return')" disabled
+                          title="Только для КИЗ со статусом «Выведен»">Ввести в оборот</button>
+                  <button type="button" class="secondary" onclick="refreshSupplyGtdChzTable()">Обновить</button>
+                  <button type="button" class="secondary" id="supplyGtdChzLogBtn"
+                          onclick="openSupplyGtdChzLogModal()">Лог</button>
+                  <button
+                    type="button"
+                    id="supplyGtdChzExportBtn"
+                    class="secondary reviews-filter-icon-btn wb-fbs-kiz-circ-filter-icon-btn"
+                    title="Экспорт"
+                    aria-label="Экспорт"
+                    onclick="openSupplyChzExportModal('gtd')"
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                      <path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.17l2.59-2.58a1 1 0 1 1 1.41 1.42l-4.3 4.29a1 1 0 0 1-1.4 0l-4.3-4.29a1 1 0 1 1 1.41-1.42L11 13.17V4a1 1 0 0 1 1-1Zm-7 14a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z"/>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    id="supplyGtdChzFiltersBtn"
+                    class="secondary reviews-filter-icon-btn wb-fbs-kiz-circ-filter-icon-btn"
+                    title="Фильтры"
+                    aria-label="Фильтры"
+                    aria-expanded="false"
+                    aria-controls="supplyGtdChzFilters"
+                    onclick="toggleSupplyGtdChzFiltersPanel()"
+                  >⛃</button>
+                </div>
+                <div class="wb-fbs-kiz-circ-meta">
+                  <span id="supplyGtdChzCounts" class="wb-fbs-kiz-circ-counts"></span>
+                  <span id="supplyGtdChzSelectedInfo" class="wb-fbs-kiz-circ-selected-info"></span>
+                </div>
+              </div>
+              <div class="wb-fbs-kiz-circ-filters hidden" id="supplyGtdChzFilters" hidden>
+                <div class="wb-fbs-kiz-circ-filter-controls">
+                  <label class="wb-fbs-kiz-circ-field" for="supplyGtdChzNameFilter">
+                    <span>Наименование</span>
+                    <select id="supplyGtdChzNameFilter" onchange="onSupplyGtdChzNameFilterChange()">
+                      <option value="">Все</option>
+                    </select>
+                  </label>
+                  <label class="wb-fbs-kiz-circ-field" for="supplyGtdChzOwnerFilter">
+                    <span>Владелец</span>
+                    <select id="supplyGtdChzOwnerFilter" onchange="onSupplyGtdChzOwnerFilterChange()">
+                      <option value="">Все</option>
+                    </select>
+                  </label>
+                  <label class="wb-fbs-kiz-circ-field wb-fbs-kiz-circ-search-field" for="supplyGtdChzSearch">
+                    <span>Поиск</span>
+                    <input type="search" id="supplyGtdChzSearch" placeholder="КИЗ, GTIN, название…" autocomplete="off"
+                           oninput="onSupplyGtdChzSearchInput()" />
+                  </label>
+                  <button type="button" class="secondary wb-fbs-kiz-circ-reset-btn" onclick="resetSupplyGtdChzFilters()">Сбросить</button>
+                </div>
+                <div class="wb-fbs-kiz-circ-filter-block">
+                  <span class="wb-fbs-kiz-circ-filter-label">Статус КИЗ</span>
+                  <div class="wb-fbs-kiz-circ-status-chips" id="supplyGtdChzStatusChips" role="group" aria-label="Статусы КИЗ">
+                    <button type="button" class="wb-fbs-kiz-circ-chip is-active" data-kind="" onclick="setSupplyGtdChzKindFilter('')">Все</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="in_circulation" onclick="setSupplyGtdChzKindFilter('in_circulation')">В обороте</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="withdrawn" onclick="setSupplyGtdChzKindFilter('withdrawn')">Выведен</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="transferred" onclick="setSupplyGtdChzKindFilter('transferred')">Передан</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="unchecked" onclick="setSupplyGtdChzKindFilter('unchecked')">Не проверен</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="error" onclick="setSupplyGtdChzKindFilter('error')">Ошибка</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="wb-fbs-kiz-circ-body">
+              <div class="table-wrap wb-fbs-kiz-circ-table-wrap">
+                <table class="wb-fbs-kiz-circ-table" id="supplyGtdChzTable" aria-label="КИЗ ГТД">
+                  <colgroup id="supplyGtdChzColgroup">
+                    <col data-col="check" style="width:44px" />
+                    <col data-col="kiz" style="width:160px" />
+                    <col data-col="name" style="width:220px" />
+                    <col data-col="gtin" style="width:140px" />
+                    <col data-col="status" style="width:140px" />
+                    <col data-col="owner" style="width:180px" />
+                    <col data-col="doc" style="width:160px" />
+                    <col data-col="error" style="width:200px" />
+                    <col data-col="updated" style="width:140px" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th class="wb-fbs-kiz-circ-check-col" data-col="check" scope="col">
+                        <input type="checkbox" id="supplyGtdChzSelectAll"
+                               title="Выделить все видимые"
+                               onchange="toggleSupplyGtdChzSelectAll(this.checked)"
+                               aria-label="Выделить все видимые" />
+                      </th>
+                      <th data-col="kiz">КИЗ<span class="col-resize-handle"></span></th>
+                      <th data-col="name">Наименование<span class="col-resize-handle"></span></th>
+                      <th data-col="gtin">GTIN<span class="col-resize-handle"></span></th>
+                      <th data-col="status">Статус КИЗ<span class="col-resize-handle"></span></th>
+                      <th data-col="owner">Владелец<span class="col-resize-handle"></span></th>
+                      <th data-col="doc">Документ ЧЗ<span class="col-resize-handle"></span></th>
+                      <th data-col="error">Ошибка<span class="col-resize-handle"></span></th>
+                      <th data-col="updated">Обновлён<span class="col-resize-handle"></span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="supplyGtdChzTbody"></tbody>
+                </table>
+              </div>
+              <div class="wb-fbs-kiz-circ-load-more-wrap" id="supplyGtdChzLoadMoreWrap" hidden>
+                <button type="button" class="secondary" id="supplyGtdChzLoadMoreBtn" hidden
+                        onclick="loadMoreSupplyGtdChz()">Ещё</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="supplyGtdChzLogModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyGtdChzLogTitle">
+          <div class="modal-card" style="width:min(720px,100%);max-width:720px">
+            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
+              <h4 id="supplyGtdChzLogTitle" class="no-margin">Лог — Работа с ЧЗ</h4>
+              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdChzLogModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div id="supplyGtdChzLogProgress" class="supply-gtd-chz-log-progress hidden" aria-live="polite">
+              <div id="supplyGtdChzLogProgressText" class="supply-gtd-chz-log-progress-text">—</div>
+              <div class="supply-gtd-chz-log-progress-track" aria-hidden="true">
+                <div id="supplyGtdChzLogProgressBar" class="supply-gtd-chz-log-progress-bar" style="width:0%"></div>
+              </div>
+            </div>
+            <pre id="supplyGtdChzLogBody" class="wb-fbs-kiz-circ-log-pre" style="max-height:min(60vh,480px);overflow:auto;margin:0;white-space:pre-wrap;font-size:13px;line-height:1.45"></pre>
+            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+              <button type="button" onclick="closeSupplyGtdChzLogModal()">Закрыть</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Настройки → Маркировка и ГТД → Работа с ЧЗ (весь кабинет) -->
+        <div id="supplyChzCabinetModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyChzCabTitle">
+          <div class="modal-card wb-fbs-kiz-circ-modal supply-gtd-chz-modal">
+            <div class="wb-fbs-kiz-circ-header">
+              <div class="wb-fbs-kiz-circ-title-row">
+                <div class="wb-fbs-kiz-circ-title-block">
+                  <h3 id="supplyChzCabTitle" class="wb-fbs-kiz-circ-title">Работа с ЧЗ</h3>
+                  <p id="supplyChzCabSubtitle" class="small" style="margin:4px 0 0;color:#64748b">Все коды кабинета ЧЗ</p>
+                </div>
+                <button type="button" class="icon-btn secondary" onclick="closeSupplyChzCabinetModal()" aria-label="Закрыть">✕</button>
+              </div>
+              <div class="wb-fbs-kiz-circ-actions">
+                <div class="wb-fbs-kiz-circ-dates" role="group" aria-label="Интервал выгрузки">
+                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabDateFrom">
+                    <span>С</span>
+                    <input type="date" id="supplyChzCabDateFrom" />
+                  </label>
+                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabDateTo">
+                    <span>По</span>
+                    <input type="date" id="supplyChzCabDateTo" />
+                  </label>
+                </div>
+                <div class="wb-fbs-kiz-circ-action-btns">
+                  <button type="button" class="wb-fbs-kiz-circ-btn-primary" id="supplyChzCabExportBtn"
+                          onclick="runSupplyChzCabinetExport()">Выгрузить коды маркировки</button>
+                  <button type="button" class="secondary" id="supplyChzCabStatusBtn"
+                          onclick="runSupplyChzCabinetCisStatus()">Выгрузить статусы из ЧЗ</button>
+                  <button type="button" class="secondary" id="supplyChzCabWithdrawBtn"
+                          onclick="runSupplyChzCabinetOp('withdraw')" disabled
+                          title="Только для КИЗ со статусом «В обороте»">Вывести из оборота</button>
+                  <button type="button" class="secondary" id="supplyChzCabReturnBtn"
+                          onclick="runSupplyChzCabinetOp('return')" disabled
+                          title="Только для КИЗ со статусом «Выведен»">Ввести в оборот</button>
+                  <button type="button" class="secondary" onclick="refreshSupplyChzCabinetTable()">Обновить</button>
+                  <button type="button" class="secondary" id="supplyChzCabLogBtn"
+                          onclick="openSupplyChzCabinetLogModal()">Лог</button>
+                  <button
+                    type="button"
+                    id="supplyChzCabFileExportBtn"
+                    class="secondary reviews-filter-icon-btn wb-fbs-kiz-circ-filter-icon-btn"
+                    title="Экспорт"
+                    aria-label="Экспорт"
+                    onclick="openSupplyChzExportModal('cabinet')"
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                      <path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.17l2.59-2.58a1 1 0 1 1 1.41 1.42l-4.3 4.29a1 1 0 0 1-1.4 0l-4.3-4.29a1 1 0 1 1 1.41-1.42L11 13.17V4a1 1 0 0 1 1-1Zm-7 14a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z"/>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    id="supplyChzCabFiltersBtn"
+                    class="secondary reviews-filter-icon-btn wb-fbs-kiz-circ-filter-icon-btn"
+                    title="Фильтры"
+                    aria-label="Фильтры"
+                    aria-expanded="false"
+                    aria-controls="supplyChzCabFilters"
+                    onclick="toggleSupplyChzCabinetFiltersPanel()"
+                  >⛃</button>
+                </div>
+                <div class="wb-fbs-kiz-circ-meta">
+                  <span id="supplyChzCabCounts" class="wb-fbs-kiz-circ-counts"></span>
+                  <span id="supplyChzCabSelectedInfo" class="wb-fbs-kiz-circ-selected-info"></span>
+                </div>
+              </div>
+              <div class="wb-fbs-kiz-circ-filters hidden" id="supplyChzCabFilters" hidden>
+                <div class="wb-fbs-kiz-circ-filter-controls">
+                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabCreatedFrom">
+                    <span>Создан с</span>
+                    <input type="date" id="supplyChzCabCreatedFrom" onchange="onSupplyChzCabinetCreatedDateChange()" />
+                  </label>
+                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabCreatedTo">
+                    <span>по</span>
+                    <input type="date" id="supplyChzCabCreatedTo" onchange="onSupplyChzCabinetCreatedDateChange()" />
+                  </label>
+                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabNameFilter">
+                    <span>Наименование</span>
+                    <select id="supplyChzCabNameFilter" onchange="onSupplyChzCabinetNameFilterChange()">
+                      <option value="">Все</option>
+                    </select>
+                  </label>
+                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabOwnerFilter">
+                    <span>Владелец</span>
+                    <select id="supplyChzCabOwnerFilter" onchange="onSupplyChzCabinetOwnerFilterChange()">
+                      <option value="">Все</option>
+                    </select>
+                  </label>
+                  <label class="wb-fbs-kiz-circ-field wb-fbs-kiz-circ-search-field" for="supplyChzCabSearch">
+                    <span>Поиск</span>
+                    <input type="search" id="supplyChzCabSearch" placeholder="КИЗ, GTIN, название…" autocomplete="off"
+                           oninput="onSupplyChzCabinetSearchInput()" />
+                  </label>
+                  <button type="button" class="secondary wb-fbs-kiz-circ-reset-btn" onclick="resetSupplyChzCabinetFilters()">Сбросить</button>
+                </div>
+                <div class="wb-fbs-kiz-circ-filter-block">
+                  <span class="wb-fbs-kiz-circ-filter-label">Статус КИЗ</span>
+                  <div class="wb-fbs-kiz-circ-status-chips" id="supplyChzCabStatusChips" role="group" aria-label="Статусы КИЗ">
+                    <button type="button" class="wb-fbs-kiz-circ-chip is-active" data-kind="" onclick="setSupplyChzCabinetKindFilter('')">Все</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="in_circulation" onclick="setSupplyChzCabinetKindFilter('in_circulation')">В обороте</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="withdrawn" onclick="setSupplyChzCabinetKindFilter('withdrawn')">Выведен</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="transferred" onclick="setSupplyChzCabinetKindFilter('transferred')">Передан</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="cancelled" onclick="setSupplyChzCabinetKindFilter('cancelled')">Отменён</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="unchecked" onclick="setSupplyChzCabinetKindFilter('unchecked')">Не проверен</button>
+                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="error" onclick="setSupplyChzCabinetKindFilter('error')">Ошибка</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="wb-fbs-kiz-circ-body">
+              <div class="table-wrap wb-fbs-kiz-circ-table-wrap">
+                <table class="wb-fbs-kiz-circ-table" id="supplyChzCabTable" aria-label="КИЗ кабинета ЧЗ">
+                  <colgroup id="supplyChzCabColgroup">
+                    <col data-col="check" style="width:44px" />
+                    <col data-col="kiz" style="width:160px" />
+                    <col data-col="name" style="width:220px" />
+                    <col data-col="gtin" style="width:140px" />
+                    <col data-col="status" style="width:140px" />
+                    <col data-col="owner" style="width:180px" />
+                    <col data-col="doc" style="width:160px" />
+                    <col data-col="error" style="width:200px" />
+                    <col data-col="updated" style="width:140px" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th class="wb-fbs-kiz-circ-check-col" data-col="check" scope="col">
+                        <input type="checkbox" id="supplyChzCabSelectAll"
+                               title="Выделить все видимые"
+                               onchange="toggleSupplyChzCabinetSelectAll(this.checked)"
+                               aria-label="Выделить все видимые" />
+                      </th>
+                      <th data-col="kiz">КИЗ<span class="col-resize-handle"></span></th>
+                      <th data-col="name">Наименование<span class="col-resize-handle"></span></th>
+                      <th data-col="gtin">GTIN<span class="col-resize-handle"></span></th>
+                      <th data-col="status">Статус КИЗ<span class="col-resize-handle"></span></th>
+                      <th data-col="owner">Владелец<span class="col-resize-handle"></span></th>
+                      <th data-col="doc">Документ ЧЗ<span class="col-resize-handle"></span></th>
+                      <th data-col="error">Ошибка<span class="col-resize-handle"></span></th>
+                      <th data-col="updated">Обновлён<span class="col-resize-handle"></span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="supplyChzCabTbody"></tbody>
+                </table>
+              </div>
+              <div class="wb-fbs-kiz-circ-load-more-wrap" id="supplyChzCabLoadMoreWrap" hidden>
+                <button type="button" class="secondary" id="supplyChzCabLoadMoreBtn" hidden
+                        onclick="loadMoreSupplyChzCabinet()">Ещё</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="supplyChzCabLogModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyChzCabLogTitle">
+          <div class="modal-card" style="width:min(720px,100%);max-width:720px">
+            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
+              <h4 id="supplyChzCabLogTitle" class="no-margin">Лог — Работа с ЧЗ</h4>
+              <button type="button" class="icon-btn secondary" onclick="closeSupplyChzCabinetLogModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div id="supplyChzCabLogProgress" class="supply-gtd-chz-log-progress hidden" aria-live="polite">
+              <div id="supplyChzCabLogProgressText" class="supply-gtd-chz-log-progress-text">—</div>
+              <div class="supply-gtd-chz-log-progress-track" aria-hidden="true">
+                <div id="supplyChzCabLogProgressBar" class="supply-gtd-chz-log-progress-bar" style="width:0%"></div>
+              </div>
+            </div>
+            <pre id="supplyChzCabLogBody" class="wb-fbs-kiz-circ-log-pre" style="max-height:min(60vh,480px);overflow:auto;margin:0;white-space:pre-wrap;font-size:13px;line-height:1.45"></pre>
+            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+              <button type="button" onclick="closeSupplyChzCabinetLogModal()">Закрыть</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="supplyChzExportModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="supplyChzExportTitle" onclick="if(event.target===this)closeSupplyChzExportModal()">
+          <div class="modal-card supply-chz-export-card">
+            <div class="row row-between" style="margin-bottom:12px;align-items:flex-start;gap:12px">
+              <h4 id="supplyChzExportTitle" class="no-margin">Экспорт</h4>
+              <button type="button" class="icon-btn secondary" onclick="closeSupplyChzExportModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <p id="supplyChzExportHint" class="small" style="margin:0 0 16px;color:#64748b">
+              Выгружаются коды после фильтра. Если отмечены чекбоксы — только выделенные.
+            </p>
+            <div class="supply-chz-export-actions">
+              <button type="button" class="wb-fbs-kiz-circ-btn-primary" onclick="confirmSupplyChzExport('txt')">TXT — только коды</button>
+              <button type="button" class="secondary" onclick="confirmSupplyChzExport('xlsx')">Excel — таблица</button>
+            </div>
+            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
+              <button type="button" class="secondary" onclick="closeSupplyChzExportModal()">Отмена</button>
+            </div>
+          </div>
+        </div>
+
+
       <section id="section-supplies-settings" class="hidden">
         <h3 class="section-title">Поставки — Настройки</h3>
         <div class="settings-tabs">
           <button id="supplies-settings-tab-sources" class="settings-tab-btn active" onclick="showSuppliesSettingsTab('sources')">Источники</button>
           <button id="supplies-settings-tab-edo" class="settings-tab-btn" onclick="showSuppliesSettingsTab('edo')">ЭДО</button>
           <button id="supplies-settings-tab-chz" class="settings-tab-btn" onclick="showSuppliesSettingsTab('chz')">ЧЗ</button>
-          <button id="supplies-settings-tab-gtd" class="settings-tab-btn" onclick="showSuppliesSettingsTab('gtd')">Маркировка и ГТД</button>
           <button id="supplies-settings-tab-drivers" class="settings-tab-btn" onclick="showSuppliesSettingsTab('drivers')">Водители</button>
           <button id="supplies-settings-tab-warehouses" class="settings-tab-btn" onclick="showSuppliesSettingsTab('warehouses')">Склады</button>
           <button id="supplies-settings-tab-legal" class="settings-tab-btn" onclick="showSuppliesSettingsTab('legal')">Юр. лица</button>
@@ -6420,534 +7020,6 @@
               <button type="button" onclick="saveSupplyChzSettings()">Сохранить</button>
               <button type="button" class="secondary" onclick="testSupplyChzSettings()">Проверить УКЭП</button>
               <span id="chzSettingsInfo" class="small"></span>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplies-settings-pane-gtd" class="hidden">
-          <div class="panel">
-            <div class="row row-between" style="margin-bottom:16px;gap:12px;flex-wrap:wrap">
-              <div>
-                <h4 class="no-margin">Маркировка и ГТД</h4>
-              </div>
-              <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-                <button type="button" onclick="openSupplyGtdImportModal()">Добавить ГТД</button>
-                <span id="supplyGtdSelectionSummary" class="small supply-gtd-selection-summary" hidden></span>
-                <button type="button" class="secondary" onclick="openSupplyChzCabinetModal()">Работа с ЧЗ</button>
-              </div>
-            </div>
-            <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
-              <label class="wfg-label" for="supplyGtdKizSearch" style="margin:0">Поиск по КИЗ</label>
-              <input id="supplyGtdKizSearch" type="text" autocomplete="off"
-                     placeholder="Отсканируйте или вставьте КИЗ"
-                     style="flex:1;min-width:220px;max-width:480px;height:36px"
-                     onkeydown="if(event.key==='Enter'){event.preventDefault();searchSupplyGtdByKiz();}" />
-              <button type="button" class="secondary" onclick="searchSupplyGtdByKiz()">Найти</button>
-              <button type="button" class="secondary" onclick="clearSupplyGtdKizSearch()">Сбросить</button>
-              <span id="supplyGtdSearchInfo" class="small"></span>
-            </div>
-            <div id="supplyGtdCabinetHit" class="supply-gtd-cabinet-hit" hidden></div>
-            <div id="supplyGtdInfo" class="small" style="margin-bottom:8px"></div>
-            <div class="table-wrap supply-gtd-table-wrap">
-              <table id="supplyGtdTable" class="supply-sources-table supply-gtd-table">
-                <colgroup id="supplyGtdColgroup">
-                  <col data-col="num" />
-                  <col data-col="gtd" />
-                  <col data-col="kiz" />
-                  <col data-col="release" />
-                  <col data-col="mass" />
-                  <col data-col="note" />
-                  <col data-col="file" />
-                  <col data-col="acts" />
-                </colgroup>
-                <thead id="supplyGtdThead">
-                  <tr>
-                    <th data-col="num">№<span class="col-resize-handle"></span></th>
-                    <th data-col="gtd" data-sort="gtd" class="supply-gtd-sortable">Номер<span class="col-resize-handle"></span></th>
-                    <th data-col="kiz" data-sort="kiz" class="supply-gtd-sortable">КИЗ<span class="col-resize-handle"></span></th>
-                    <th data-col="release" data-sort="release" class="supply-gtd-sortable">Дата выпуска<span class="col-resize-handle"></span></th>
-                    <th data-col="mass" data-sort="mass" class="supply-gtd-sortable">Масса Нетто/Брутто<span class="col-resize-handle"></span></th>
-                    <th data-col="note" data-sort="note" class="supply-gtd-sortable">Примечание<span class="col-resize-handle"></span></th>
-                    <th data-col="file" data-sort="file" class="supply-gtd-sortable">Файл<span class="col-resize-handle"></span></th>
-                    <th class="sst-actions-col" data-col="acts"></th>
-                  </tr>
-                </thead>
-                <tbody id="supplyGtdTbody"></tbody>
-              </table>
-            </div>
-            <div class="supplies-footer supply-gtd-footer">
-              <span id="supplyGtdFooterInfo" class="small supplies-total"></span>
-              <div class="supplies-pagination">
-                <button type="button" class="secondary" id="supplyGtdPrevBtn" onclick="supplyGtdChangePage(-1)">← Назад</button>
-                <span id="supplyGtdPageInfo" class="small"></span>
-                <button type="button" class="secondary" id="supplyGtdNextBtn" onclick="supplyGtdChangePage(1)">Вперёд →</button>
-                <select id="supplyGtdPageSizeSelect" class="wb-fbs-page-size" onchange="changeSupplyGtdPageSize(this.value)">
-                  <option value="30">30 / стр.</option>
-                  <option value="50" selected>50 / стр.</option>
-                  <option value="100">100 / стр.</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplyGtdImportModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyGtdImportTitle">
-          <div class="modal-card" style="width:min(560px,100%);max-width:560px">
-            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
-              <h3 id="supplyGtdImportTitle" class="no-margin">Добавить ГТД</h3>
-              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdImportModal()" aria-label="Закрыть">✕</button>
-            </div>
-            <div class="worker-form-grid">
-              <div class="wfg-field" style="grid-column:1 / -1">
-                <label class="wfg-label" for="supplyGtdNumberInput">Номер ГТД</label>
-                <input id="supplyGtdNumberInput" type="text" autocomplete="off"
-                       placeholder="10323010/250826/5101277" />
-                <span class="small" style="color:#64748b;margin-top:4px;display:block">
-                  Для PDF номер обязателен. Для XML УПД номер и дата берутся из файла.
-                </span>
-              </div>
-              <div class="wfg-field" style="grid-column:1 / -1">
-                <label class="wfg-label" for="supplyGtdNoteInput">Примечание</label>
-                <textarea id="supplyGtdNoteInput" class="textarea-compact" rows="3"
-                          placeholder="Необязательно: поставщик, партия, склад…"></textarea>
-              </div>
-              <div class="wfg-field" style="grid-column:1 / -1">
-                <label class="wfg-label" for="supplyGtdPdfInput">PDF ГТД или XML УПД</label>
-                <input id="supplyGtdPdfInput" type="file" accept="application/pdf,.pdf,application/xml,text/xml,.xml" multiple />
-                <span class="small" style="color:#64748b;margin-top:4px;display:block">
-                  PDF: декларация, дополнения или стикеры с КИ / Data Matrix.
-                  XML: титул продавца УПД из Диадока — из него берутся коды маркировки.
-                  PDF и XML в одной загрузке не смешиваются. Несколько XML дают отдельные строки списка.
-                  Крупные стикерные PDF (от ~150 стр., до 10 000) сканируются в фоне чанками — прогресс на кнопке.
-                </span>
-              </div>
-            </div>
-            <div id="supplyGtdImportErr" class="small" style="color:#b91c1c;margin-top:12px" hidden></div>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
-              <button type="button" class="secondary" onclick="closeSupplyGtdImportModal()">Отмена</button>
-              <button type="button" id="supplyGtdImportSubmitBtn" onclick="submitSupplyGtdImport()">Загрузить</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplyGtdEditModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyGtdEditTitle">
-          <div class="modal-card" style="width:min(560px,100%);max-width:560px">
-            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
-              <h3 id="supplyGtdEditTitle" class="no-margin">Редактировать ГТД</h3>
-              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdEditModal()" aria-label="Закрыть">✕</button>
-            </div>
-            <input type="hidden" id="supplyGtdEditId" value="" />
-            <div class="worker-form-grid">
-              <div class="wfg-field" style="grid-column:1 / -1">
-                <label class="wfg-label" for="supplyGtdEditNumberInput">Номер ГТД</label>
-                <input id="supplyGtdEditNumberInput" type="text" autocomplete="off"
-                       placeholder="10323010/250826/5101277" />
-              </div>
-              <div class="wfg-field">
-                <label class="wfg-label" for="supplyGtdEditWeightNetInput">Масса нетто (кг)</label>
-                <input id="supplyGtdEditWeightNetInput" type="text" inputmode="decimal" autocomplete="off"
-                       placeholder="18896.320" />
-              </div>
-              <div class="wfg-field">
-                <label class="wfg-label" for="supplyGtdEditWeightGrossInput">Масса брутто (кг)</label>
-                <input id="supplyGtdEditWeightGrossInput" type="text" inputmode="decimal" autocomplete="off"
-                       placeholder="18896.320" />
-              </div>
-              <div class="wfg-field" style="grid-column:1 / -1">
-                <label class="wfg-label" for="supplyGtdEditNoteInput">Примечание</label>
-                <textarea id="supplyGtdEditNoteInput" class="textarea-compact" rows="3"
-                          placeholder="Необязательно: поставщик, партия, склад…"></textarea>
-              </div>
-              <div class="wfg-field" style="grid-column:1 / -1">
-                <label class="wfg-label" for="supplyGtdEditPdfInput" id="supplyGtdEditFileLabel">Догрузить PDF с кодами</label>
-                <input id="supplyGtdEditPdfInput" type="file" accept="application/pdf,.pdf" multiple />
-                <span class="small" id="supplyGtdEditFileHint" style="color:#64748b;margin-top:4px;display:block">
-                  Необязательно. Новые КИЗ добавятся к этой ГТД; уже известные не затираются.
-                  Крупные PDF (до 10 000 стр.) — фоновое сканирование чанками с прогрессом.
-                  Массы можно указать вручную выше или они подставятся из ДТ при догрузке PDF.
-                </span>
-              </div>
-            </div>
-            <div id="supplyGtdEditErr" class="small" style="color:#b91c1c;margin-top:12px" hidden></div>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
-              <button type="button" class="secondary" onclick="closeSupplyGtdEditModal()">Отмена</button>
-              <button type="button" id="supplyGtdEditSubmitBtn" onclick="submitSupplyGtdEdit()">Сохранить</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplyGtdDeleteModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyGtdDeleteTitle">
-          <div class="modal-card" style="width:min(480px,100%);max-width:480px">
-            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
-              <h3 id="supplyGtdDeleteTitle" class="no-margin">Удалить ГТД?</h3>
-              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdDeleteModal()" aria-label="Закрыть">✕</button>
-            </div>
-            <input type="hidden" id="supplyGtdDeleteId" value="" />
-            <p id="supplyGtdDeleteBody" class="small" style="margin:0;color:#334155;line-height:1.5"></p>
-            <div id="supplyGtdDeleteErr" class="small" style="color:#b91c1c;margin-top:12px" hidden></div>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
-              <button type="button" class="secondary" onclick="closeSupplyGtdDeleteModal()">Отмена</button>
-              <button type="button" id="supplyGtdDeleteConfirmBtn"
-                      style="background:#b91c1c;border-color:#b91c1c;color:#fff"
-                      onclick="confirmSupplyGtdDelete()">Удалить</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplyGtdResultModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyGtdResultTitle">
-          <div class="modal-card" style="width:min(640px,100%);max-width:640px">
-            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
-              <h3 id="supplyGtdResultTitle" class="no-margin">Результат загрузки</h3>
-              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdResultModal()" aria-label="Закрыть">✕</button>
-            </div>
-            <div id="supplyGtdResultBody" class="wb-fbs-collect-mgt-result-body"></div>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
-              <button type="button" onclick="closeSupplyGtdResultModal()">Закрыть</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Настройки → ГТД → Работа с ЧЗ -->
-        <div id="supplyGtdChzModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyGtdChzTitle">
-          <div class="modal-card wb-fbs-kiz-circ-modal supply-gtd-chz-modal">
-            <div class="wb-fbs-kiz-circ-header">
-              <div class="wb-fbs-kiz-circ-title-row">
-                <div class="wb-fbs-kiz-circ-title-block">
-                  <h3 id="supplyGtdChzTitle" class="wb-fbs-kiz-circ-title">Работа с ЧЗ</h3>
-                  <p id="supplyGtdChzSubtitle" class="small" style="margin:4px 0 0;color:#64748b"></p>
-                </div>
-                <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdChzModal()" aria-label="Закрыть">✕</button>
-              </div>
-              <div class="wb-fbs-kiz-circ-actions">
-                <div class="wb-fbs-kiz-circ-action-btns">
-                  <button type="button" class="wb-fbs-kiz-circ-btn-primary" id="supplyGtdChzStatusBtn"
-                          onclick="runSupplyGtdChzCisStatus()">Выгрузить статусы из ЧЗ</button>
-                  <button type="button" class="secondary" id="supplyGtdChzWithdrawBtn"
-                          onclick="runSupplyGtdChzOp('withdraw')" disabled
-                          title="Только для КИЗ со статусом «В обороте»">Вывести из оборота</button>
-                  <button type="button" class="secondary" id="supplyGtdChzReturnBtn"
-                          onclick="runSupplyGtdChzOp('return')" disabled
-                          title="Только для КИЗ со статусом «Выведен»">Ввести в оборот</button>
-                  <button type="button" class="secondary" onclick="refreshSupplyGtdChzTable()">Обновить</button>
-                  <button type="button" class="secondary" id="supplyGtdChzLogBtn"
-                          onclick="openSupplyGtdChzLogModal()">Лог</button>
-                  <button
-                    type="button"
-                    id="supplyGtdChzExportBtn"
-                    class="secondary reviews-filter-icon-btn wb-fbs-kiz-circ-filter-icon-btn"
-                    title="Экспорт"
-                    aria-label="Экспорт"
-                    onclick="openSupplyChzExportModal('gtd')"
-                  >
-                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-                      <path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.17l2.59-2.58a1 1 0 1 1 1.41 1.42l-4.3 4.29a1 1 0 0 1-1.4 0l-4.3-4.29a1 1 0 1 1 1.41-1.42L11 13.17V4a1 1 0 0 1 1-1Zm-7 14a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z"/>
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    id="supplyGtdChzFiltersBtn"
-                    class="secondary reviews-filter-icon-btn wb-fbs-kiz-circ-filter-icon-btn"
-                    title="Фильтры"
-                    aria-label="Фильтры"
-                    aria-expanded="false"
-                    aria-controls="supplyGtdChzFilters"
-                    onclick="toggleSupplyGtdChzFiltersPanel()"
-                  >⛃</button>
-                </div>
-                <div class="wb-fbs-kiz-circ-meta">
-                  <span id="supplyGtdChzCounts" class="wb-fbs-kiz-circ-counts"></span>
-                  <span id="supplyGtdChzSelectedInfo" class="wb-fbs-kiz-circ-selected-info"></span>
-                </div>
-              </div>
-              <div class="wb-fbs-kiz-circ-filters hidden" id="supplyGtdChzFilters" hidden>
-                <div class="wb-fbs-kiz-circ-filter-controls">
-                  <label class="wb-fbs-kiz-circ-field" for="supplyGtdChzNameFilter">
-                    <span>Наименование</span>
-                    <select id="supplyGtdChzNameFilter" onchange="onSupplyGtdChzNameFilterChange()">
-                      <option value="">Все</option>
-                    </select>
-                  </label>
-                  <label class="wb-fbs-kiz-circ-field" for="supplyGtdChzOwnerFilter">
-                    <span>Владелец</span>
-                    <select id="supplyGtdChzOwnerFilter" onchange="onSupplyGtdChzOwnerFilterChange()">
-                      <option value="">Все</option>
-                    </select>
-                  </label>
-                  <label class="wb-fbs-kiz-circ-field wb-fbs-kiz-circ-search-field" for="supplyGtdChzSearch">
-                    <span>Поиск</span>
-                    <input type="search" id="supplyGtdChzSearch" placeholder="КИЗ, GTIN, название…" autocomplete="off"
-                           oninput="onSupplyGtdChzSearchInput()" />
-                  </label>
-                  <button type="button" class="secondary wb-fbs-kiz-circ-reset-btn" onclick="resetSupplyGtdChzFilters()">Сбросить</button>
-                </div>
-                <div class="wb-fbs-kiz-circ-filter-block">
-                  <span class="wb-fbs-kiz-circ-filter-label">Статус КИЗ</span>
-                  <div class="wb-fbs-kiz-circ-status-chips" id="supplyGtdChzStatusChips" role="group" aria-label="Статусы КИЗ">
-                    <button type="button" class="wb-fbs-kiz-circ-chip is-active" data-kind="" onclick="setSupplyGtdChzKindFilter('')">Все</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="in_circulation" onclick="setSupplyGtdChzKindFilter('in_circulation')">В обороте</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="withdrawn" onclick="setSupplyGtdChzKindFilter('withdrawn')">Выведен</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="transferred" onclick="setSupplyGtdChzKindFilter('transferred')">Передан</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="unchecked" onclick="setSupplyGtdChzKindFilter('unchecked')">Не проверен</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="error" onclick="setSupplyGtdChzKindFilter('error')">Ошибка</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="wb-fbs-kiz-circ-body">
-              <div class="table-wrap wb-fbs-kiz-circ-table-wrap">
-                <table class="wb-fbs-kiz-circ-table" id="supplyGtdChzTable" aria-label="КИЗ ГТД">
-                  <colgroup id="supplyGtdChzColgroup">
-                    <col data-col="check" style="width:44px" />
-                    <col data-col="kiz" style="width:160px" />
-                    <col data-col="name" style="width:220px" />
-                    <col data-col="gtin" style="width:140px" />
-                    <col data-col="status" style="width:140px" />
-                    <col data-col="owner" style="width:180px" />
-                    <col data-col="doc" style="width:160px" />
-                    <col data-col="error" style="width:200px" />
-                    <col data-col="updated" style="width:140px" />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th class="wb-fbs-kiz-circ-check-col" data-col="check" scope="col">
-                        <input type="checkbox" id="supplyGtdChzSelectAll"
-                               title="Выделить все видимые"
-                               onchange="toggleSupplyGtdChzSelectAll(this.checked)"
-                               aria-label="Выделить все видимые" />
-                      </th>
-                      <th data-col="kiz">КИЗ<span class="col-resize-handle"></span></th>
-                      <th data-col="name">Наименование<span class="col-resize-handle"></span></th>
-                      <th data-col="gtin">GTIN<span class="col-resize-handle"></span></th>
-                      <th data-col="status">Статус КИЗ<span class="col-resize-handle"></span></th>
-                      <th data-col="owner">Владелец<span class="col-resize-handle"></span></th>
-                      <th data-col="doc">Документ ЧЗ<span class="col-resize-handle"></span></th>
-                      <th data-col="error">Ошибка<span class="col-resize-handle"></span></th>
-                      <th data-col="updated">Обновлён<span class="col-resize-handle"></span></th>
-                    </tr>
-                  </thead>
-                  <tbody id="supplyGtdChzTbody"></tbody>
-                </table>
-              </div>
-              <div class="wb-fbs-kiz-circ-load-more-wrap" id="supplyGtdChzLoadMoreWrap" hidden>
-                <button type="button" class="secondary" id="supplyGtdChzLoadMoreBtn" hidden
-                        onclick="loadMoreSupplyGtdChz()">Ещё</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplyGtdChzLogModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyGtdChzLogTitle">
-          <div class="modal-card" style="width:min(720px,100%);max-width:720px">
-            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
-              <h4 id="supplyGtdChzLogTitle" class="no-margin">Лог — Работа с ЧЗ</h4>
-              <button type="button" class="icon-btn secondary" onclick="closeSupplyGtdChzLogModal()" aria-label="Закрыть">✕</button>
-            </div>
-            <div id="supplyGtdChzLogProgress" class="supply-gtd-chz-log-progress hidden" aria-live="polite">
-              <div id="supplyGtdChzLogProgressText" class="supply-gtd-chz-log-progress-text">—</div>
-              <div class="supply-gtd-chz-log-progress-track" aria-hidden="true">
-                <div id="supplyGtdChzLogProgressBar" class="supply-gtd-chz-log-progress-bar" style="width:0%"></div>
-              </div>
-            </div>
-            <pre id="supplyGtdChzLogBody" class="wb-fbs-kiz-circ-log-pre" style="max-height:min(60vh,480px);overflow:auto;margin:0;white-space:pre-wrap;font-size:13px;line-height:1.45"></pre>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
-              <button type="button" onclick="closeSupplyGtdChzLogModal()">Закрыть</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Настройки → Маркировка и ГТД → Работа с ЧЗ (весь кабинет) -->
-        <div id="supplyChzCabinetModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyChzCabTitle">
-          <div class="modal-card wb-fbs-kiz-circ-modal supply-gtd-chz-modal">
-            <div class="wb-fbs-kiz-circ-header">
-              <div class="wb-fbs-kiz-circ-title-row">
-                <div class="wb-fbs-kiz-circ-title-block">
-                  <h3 id="supplyChzCabTitle" class="wb-fbs-kiz-circ-title">Работа с ЧЗ</h3>
-                  <p id="supplyChzCabSubtitle" class="small" style="margin:4px 0 0;color:#64748b">Все коды кабинета ЧЗ</p>
-                </div>
-                <button type="button" class="icon-btn secondary" onclick="closeSupplyChzCabinetModal()" aria-label="Закрыть">✕</button>
-              </div>
-              <div class="wb-fbs-kiz-circ-actions">
-                <div class="wb-fbs-kiz-circ-dates" role="group" aria-label="Интервал выгрузки">
-                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabDateFrom">
-                    <span>С</span>
-                    <input type="date" id="supplyChzCabDateFrom" />
-                  </label>
-                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabDateTo">
-                    <span>По</span>
-                    <input type="date" id="supplyChzCabDateTo" />
-                  </label>
-                </div>
-                <div class="wb-fbs-kiz-circ-action-btns">
-                  <button type="button" class="wb-fbs-kiz-circ-btn-primary" id="supplyChzCabExportBtn"
-                          onclick="runSupplyChzCabinetExport()">Выгрузить коды маркировки</button>
-                  <button type="button" class="secondary" id="supplyChzCabStatusBtn"
-                          onclick="runSupplyChzCabinetCisStatus()">Выгрузить статусы из ЧЗ</button>
-                  <button type="button" class="secondary" id="supplyChzCabWithdrawBtn"
-                          onclick="runSupplyChzCabinetOp('withdraw')" disabled
-                          title="Только для КИЗ со статусом «В обороте»">Вывести из оборота</button>
-                  <button type="button" class="secondary" id="supplyChzCabReturnBtn"
-                          onclick="runSupplyChzCabinetOp('return')" disabled
-                          title="Только для КИЗ со статусом «Выведен»">Ввести в оборот</button>
-                  <button type="button" class="secondary" onclick="refreshSupplyChzCabinetTable()">Обновить</button>
-                  <button type="button" class="secondary" id="supplyChzCabLogBtn"
-                          onclick="openSupplyChzCabinetLogModal()">Лог</button>
-                  <button
-                    type="button"
-                    id="supplyChzCabFileExportBtn"
-                    class="secondary reviews-filter-icon-btn wb-fbs-kiz-circ-filter-icon-btn"
-                    title="Экспорт"
-                    aria-label="Экспорт"
-                    onclick="openSupplyChzExportModal('cabinet')"
-                  >
-                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-                      <path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.17l2.59-2.58a1 1 0 1 1 1.41 1.42l-4.3 4.29a1 1 0 0 1-1.4 0l-4.3-4.29a1 1 0 1 1 1.41-1.42L11 13.17V4a1 1 0 0 1 1-1Zm-7 14a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z"/>
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    id="supplyChzCabFiltersBtn"
-                    class="secondary reviews-filter-icon-btn wb-fbs-kiz-circ-filter-icon-btn"
-                    title="Фильтры"
-                    aria-label="Фильтры"
-                    aria-expanded="false"
-                    aria-controls="supplyChzCabFilters"
-                    onclick="toggleSupplyChzCabinetFiltersPanel()"
-                  >⛃</button>
-                </div>
-                <div class="wb-fbs-kiz-circ-meta">
-                  <span id="supplyChzCabCounts" class="wb-fbs-kiz-circ-counts"></span>
-                  <span id="supplyChzCabSelectedInfo" class="wb-fbs-kiz-circ-selected-info"></span>
-                </div>
-              </div>
-              <div class="wb-fbs-kiz-circ-filters hidden" id="supplyChzCabFilters" hidden>
-                <div class="wb-fbs-kiz-circ-filter-controls">
-                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabCreatedFrom">
-                    <span>Создан с</span>
-                    <input type="date" id="supplyChzCabCreatedFrom" onchange="onSupplyChzCabinetCreatedDateChange()" />
-                  </label>
-                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabCreatedTo">
-                    <span>по</span>
-                    <input type="date" id="supplyChzCabCreatedTo" onchange="onSupplyChzCabinetCreatedDateChange()" />
-                  </label>
-                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabNameFilter">
-                    <span>Наименование</span>
-                    <select id="supplyChzCabNameFilter" onchange="onSupplyChzCabinetNameFilterChange()">
-                      <option value="">Все</option>
-                    </select>
-                  </label>
-                  <label class="wb-fbs-kiz-circ-field" for="supplyChzCabOwnerFilter">
-                    <span>Владелец</span>
-                    <select id="supplyChzCabOwnerFilter" onchange="onSupplyChzCabinetOwnerFilterChange()">
-                      <option value="">Все</option>
-                    </select>
-                  </label>
-                  <label class="wb-fbs-kiz-circ-field wb-fbs-kiz-circ-search-field" for="supplyChzCabSearch">
-                    <span>Поиск</span>
-                    <input type="search" id="supplyChzCabSearch" placeholder="КИЗ, GTIN, название…" autocomplete="off"
-                           oninput="onSupplyChzCabinetSearchInput()" />
-                  </label>
-                  <button type="button" class="secondary wb-fbs-kiz-circ-reset-btn" onclick="resetSupplyChzCabinetFilters()">Сбросить</button>
-                </div>
-                <div class="wb-fbs-kiz-circ-filter-block">
-                  <span class="wb-fbs-kiz-circ-filter-label">Статус КИЗ</span>
-                  <div class="wb-fbs-kiz-circ-status-chips" id="supplyChzCabStatusChips" role="group" aria-label="Статусы КИЗ">
-                    <button type="button" class="wb-fbs-kiz-circ-chip is-active" data-kind="" onclick="setSupplyChzCabinetKindFilter('')">Все</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="in_circulation" onclick="setSupplyChzCabinetKindFilter('in_circulation')">В обороте</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="withdrawn" onclick="setSupplyChzCabinetKindFilter('withdrawn')">Выведен</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="transferred" onclick="setSupplyChzCabinetKindFilter('transferred')">Передан</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="cancelled" onclick="setSupplyChzCabinetKindFilter('cancelled')">Отменён</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="unchecked" onclick="setSupplyChzCabinetKindFilter('unchecked')">Не проверен</button>
-                    <button type="button" class="wb-fbs-kiz-circ-chip" data-kind="error" onclick="setSupplyChzCabinetKindFilter('error')">Ошибка</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="wb-fbs-kiz-circ-body">
-              <div class="table-wrap wb-fbs-kiz-circ-table-wrap">
-                <table class="wb-fbs-kiz-circ-table" id="supplyChzCabTable" aria-label="КИЗ кабинета ЧЗ">
-                  <colgroup id="supplyChzCabColgroup">
-                    <col data-col="check" style="width:44px" />
-                    <col data-col="kiz" style="width:160px" />
-                    <col data-col="name" style="width:220px" />
-                    <col data-col="gtin" style="width:140px" />
-                    <col data-col="status" style="width:140px" />
-                    <col data-col="owner" style="width:180px" />
-                    <col data-col="doc" style="width:160px" />
-                    <col data-col="error" style="width:200px" />
-                    <col data-col="updated" style="width:140px" />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th class="wb-fbs-kiz-circ-check-col" data-col="check" scope="col">
-                        <input type="checkbox" id="supplyChzCabSelectAll"
-                               title="Выделить все видимые"
-                               onchange="toggleSupplyChzCabinetSelectAll(this.checked)"
-                               aria-label="Выделить все видимые" />
-                      </th>
-                      <th data-col="kiz">КИЗ<span class="col-resize-handle"></span></th>
-                      <th data-col="name">Наименование<span class="col-resize-handle"></span></th>
-                      <th data-col="gtin">GTIN<span class="col-resize-handle"></span></th>
-                      <th data-col="status">Статус КИЗ<span class="col-resize-handle"></span></th>
-                      <th data-col="owner">Владелец<span class="col-resize-handle"></span></th>
-                      <th data-col="doc">Документ ЧЗ<span class="col-resize-handle"></span></th>
-                      <th data-col="error">Ошибка<span class="col-resize-handle"></span></th>
-                      <th data-col="updated">Обновлён<span class="col-resize-handle"></span></th>
-                    </tr>
-                  </thead>
-                  <tbody id="supplyChzCabTbody"></tbody>
-                </table>
-              </div>
-              <div class="wb-fbs-kiz-circ-load-more-wrap" id="supplyChzCabLoadMoreWrap" hidden>
-                <button type="button" class="secondary" id="supplyChzCabLoadMoreBtn" hidden
-                        onclick="loadMoreSupplyChzCabinet()">Ещё</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplyChzCabLogModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyChzCabLogTitle">
-          <div class="modal-card" style="width:min(720px,100%);max-width:720px">
-            <div class="row row-between" style="margin-bottom:16px;align-items:flex-start;gap:12px">
-              <h4 id="supplyChzCabLogTitle" class="no-margin">Лог — Работа с ЧЗ</h4>
-              <button type="button" class="icon-btn secondary" onclick="closeSupplyChzCabinetLogModal()" aria-label="Закрыть">✕</button>
-            </div>
-            <div id="supplyChzCabLogProgress" class="supply-gtd-chz-log-progress hidden" aria-live="polite">
-              <div id="supplyChzCabLogProgressText" class="supply-gtd-chz-log-progress-text">—</div>
-              <div class="supply-gtd-chz-log-progress-track" aria-hidden="true">
-                <div id="supplyChzCabLogProgressBar" class="supply-gtd-chz-log-progress-bar" style="width:0%"></div>
-              </div>
-            </div>
-            <pre id="supplyChzCabLogBody" class="wb-fbs-kiz-circ-log-pre" style="max-height:min(60vh,480px);overflow:auto;margin:0;white-space:pre-wrap;font-size:13px;line-height:1.45"></pre>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
-              <button type="button" onclick="closeSupplyChzCabinetLogModal()">Закрыть</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="supplyChzExportModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-             aria-labelledby="supplyChzExportTitle" onclick="if(event.target===this)closeSupplyChzExportModal()">
-          <div class="modal-card supply-chz-export-card">
-            <div class="row row-between" style="margin-bottom:12px;align-items:flex-start;gap:12px">
-              <h4 id="supplyChzExportTitle" class="no-margin">Экспорт</h4>
-              <button type="button" class="icon-btn secondary" onclick="closeSupplyChzExportModal()" aria-label="Закрыть">✕</button>
-            </div>
-            <p id="supplyChzExportHint" class="small" style="margin:0 0 16px;color:#64748b">
-              Выгружаются коды после фильтра. Если отмечены чекбоксы — только выделенные.
-            </p>
-            <div class="supply-chz-export-actions">
-              <button type="button" class="wb-fbs-kiz-circ-btn-primary" onclick="confirmSupplyChzExport('txt')">TXT — только коды</button>
-              <button type="button" class="secondary" onclick="confirmSupplyChzExport('xlsx')">Excel — таблица</button>
-            </div>
-            <div class="row" style="margin-top:16px;gap:8px;justify-content:flex-end">
-              <button type="button" class="secondary" onclick="closeSupplyChzExportModal()">Отмена</button>
             </div>
           </div>
         </div>
@@ -9966,7 +10038,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=815"></script>
+  <script src="/static/app.js?v=817"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

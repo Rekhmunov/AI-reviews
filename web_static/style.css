@@ -6405,53 +6405,81 @@ button.certs-ik-line.is-due:focus-visible {
   background: #f8fafc;
   text-align: right;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-selection-summary {
+#section-supplies-marking,
+#section-supplies-marking #supplies-marking-pane-gtd,
+#section-supplies-marking #supplies-marking-pane-orders,
+#section-supplies-marking #supplies-marking-pane-orders .panel {
+  max-width: 100%;
+  min-width: 0;
+}
+#section-supplies-marking #supplies-marking-pane-orders .table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+#supplyOrderChzTable {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+}
+#supplyOrderChzTable th,
+#supplyOrderChzTable td {
+  white-space: nowrap;
+  vertical-align: top;
+  overflow: visible;
+}
+#supplyOrderChzTable td:nth-child(7) {
+  white-space: normal;
+  min-width: 180px;
+  max-width: 280px;
+}
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-selection-summary {
   color: #334155;
   white-space: nowrap;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-footer {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-footer {
   margin-top: 0;
   border-top: 1px solid #e2e8f0;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row {
   cursor: pointer;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row.is-selected {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row.is-selected {
   background: #eff6ff;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row.is-selected:hover {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table tbody tr.supply-gtd-row.is-selected:hover {
   background: #dbeafe;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table-wrap {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table-wrap {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table {
   width: max-content;
   min-width: 100%;
   table-layout: fixed;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th {
   position: relative;
   user-select: none;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th.supply-gtd-sortable {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th.supply-gtd-sortable {
   cursor: pointer;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th.supply-gtd-sortable:hover {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th.supply-gtd-sortable:hover {
   color: #334155;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th.supply-gtd-sort-active {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th.supply-gtd-sort-active {
   color: #0f172a;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th .supply-gtd-sort-ind {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th .supply-gtd-sort-ind {
   display: inline-block;
   margin-left: 4px;
   font-size: 10px;
   opacity: 0.85;
   vertical-align: middle;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th .col-resize-handle {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th .col-resize-handle {
   position: absolute;
   top: 0;
   right: 0;
@@ -6460,14 +6488,14 @@ button.certs-ik-line.is-due:focus-visible {
   cursor: col-resize;
   z-index: 2;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th .col-resize-handle:hover,
-#section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th .col-resize-handle.dragging,
-body.is-col-resizing #section-supplies-settings #supplies-settings-pane-gtd .supply-gtd-table thead th .col-resize-handle {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th .col-resize-handle:hover,
+#section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th .col-resize-handle.dragging,
+body.is-col-resizing #section-supplies-marking #supplies-marking-pane-gtd .supply-gtd-table thead th .col-resize-handle {
   background: #2563eb;
   opacity: 0.45;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-sources-table th.sst-actions-col,
-#section-supplies-settings #supplies-settings-pane-gtd .supply-sources-table td:last-child:not([colspan]) {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-sources-table th.sst-actions-col,
+#section-supplies-marking #supplies-marking-pane-gtd .supply-sources-table td:last-child:not([colspan]) {
   width: auto;
   min-width: 56px;
   max-width: none;
@@ -6477,19 +6505,19 @@ body.is-col-resizing #section-supplies-settings #supplies-settings-pane-gtd .sup
   word-break: normal;
   vertical-align: middle;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-sources-table .sst-edit-actions .small-btn:not(.icon-btn) {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-sources-table .sst-edit-actions .small-btn:not(.icon-btn) {
   white-space: nowrap;
   width: auto;
   height: auto;
   min-height: 32px;
   padding: 6px 10px;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-sources-table .sst-edit-actions {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-sources-table .sst-edit-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
   row-gap: 4px;
 }
-#section-supplies-settings #supplies-settings-pane-gtd .supply-sources-table .sst-edit-actions .small-btn.icon-btn {
+#section-supplies-marking #supplies-marking-pane-gtd .supply-sources-table .sst-edit-actions .small-btn.icon-btn {
   min-width: 32px;
   min-height: 32px;
   width: 32px;
