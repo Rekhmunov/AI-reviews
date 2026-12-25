@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Рабочий кабинет</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/style.css?v=510" />
+  <link rel="stylesheet" href="/static/style.css?v=511" />
 </head>
 <body class="{{BODY_FEATURE_CLASSES}}">
   <div class="mobile-topbar">
@@ -2405,7 +2405,7 @@
                             aria-haspopup="menu"
                             aria-expanded="false"
                             aria-controls="wbFbsMoveDeliveryMenu"
-                            hidden>
+                            >
                       <svg width="12" height="8" viewBox="0 0 12 8" fill="none" aria-hidden="true">
                         <path d="M1 1.5L6 6.5L11 1.5" stroke="currentColor" stroke-width="1.8"
                               stroke-linecap="round" stroke-linejoin="round"/>
@@ -2413,8 +2413,8 @@
                     </button>
                     <div id="wbFbsMoveDeliveryMenu" class="wb-fbs-picking-menu" role="menu" hidden>
                       <button type="button" class="wb-fbs-picking-menu-item" role="menuitem"
-                              onclick="moveWbFbsSupplyToDeliveryNoStock()">
-                        Перенести в доставляются без списания
+                              onclick="openWbFbsDeliverWbModal()">
+                        Перенести в доставку на WB
                       </button>
                     </div>
                   </div>
@@ -2495,6 +2495,54 @@
                       onclick="confirmWbFbsMoveDelivery()">Перенести</button>
               <button type="button" class="ozon-fbs-ship-all-btn" id="wbFbsMoveDeliveryOkBtn" hidden
                       onclick="closeWbFbsMoveDeliveryModal()">Закрыть</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="wbFbsDeliverWbModal" class="modal-overlay hidden" role="dialog" aria-modal="true"
+             aria-labelledby="wbFbsDeliverWbTitle"
+             onclick="if(event.target===this)closeWbFbsDeliverWbModal()">
+          <div class="modal-card wb-fbs-deliver-modal">
+            <div class="wb-fbs-deliver-header">
+              <h3 id="wbFbsDeliverWbTitle" class="wb-fbs-deliver-title">Перенести в доставку на WB</h3>
+              <button type="button" class="icon-btn secondary" onclick="closeWbFbsDeliverWbModal()" aria-label="Закрыть">✕</button>
+            </div>
+            <div class="wb-fbs-deliver-body">
+              <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbDate">Дата отгрузки
+                <input id="wbFbsDeliverWbDate" type="date" />
+              </label>
+              <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbCity">Город отгрузки
+                <input id="wbFbsDeliverWbCity" type="text" placeholder="Москва" autocomplete="address-level2" />
+              </label>
+              <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbOfficeType">Тип пункта
+                <select id="wbFbsDeliverWbOfficeType">
+                  <option value="sc">Сортировочный центр</option>
+                  <option value="sw">Склад</option>
+                  <option value="pp">Пункт выдачи</option>
+                  <option value="pfc">Партнёрский фулфилмент</option>
+                  <option value="gpp">Пункт приёма</option>
+                </select>
+              </label>
+              <button type="button" class="secondary" onclick="loadWbFbsDeliverWbPoints()">Показать пункты отгрузки</button>
+              <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbPoint">Пункт отгрузки
+                <select id="wbFbsDeliverWbPoint"><option value="">Сначала загрузите пункты</option></select>
+              </label>
+              <fieldset class="wb-fbs-deliver-types">
+                <legend>Способ доставки</legend>
+                <label><input type="radio" name="wbFbsDeliverWbType" value="selfShipping" checked onchange="syncWbFbsDeliverWbType()" /> Везём сами</label>
+                <label><input type="radio" name="wbFbsDeliverWbType" value="transportCompany" onchange="syncWbFbsDeliverWbType()" /> Транспортная компания</label>
+              </fieldset>
+              <div id="wbFbsDeliverWbWaybillBox" hidden>
+                <label class="wb-fbs-deliver-field" for="wbFbsDeliverWbWaybill">УИД ТРН
+                  <input id="wbFbsDeliverWbWaybill" type="text" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000" />
+                </label>
+                <button type="button" class="secondary" onclick="loadWbFbsDeliverWbWaybill()">Получить УИД ТРН из ЭДО</button>
+              </div>
+              <p id="wbFbsDeliverWbInfo" class="wb-fbs-deliver-info"></p>
+            </div>
+            <div class="wb-fbs-deliver-footer">
+              <button type="button" class="secondary" onclick="closeWbFbsDeliverWbModal()">Отмена</button>
+              <button type="button" id="wbFbsDeliverWbSubmitBtn" class="wb-fbs-deliver-submit" onclick="submitWbFbsDeliverWb()">Передать в доставку</button>
             </div>
           </div>
         </div>
@@ -10127,7 +10175,7 @@
 
   <script src="/static/ozon_fbs.js?v=236"></script>
   <script src="/static/ozon_fbs_container_bind.js?v=38"></script>
-  <script src="/static/app.js?v=823"></script>
+  <script src="/static/app.js?v=824"></script>
   <script src="/static/wb_fbs_pvz_returns.js?v=19"></script>
   <script src="/static/ozon_fbs_pvz_returns.js?v=2"></script>
 </body>

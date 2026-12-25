@@ -762,6 +762,56 @@ class WbFbsClient:
         data = self._request("GET", f"/api/v3/supplies/{supply_id}")
         return data if isinstance(data, dict) else {}
 
+    def get_shipping_points(
+        self,
+        supply_id: str,
+        *,
+        city: str,
+        office_type: str,
+        shipping_dt: str = "",
+    ) -> list[dict[str, Any]]:
+        sid = str(supply_id or "").strip()
+        params: dict[str, object] = {
+            "city": str(city or "").strip(),
+            "officeType": str(office_type or "").strip(),
+        }
+        if str(shipping_dt or "").strip():
+            params["shippingDt"] = str(shipping_dt).strip()
+        data = self._request(
+            "GET",
+            f"/api/marketplace/v3/fbs/supplies/{sid}/shipping-points",
+            params=params,
+        )
+        rows = data.get("shippingPoints") if isinstance(data, dict) else None
+        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+    def set_shipping_method(self, item: dict[str, Any]) -> dict[str, Any]:
+        data = self._request(
+            "PATCH",
+            "/api/marketplace/v3/fbs/supplies/shipping-method",
+            body={"data": [item]},
+        )
+        return data if isinstance(data, dict) else {}
+
+    def set_supply_waybill(self, supply_id: str, waybill_uuid: str) -> dict[str, Any]:
+        data = self._request(
+            "PATCH",
+            "/api/marketplace/v3/fbs/supplies/waybill",
+            body={"data": [{"supplyId": supply_id, "waybillUuid": waybill_uuid}]},
+        )
+        return data if isinstance(data, dict) else {}
+
+    def get_waybill_status(self, supply_id: str) -> dict[str, Any]:
+        data = self._request(
+            "POST",
+            "/api/marketplace/v3/fbs/supplies/waybill/status",
+            body={"supplyIds": [supply_id]},
+        )
+        return data if isinstance(data, dict) else {}
+
+    def deliver_supply(self, supply_id: str) -> None:
+        self._request("PATCH", f"/api/v3/supplies/{supply_id}/deliver")
+
     def get_supply_barcode(self, supply_id: str, *, sticker_type: str = "png") -> bytes:
         payload, _headers, _status = self._request(
             "GET",

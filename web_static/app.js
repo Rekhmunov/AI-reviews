@@ -39282,10 +39282,7 @@ function _wbFbsSyncMoveDeliveryOwnerMenu() {
   const moveBtn = document.getElementById("wbFbsSupplyDetailMoveDeliveryBtn");
   const wrap = document.getElementById("wbFbsMoveDeliveryGateWrap");
   const moveVisible = !!(moveBtn && !moveBtn.hidden && !(wrap && wrap.hidden));
-  const show =
-    typeof isTenantOwner === "function"
-    && isTenantOwner()
-    && moveVisible;
+  const show = moveVisible;
   caret.hidden = !show;
   caret.style.display = show ? "" : "none";
   if (!show) closeWbFbsMoveDeliveryMenu();
@@ -39303,7 +39300,6 @@ function toggleWbFbsMoveDeliveryMenu(event) {
     event.preventDefault();
     event.stopPropagation();
   }
-  if (typeof isTenantOwner !== "function" || !isTenantOwner()) return;
   const caret = document.getElementById("wbFbsMoveDeliveryMenuBtn");
   if (caret && (caret.hidden || caret.getAttribute("aria-disabled") === "true")) return;
   if (!_wbFbsCanMoveToDelivery()) {
@@ -39640,6 +39636,155 @@ async function confirmWbFbsMoveDelivery() {
   }
 }
 window.confirmWbFbsMoveDelivery = confirmWbFbsMoveDelivery;
+
+function _wbFbsDeliverWbDetail(data, fallback) {
+  const detail = data && data.detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return detail.map((item) => (item && item.msg) || String(item)).join("; ");
+  }
+  return fallback;
+}
+
+function _wbFbsDeliverWbSetInfo(text, kind) {
+  const el = document.getElementById("wbFbsDeliverWbInfo");
+  if (!el) return;
+  el.textContent = text || "";
+  el.classList.toggle("is-error", kind === "error");
+}
+
+function closeWbFbsDeliverWbModal() {
+  document.getElementById("wbFbsDeliverWbModal")?.classList.add("hidden");
+}
+window.closeWbFbsDeliverWbModal = closeWbFbsDeliverWbModal;
+
+function syncWbFbsDeliverWbType() {
+  const type = document.querySelector('input[name="wbFbsDeliverWbType"]:checked')?.value || "selfShipping";
+  const box = document.getElementById("wbFbsDeliverWbWaybillBox");
+  if (box) box.hidden = type !== "transportCompany";
+}
+window.syncWbFbsDeliverWbType = syncWbFbsDeliverWbType;
+
+function openWbFbsDeliverWbModal() {
+  closeWbFbsMoveDeliveryMenu();
+  if (!_wbFbsCanMoveToDelivery()) {
+    _wbFbsSyncMoveDeliveryBtn();
+    return;
+  }
+  const dateEl = document.getElementById("wbFbsDeliverWbDate");
+  if (dateEl && !dateEl.value) {
+    const now = new Date();
+    dateEl.value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }
+  const self = document.querySelector('input[name="wbFbsDeliverWbType"][value="selfShipping"]');
+  if (self) self.checked = true;
+  syncWbFbsDeliverWbType();
+  _wbFbsDeliverWbSetInfo("");
+  document.getElementById("wbFbsDeliverWbModal")?.classList.remove("hidden");
+}
+window.openWbFbsDeliverWbModal = openWbFbsDeliverWbModal;
+
+async function loadWbFbsDeliverWbPoints() {
+  const sid = String(wbFbsDetailState.supplyId || "").trim();
+  const sourceId = wbFbsState.sourceId;
+  const city = String(document.getElementById("wbFbsDeliverWbCity")?.value || "").trim();
+  const officeType = String(document.getElementById("wbFbsDeliverWbOfficeType")?.value || "").trim();
+  const shippingDt = String(document.getElementById("wbFbsDeliverWbDate")?.value || "").trim();
+  const select = document.getElementById("wbFbsDeliverWbPoint");
+  _wbFbsDeliverWbSetInfo("Загружаем пункты отгрузки…");
+  try {
+    const q = new URLSearchParams({
+      source_id: String(sourceId),
+      city,
+      office_type: officeType,
+      shipping_dt: shippingDt,
+    });
+    const res = await fetch(`/api/wb-fbs/supplies/${encodeURIComponent(sid)}/shipping-points?${q}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(_wbFbsDeliverWbDetail(data, "Не удалось получить пункты отгрузки"));
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (!select) return;
+    const available = items.filter((item) => item && item.available !== false);
+    select.innerHTML = available.length
+      ? available.map((item) => {
+          const label = [item.name, item.address].filter(Boolean).join(" · ");
+          return `<option value="${esc(item.id)}">${esc(label || item.id)}</option>`;
+        }).join("")
+      : `<option value="">Доступных пунктов нет</option>`;
+    _wbFbsDeliverWbSetInfo(available.length ? `Пунктов: ${available.length}` : "На эту дату доступных пунктов нет");
+  } catch (err) {
+    _wbFbsDeliverWbSetInfo(err.message || String(err), "error");
+  }
+}
+window.loadWbFbsDeliverWbPoints = loadWbFbsDeliverWbPoints;
+
+async function loadWbFbsDeliverWbWaybill() {
+  const sid = String(wbFbsDetailState.supplyId || "").trim();
+  const sourceId = wbFbsState.sourceId;
+  _wbFbsDeliverWbSetInfo("Запрашиваем УИД ТРН в ЭДО…");
+  try {
+    const q = new URLSearchParams({ source_id: String(sourceId) });
+    const res = await fetch(`/api/wb-fbs/supplies/${encodeURIComponent(sid)}/etrn-uid?${q}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(_wbFbsDeliverWbDetail(data, "Не удалось получить УИД ТРН"));
+    if (data.waybill_uuid) {
+      const input = document.getElementById("wbFbsDeliverWbWaybill");
+      if (input) input.value = data.waybill_uuid;
+      _wbFbsDeliverWbSetInfo("УИД ТРН подставлен из ЭДО");
+      return;
+    }
+    if (!data.ttn_record_id) {
+      _wbFbsDeliverWbSetInfo(data.detail || "Сначала сформируйте ТН для этой поставки", "error");
+      await wbFbsFormTtn(sid, Number(sourceId));
+      return;
+    }
+    if (!data.sent) {
+      _wbFbsDeliverWbSetInfo("ЭТрН ещё не отправлена. Откроется подпись и отправка в Диадок.");
+      await openWbFbsEtrnDiadocSend(Number(data.ttn_record_id), Number(sourceId));
+      return;
+    }
+    _wbFbsDeliverWbSetInfo(data.detail || "УИД ТРН пока нет", "error");
+  } catch (err) {
+    _wbFbsDeliverWbSetInfo(err.message || String(err), "error");
+  }
+}
+window.loadWbFbsDeliverWbWaybill = loadWbFbsDeliverWbWaybill;
+
+async function submitWbFbsDeliverWb() {
+  const sid = String(wbFbsDetailState.supplyId || "").trim();
+  const sourceId = wbFbsState.sourceId;
+  const btn = document.getElementById("wbFbsDeliverWbSubmitBtn");
+  const shippingType = document.querySelector('input[name="wbFbsDeliverWbType"]:checked')?.value || "";
+  if (btn) btn.disabled = true;
+  _wbFbsDeliverWbSetInfo("Передаём поставку в доставку на WB…");
+  try {
+    const res = await fetch(
+      `/api/wb-fbs/supplies/${encodeURIComponent(sid)}/deliver-wb?source_id=${encodeURIComponent(sourceId)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...jsonHeaders() },
+        body: JSON.stringify({
+          shipping_dt: document.getElementById("wbFbsDeliverWbDate")?.value || "",
+          shipping_point_id: Number(document.getElementById("wbFbsDeliverWbPoint")?.value || 0),
+          shipping_type: shippingType,
+          office_type: document.getElementById("wbFbsDeliverWbOfficeType")?.value || "",
+          waybill_uuid: document.getElementById("wbFbsDeliverWbWaybill")?.value || "",
+        }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(_wbFbsDeliverWbDetail(data, "WB не принял передачу в доставку"));
+    closeWbFbsDeliverWbModal();
+    closeWbFbsSupplyDetailModal();
+    setWbFbsTab("delivery");
+    if (typeof showSyncInfo === "function") showSyncInfo(data.message || "Поставка передана в доставку на WB", "ok");
+  } catch (err) {
+    _wbFbsDeliverWbSetInfo(err.message || String(err), "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+window.submitWbFbsDeliverWb = submitWbFbsDeliverWb;
 
 function _wbFbsSyncPortalBtn() {
   const btn = document.getElementById("wbFbsSupplyDetailPortalBtn");

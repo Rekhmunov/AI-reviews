@@ -12570,6 +12570,142 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    @app.get("/api/wb-fbs/supplies/{supply_id}/shipping-points")
+    def wb_fbs_supply_shipping_points(
+        request: Request,
+        supply_id: str,
+        source_id: int,
+        city: str,
+        office_type: str,
+        shipping_dt: str = "",
+    ) -> dict[str, object]:
+        from . import wb_fbs_deliver as wb_deliver
+
+        user = _require_user(request)
+        if not _can_view_wb_fbs(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_id = _supply_owner_id(user)
+        api_key = _wb_fbs_source_key(owner_id, int(source_id))
+        client = wb_fbs_mod.WbFbsClient(api_key)
+        try:
+            supply = client.get_supply(str(supply_id or "").strip())
+            points = wb_deliver.shipping_points(
+                client,
+                supply_id=str(supply_id or "").strip(),
+                city=city,
+                office_type=office_type,
+                shipping_dt=shipping_dt,
+                cargo_type=int(supply.get("cargoType") or 0),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"items": points, "cargo_type": int(supply.get("cargoType") or 0)}
+
+    @app.get("/api/wb-fbs/supplies/{supply_id}/etrn-uid")
+    def wb_fbs_supply_etrn_uid(
+        request: Request,
+        supply_id: str,
+        source_id: int,
+    ) -> dict[str, object]:
+        user = _require_user(request)
+        if not _can_view_wb_fbs(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_id = _supply_owner_id(user)
+        sid = str(supply_id or "").strip()
+        record_id = repository.find_ttn_record_id_by_fbs(
+            user_id=owner_id,
+            platform="wb",
+            source_id=int(source_id),
+            supply_id=sid,
+        )
+        if record_id <= 0:
+            return {
+                "ttn_record_id": 0,
+                "waybill_uuid": "",
+                "sent": False,
+                "detail": "Сначала сформируйте ТН для этой поставки",
+            }
+        try:
+            status = get_ttn_edo_status(request, record_id)
+        except HTTPException:
+            status = {
+                "documents": repository.list_ttn_edo_documents(
+                    user_id=owner_id, ttn_record_id=record_id
+                )
+            }
+        docs = status.get("documents") if isinstance(status, dict) else []
+        uid = ""
+        sent = False
+        if isinstance(docs, list):
+            for doc in docs:
+                if not isinstance(doc, dict) or str(doc.get("doc_type") or "") != "etrn":
+                    continue
+                sent = bool(doc.get("message_id") or doc.get("transportation_id"))
+                uid = str(doc.get("mintrans_id") or "").strip()
+                break
+        return {
+            "ttn_record_id": record_id,
+            "waybill_uuid": uid,
+            "sent": sent,
+            "detail": "" if uid else "УИД ТРН появится после подписи и регистрации ЭТрН в ГИС ЭПД",
+        }
+
+    @app.post("/api/wb-fbs/supplies/{supply_id}/deliver-wb")
+    def wb_fbs_supply_deliver_wb(
+        request: Request,
+        supply_id: str,
+        source_id: int,
+        payload: dict[str, object],
+    ) -> dict[str, object]:
+        from . import wb_fbs_deliver as wb_deliver
+
+        user = _require_user(request)
+        if not _can_view_wb_fbs(user):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        owner_id = _supply_owner_id(user)
+        api_key = _wb_fbs_source_key(owner_id, int(source_id))
+        client = wb_fbs_mod.WbFbsClient(api_key)
+        try:
+            point_id = int(payload.get("shipping_point_id") or 0)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Выберите пункт отгрузки") from exc
+        try:
+            result = wb_deliver.deliver_supply_on_wb(
+                repository,
+                client,
+                user_id=owner_id,
+                source_id=int(source_id),
+                supply_id=str(supply_id or "").strip(),
+                shipping_dt=str(payload.get("shipping_dt") or ""),
+                shipping_point_id=point_id,
+                shipping_type=str(payload.get("shipping_type") or ""),
+                office_type=str(payload.get("office_type") or ""),
+                waybill_uuid=str(payload.get("waybill_uuid") or ""),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        try:
+            from . import wb_fbs_ops_log as ops_log
+
+            ops_log.append_event(
+                repository,
+                user_id=owner_id,
+                action=ops_log.ACTION_MOVE_DELIVERY,
+                message=str(result.get("message") or "Поставка передана в доставку на Wildberries"),
+                actor_user_id=int(user.get("id") or 0) or None,
+                actor_name=ops_log.actor_label(user),
+                source_id=int(source_id),
+                supply_id=str(supply_id or "").strip(),
+                details={"wb_deliver": True},
+            )
+        except Exception:
+            pass
+        return result
+
     @app.post("/api/wb-fbs/supplies/{supply_id}/move-to-delivery")
     def wb_fbs_supply_move_to_delivery(
         request: Request,
